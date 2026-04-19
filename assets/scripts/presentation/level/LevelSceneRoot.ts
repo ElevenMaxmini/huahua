@@ -1,4 +1,4 @@
-import { _decorator, Component, director, EventTouch, Label, Node, UITransform, Vec3 } from 'cc';
+import { _decorator, Camera, Color, Component, director, EventTouch, Graphics, Label, Node, UITransform, Vec3 } from 'cc';
 import { BoardCellData } from '../../domain/board/BoardCell';
 import { BoardModel } from '../../domain/board/BoardModel';
 import { BoardRules } from '../../domain/board/BoardRules';
@@ -47,7 +47,13 @@ export class LevelSceneRoot extends Component {
     private particleLayer: BoardParticleLayer | null = null;
     private guideLayer: BoardGuideLayer | null = null;
     private canvasNode: Node | null = null;
+    private bgRoot: Node | null = null;
 
+    private headerRoot: Node | null = null;
+    private boardRoot: Node | null = null;
+    private sunBottleRoot: Node | null = null;
+    private toolBarRoot: Node | null = null;
+    private messageRoot: Node | null = null;
     private headerLabel: Label | null = null;
     private chapterLabel: Label | null = null;
     private ruleLabel: Label | null = null;
@@ -79,6 +85,7 @@ export class LevelSceneRoot extends Component {
 
     onLoad(): void {
         this.cacheSceneRefs();
+        this.applyRuntimeLayout();
         this.bindInput();
 
         if (!this.boardView || !this.boardLayerTransform) {
@@ -96,22 +103,98 @@ export class LevelSceneRoot extends Component {
     private cacheSceneRefs(): void {
         const scene = director.getScene();
         this.canvasNode = this.node.getChildByName('Canvas') ?? this.findDescendant(scene, 'Canvas');
+        this.bgRoot = this.canvasNode?.getChildByName('BgRoot') ?? null;
         const uiRoot = this.canvasNode?.getChildByName('UIRoot') ?? this.findDescendant(this.node, 'UIRoot');
-        const boardRoot = uiRoot?.getChildByName('BoardRoot');
-        this.boardView = boardRoot?.getComponent(BoardView) ?? null;
-        this.boardLayerTransform = boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
-        this.particleLayer = boardRoot?.getChildByName('ParticleLayer')?.getComponent(BoardParticleLayer) ?? null;
-        this.guideLayer = boardRoot?.getChildByName('GuideLayer')?.getComponent(BoardGuideLayer) ?? null;
+        this.headerRoot = uiRoot?.getChildByName('HeaderRoot') ?? null;
+        this.boardRoot = uiRoot?.getChildByName('BoardRoot') ?? null;
+        this.sunBottleRoot = uiRoot?.getChildByName('SunBottleRoot') ?? null;
+        this.toolBarRoot = uiRoot?.getChildByName('ToolBarRoot') ?? null;
+        this.messageRoot = uiRoot?.getChildByName('MessageRoot') ?? null;
 
-        this.headerLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('HeaderLabel')?.getComponent(Label) ?? null;
-        this.chapterLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('ChapterStrip')?.getComponent(Label) ?? null;
-        this.ruleLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('RuleStrip')?.getComponent(Label) ?? null;
-        this.remainLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('RemainStrip')?.getComponent(Label) ?? null;
-        this.bottleLabel = uiRoot?.getChildByName('SunBottleRoot')?.getChildByName('BottleLabel')?.getComponent(Label) ?? null;
-        this.toolBarLabel = uiRoot?.getChildByName('ToolBarRoot')?.getChildByName('ToolBarLabel')?.getComponent(Label) ?? null;
-        this.messageLabel = uiRoot?.getChildByName('MessageRoot')?.getChildByName('MessageLabel')?.getComponent(Label) ?? null;
+        this.boardView = this.boardRoot?.getComponent(BoardView) ?? null;
+        this.boardLayerTransform = this.boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
+        this.particleLayer = this.boardRoot?.getChildByName('ParticleLayer')?.getComponent(BoardParticleLayer) ?? null;
+        this.guideLayer = this.boardRoot?.getChildByName('GuideLayer')?.getComponent(BoardGuideLayer) ?? null;
+
+        this.headerLabel = this.headerRoot?.getChildByName('HeaderLabel')?.getComponent(Label) ?? null;
+        this.chapterLabel = this.headerRoot?.getChildByName('ChapterStrip')?.getComponent(Label) ?? null;
+        this.ruleLabel = this.headerRoot?.getChildByName('RuleStrip')?.getComponent(Label) ?? null;
+        this.remainLabel = this.headerRoot?.getChildByName('RemainStrip')?.getComponent(Label) ?? null;
+        this.bottleLabel = this.sunBottleRoot?.getChildByName('BottleLabel')?.getComponent(Label) ?? null;
+        this.toolBarLabel = this.toolBarRoot?.getChildByName('ToolBarLabel')?.getComponent(Label) ?? null;
+        this.messageLabel = this.messageRoot?.getChildByName('MessageLabel')?.getComponent(Label) ?? null;
         this.overlayRoot = uiRoot?.getChildByName('OverlayRoot') ?? null;
         this.statusLabel = this.overlayRoot?.getChildByName('StatusLabel')?.getComponent(Label) ?? null;
+    }
+
+    private applyRuntimeLayout(): void {
+        const canvasTransform = this.canvasNode?.getComponent(UITransform);
+        const canvasWidth = canvasTransform?.contentSize.width ?? 720;
+        const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
+        const top = canvasHeight / 2;
+        const bottom = -canvasHeight / 2;
+
+        this.applyCameraBackground();
+        this.drawBackdrop(canvasWidth, canvasHeight);
+
+        this.headerRoot?.setPosition(0, top - 142, 0);
+        this.headerRoot?.getChildByName('HeaderLabel')?.setPosition(0, 48, 0);
+        this.headerRoot?.getChildByName('ChapterStrip')?.setPosition(0, 0, 0);
+        this.headerRoot?.getChildByName('RuleStrip')?.setPosition(0, -56, 0);
+        this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
+
+        this.boardRoot?.setPosition(0, 28, 0);
+        this.messageRoot?.setPosition(0, bottom + 226, 0);
+        this.sunBottleRoot?.setPosition(0, bottom + 142, 0);
+        this.toolBarRoot?.setPosition(0, bottom + 58, 0);
+
+        this.styleLabel(this.headerLabel, 30, 38, true);
+        this.styleLabel(this.chapterLabel, 20, 28, false);
+        this.styleLabel(this.ruleLabel, 20, 28, true);
+        this.styleLabel(this.remainLabel, 18, 24, true);
+        this.styleLabel(this.messageLabel, 18, 24, true);
+        this.styleLabel(this.bottleLabel, 22, 30, true);
+        this.styleLabel(this.toolBarLabel, 20, 28, true);
+        this.styleLabel(this.statusLabel, 24, 34, true);
+    }
+
+    private applyCameraBackground(): void {
+        const camera = this.canvasNode?.getChildByName('Camera2D')?.getComponent(Camera);
+        if (camera) {
+            camera.clearColor = new Color(255, 253, 248, 255);
+        }
+    }
+
+    private drawBackdrop(width: number, height: number): void {
+        if (!this.bgRoot) {
+            return;
+        }
+
+        const transform = this.bgRoot.getComponent(UITransform) ?? this.bgRoot.addComponent(UITransform);
+        transform.setContentSize(width, height);
+
+        const graphics = this.bgRoot.getComponent(Graphics) ?? this.bgRoot.addComponent(Graphics);
+        graphics.clear();
+        graphics.fillColor = new Color(255, 253, 248, 255);
+        graphics.rect(-width / 2, -height / 2, width, height);
+        graphics.fill();
+
+        graphics.fillColor = new Color(250, 239, 224, 120);
+        graphics.circle(-width * 0.32, height * 0.38, 64);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 247, 232, 138);
+        graphics.circle(width * 0.34, height * 0.32, 48);
+        graphics.fill();
+    }
+
+    private styleLabel(label: Label | null, fontSize: number, lineHeight: number, bold: boolean): void {
+        if (!label) {
+            return;
+        }
+        label.color = new Color(88, 71, 55, 255);
+        label.fontSize = fontSize;
+        label.lineHeight = lineHeight;
+        label.isBold = bold;
     }
 
     private findDescendant(root: Node | null | undefined, name: string): Node | null {

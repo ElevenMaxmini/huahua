@@ -40,6 +40,7 @@ declare module 'cc' {
         getComponent<T>(type: new () => T): T | null;
         addComponent<T>(type: new () => T): T;
         getWorldPosition(): Vec3;
+        setPosition(x: number, y: number, z?: number): void;
         on(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
         off(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
     }
@@ -52,6 +53,7 @@ declare module 'cc' {
 
     export class UITransform extends Component {
         contentSize: Size;
+        setContentSize(width: number, height: number): void;
         convertToNodeSpaceAR(worldPoint: Vec3): Vec3;
         convertToWorldSpaceAR(nodePoint: Vec3): Vec3;
     }
@@ -65,6 +67,7 @@ declare module 'cc' {
         stroke(): void;
         moveTo(x: number, y: number): void;
         lineTo(x: number, y: number): void;
+        rect(x: number, y: number, width: number, height: number): void;
         circle(x: number, y: number, radius: number): void;
         roundRect(x: number, y: number, width: number, height: number, radius: number): void;
         bezierCurveTo(
@@ -80,6 +83,14 @@ declare module 'cc' {
 
     export class Label extends Component {
         string: string;
+        color: Color;
+        fontSize: number;
+        lineHeight: number;
+        isBold: boolean;
+    }
+
+    export class Camera extends Component {
+        clearColor: Color;
     }
 
     export class EventTouch {
