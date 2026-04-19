@@ -13,7 +13,17 @@ import {
     patchProgressionState,
     shouldForceGardenGuide,
 } from '../../domain/progression/ProgressionState';
-import { createTutorialFlow, getTutorialStepMode, TutorialFlowState } from '../../domain/tutorial/TutorialFlow';
+import {
+    advanceTutorialFlowIfNeeded,
+    createTutorialFlow,
+    getTutorialStepConfig,
+    getTutorialStepMode,
+    isPointInTargets,
+    setTutorialStep,
+    TutorialFlowState,
+    TutorialStepConfig,
+} from '../../domain/tutorial/TutorialFlow';
+import { BoardGuideLayer } from '../board/BoardGuideLayer';
 import { BoardLayoutMetrics, measureBoardLayout } from '../board/BoardLayout';
 import { BoardParticleLayer } from '../board/BoardParticleLayer';
 import { BoardView } from '../board/BoardView';
@@ -35,6 +45,7 @@ export class LevelSceneRoot extends Component {
     private boardModel: BoardModel | null = null;
     private boardLayerTransform: UITransform | null = null;
     private particleLayer: BoardParticleLayer | null = null;
+    private guideLayer: BoardGuideLayer | null = null;
     private canvasNode: Node | null = null;
 
     private headerLabel: Label | null = null;
@@ -90,6 +101,7 @@ export class LevelSceneRoot extends Component {
         this.boardView = boardRoot?.getComponent(BoardView) ?? null;
         this.boardLayerTransform = boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
         this.particleLayer = boardRoot?.getChildByName('ParticleLayer')?.getComponent(BoardParticleLayer) ?? null;
+        this.guideLayer = boardRoot?.getChildByName('GuideLayer')?.getComponent(BoardGuideLayer) ?? null;
 
         this.headerLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('HeaderLabel')?.getComponent(Label) ?? null;
         this.chapterLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('ChapterStrip')?.getComponent(Label) ?? null;
@@ -138,7 +150,9 @@ export class LevelSceneRoot extends Component {
         this.sunshine = 0;
         this.overlayState = 'none';
         this.message =
-            route.source === 'tutorial' ? '双击找到花花，单击标记 X。' : '单击标记 X，双击确认花花。';
+            route.source === 'tutorial'
+                ? '双击找到花花，点击标记 X。'
+                : '点击标记 X，双击确认花花。';
         this.clearPendingSingleTap();
         this.lastTap = null;
         this.resetDrag();
@@ -150,7 +164,7 @@ export class LevelSceneRoot extends Component {
             this.playInitialSunReleases();
         }
 
-        this.refreshHud();
+        this.refreshBoardAndHud();
     }
 
     private onTouchStart(event: EventTouch): void {
@@ -160,6 +174,9 @@ export class LevelSceneRoot extends Component {
 
         const hit = this.findCellAtTouch(event);
         if (!hit) {
+            return;
+        }
+        if (!this.isTutorialCellAllowed(hit.row, hit.col)) {
             return;
         }
 
@@ -182,6 +199,9 @@ export class LevelSceneRoot extends Component {
 
         const hit = this.findCellAtTouch(event);
         if (!hit) {
+            return;
+        }
+        if (!this.isTutorialCellAllowed(hit.row, hit.col)) {
             return;
         }
 
@@ -210,6 +230,12 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (this.getCurrentTutorialStepConfig()?.mode === 'confirm') {
+            this.acknowledgeTutorialStep();
+            this.resetDrag();
+            return;
+        }
+
         const hit = this.findCellAtTouch(event);
         if (hit && this.drag.active && !this.drag.started) {
             this.processCellTap(hit.row, hit.col);
@@ -226,9 +252,24 @@ export class LevelSceneRoot extends Component {
         if (!this.boardModel) {
             return;
         }
+        if (!this.isTutorialCellAllowed(row, col)) {
+            return;
+        }
 
         const cell = this.boardModel.getCell(row, col);
         if (cell.state === 'flower') {
+            return;
+        }
+
+        const tutorialStepConfig = this.getCurrentTutorialStepConfig();
+        if (tutorialStepConfig?.mode === 'confirm') {
+            this.acknowledgeTutorialStep();
+            return;
+        }
+        if (tutorialStepConfig?.mode === 'block') {
+            this.clearPendingSingleTap();
+            this.lastTap = null;
+            this.toggleBlocked(row, col);
             return;
         }
 
@@ -291,6 +332,7 @@ export class LevelSceneRoot extends Component {
         if (updateMessage) {
             this.message = nextBlocked ? '已标记 X。' : '已取消 X。';
         }
+        this.advanceTutorialFlow();
         this.refreshBoardAndHud();
     }
 
@@ -317,6 +359,7 @@ export class LevelSceneRoot extends Component {
 
         this.boardModel.setCellState(row, col, 'flower');
         this.message = '找到一朵花。';
+        this.advanceTutorialFlow();
         this.refreshBoardAndHud();
 
         if (this.currentRoute?.source === 'main') {
@@ -460,6 +503,57 @@ export class LevelSceneRoot extends Component {
         return null;
     }
 
+    private getCurrentTutorialStepConfig(): TutorialStepConfig | null {
+        return getTutorialStepConfig(this.tutorialFlow);
+    }
+
+    private isTutorialCellAllowed(row: number, col: number): boolean {
+        const step = this.getCurrentTutorialStepConfig();
+        return isPointInTargets(row, col, step?.allowedCells);
+    }
+
+    private acknowledgeTutorialStep(): void {
+        if (!this.tutorialFlow) {
+            return;
+        }
+
+        if (this.tutorialFlow.levelIndex === 0) {
+            if (this.tutorialFlow.stepId === 'same-color-tip') {
+                this.tutorialFlow = setTutorialStep(this.tutorialFlow, 'block-adjacent');
+            } else if (this.tutorialFlow.stepId === 'free-solve-tip') {
+                this.tutorialFlow = setTutorialStep(this.tutorialFlow, 'free-play');
+            }
+        } else if (this.tutorialFlow.levelIndex === 1) {
+            patchProgressionState({
+                tutorialProgress: {
+                    ...getProgressionState().tutorialProgress,
+                    level2Seen: true,
+                },
+            });
+            this.tutorialFlow = setTutorialStep(this.tutorialFlow, 'free-play');
+        }
+
+        this.refreshBoardAndHud();
+    }
+
+    private advanceTutorialFlow(): void {
+        if (!this.tutorialFlow || !this.boardModel) {
+            return;
+        }
+
+        const previousStepId = this.tutorialFlow.stepId;
+        this.tutorialFlow = advanceTutorialFlowIfNeeded(this.tutorialFlow, this.boardModel);
+
+        if (previousStepId !== this.tutorialFlow?.stepId && this.tutorialFlow?.stepId === 'line-after-swipe') {
+            patchProgressionState({
+                tutorialProgress: {
+                    ...getProgressionState().tutorialProgress,
+                    level2Seen: true,
+                },
+            });
+        }
+    }
+
     private getBoardLayout(): BoardLayoutMetrics | null {
         if (!this.boardModel || !this.boardLayerTransform) {
             return null;
@@ -469,8 +563,21 @@ export class LevelSceneRoot extends Component {
     }
 
     private refreshBoardAndHud(): void {
+        this.refreshTutorialGuide();
         this.boardView?.refresh();
         this.refreshHud();
+    }
+
+    private refreshTutorialGuide(): void {
+        const step = this.getCurrentTutorialStepConfig();
+        this.guideLayer?.setGuideConfig(
+            step?.focusCells
+                ? {
+                      focusCells: step.focusCells,
+                      pulseCells: step.pulseCells ?? [],
+                  }
+                : null,
+        );
     }
 
     private refreshHud(): void {
@@ -480,17 +587,19 @@ export class LevelSceneRoot extends Component {
 
         const progress = getProgressionState();
         const chapter = resolveChapterForLevelIndex(progress.levelIndex);
-        const remainingFlowers = Math.max(0, this.currentLevel?.solution.flowers.length ?? 0 - this.boardModel.countFlowers());
+        const remainingFlowers = Math.max(0, (this.currentLevel?.solution.flowers.length ?? 0) - this.boardModel.countFlowers());
 
         if (this.currentRoute.source === 'tutorial') {
+            const step = this.getCurrentTutorialStepConfig();
             this.headerLabel && (this.headerLabel.string = `教程 ${(this.currentRoute.tutorialLevelIndex ?? 0) + 1}/2`);
             this.chapterLabel && (this.chapterLabel.string = '新手引导 / 关卡页');
+            this.ruleLabel && (this.ruleLabel.string = step?.bubbles.map((bubble) => bubble.text).join('\n') || this.message);
         } else {
-            this.headerLabel && (this.headerLabel.string = `第${progress.levelIndex + 1}关`);
+            this.headerLabel && (this.headerLabel.string = `第 ${progress.levelIndex + 1} 关`);
             this.chapterLabel && (this.chapterLabel.string = `${chapter?.name ?? '晨光小院'} / 正式关卡`);
+            this.ruleLabel && (this.ruleLabel.string = '点击标记 X / 双击找到花花');
         }
 
-        this.ruleLabel && (this.ruleLabel.string = '单击标记 X / 双击找到花花');
         this.remainLabel && (this.remainLabel.string = `剩余花朵 ${remainingFlowers}`);
         this.bottleLabel && (this.bottleLabel.string = `阳光 ${this.sunshine}`);
         this.toolBarLabel && (this.toolBarLabel.string = `生命 ${this.renderLives()}`);
@@ -509,7 +618,7 @@ export class LevelSceneRoot extends Component {
             case 'fail':
                 return '挑战失败\n点击任意位置重开本关';
             case 'tutorial-complete':
-                return '教程完成\n点击进入第 1 关';
+                return '教程完成\n点击进入第1关';
             case 'win':
                 return '过关了\n点击进入下一关';
             default:
