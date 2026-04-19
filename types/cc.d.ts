@@ -1,0 +1,78 @@
+declare module 'cc' {
+    export const _decorator: {
+        ccclass(name: string): <TFunction extends Function>(target: TFunction) => TFunction | void;
+    };
+
+    export class Color {
+        constructor(r?: number, g?: number, b?: number, a?: number);
+        r: number;
+        g: number;
+        b: number;
+        a: number;
+    }
+
+    export class Vec3 {
+        constructor(x?: number, y?: number, z?: number);
+        x: number;
+        y: number;
+        z: number;
+        clone(): Vec3;
+        static distance(a: Vec3, b: Vec3): number;
+    }
+
+    export class Size {
+        width: number;
+        height: number;
+    }
+
+    export class Node {
+        name: string;
+        parent: Node | null;
+        children: Node[];
+        active: boolean;
+        getChildByName(name: string): Node | null;
+        getComponent<T>(type: new () => T): T | null;
+        addComponent<T>(type: new () => T): T;
+        getWorldPosition(): Vec3;
+    }
+
+    export class Component {
+        node: Node;
+        getComponent<T>(type: new () => T): T | null;
+        addComponent<T>(type: new () => T): T;
+    }
+
+    export class UITransform extends Component {
+        contentSize: Size;
+        convertToNodeSpaceAR(worldPoint: Vec3): Vec3;
+    }
+
+    export class Graphics extends Component {
+        lineWidth: number;
+        fillColor: Color;
+        strokeColor: Color;
+        clear(): void;
+        fill(): void;
+        stroke(): void;
+        moveTo(x: number, y: number): void;
+        lineTo(x: number, y: number): void;
+        circle(x: number, y: number, radius: number): void;
+        roundRect(x: number, y: number, width: number, height: number, radius: number): void;
+        bezierCurveTo(
+            c1x: number,
+            c1y: number,
+            c2x: number,
+            c2y: number,
+            x: number,
+            y: number,
+        ): void;
+        close(): void;
+    }
+
+    export const director: {
+        loadScene(name: string): void;
+        getScene(): Node | null;
+    };
+}
+
+declare function require(path: string): any;

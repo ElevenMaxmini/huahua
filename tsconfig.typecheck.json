@@ -6,7 +6,8 @@
     "skipLibCheck": true
   },
   "include": [
-    "assets/scripts/**/*.ts"
+    "assets/scripts/**/*.ts",
+    "types/**/*.d.ts"
   ],
   "exclude": [
     "extensions/**",
