@@ -133,13 +133,14 @@ export class LevelSceneRoot extends Component {
         const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
         const top = canvasHeight / 2;
         const bottom = -canvasHeight / 2;
+        const isTutorial = this.currentRoute?.source === 'tutorial';
 
         this.applyCameraBackground();
         this.drawBackdrop(canvasWidth, canvasHeight);
 
         this.headerRoot?.setPosition(0, top - 142, 0);
         this.headerRoot?.getChildByName('HeaderLabel')?.setPosition(0, 48, 0);
-        this.headerRoot?.getChildByName('ChapterStrip')?.setPosition(0, 0, 0);
+        this.headerRoot?.getChildByName('ChapterStrip')?.setPosition(isTutorial ? -250 : 0, isTutorial ? 48 : 0, 0);
         this.headerRoot?.getChildByName('RuleStrip')?.setPosition(0, -56, 0);
         this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
 
@@ -148,8 +149,24 @@ export class LevelSceneRoot extends Component {
         this.sunBottleRoot?.setPosition(0, bottom + 154, 0);
         this.toolBarRoot?.setPosition(0, bottom + 72, 0);
 
+        if (this.chapterLabel) {
+            this.chapterLabel.node.active = true;
+        }
+        if (this.remainLabel) {
+            this.remainLabel.node.active = !isTutorial;
+        }
+        if (this.messageRoot) {
+            this.messageRoot.active = !isTutorial;
+        }
+        if (this.sunBottleRoot) {
+            this.sunBottleRoot.active = !isTutorial;
+        }
+        if (this.toolBarRoot) {
+            this.toolBarRoot.active = !isTutorial;
+        }
+
         this.styleLabel(this.headerLabel, 30, 38, true);
-        this.styleLabel(this.chapterLabel, 20, 28, false);
+        this.styleLabel(this.chapterLabel, isTutorial ? 18 : 20, isTutorial ? 24 : 28, false);
         this.styleLabel(this.ruleLabel, 18, 26, true);
         this.styleLabel(this.remainLabel, 18, 24, true);
         this.styleLabel(this.messageLabel, 18, 24, true);
@@ -191,6 +208,9 @@ export class LevelSceneRoot extends Component {
 
     private drawHudPanels(): void {
         this.drawHeaderPanels();
+        if (this.currentRoute?.source === 'tutorial') {
+            return;
+        }
         this.drawNodePanel(this.messageRoot, 430, 46, 18, new Color(255, 255, 255, 214), new Color(239, 224, 199, 210));
         this.drawNodePanel(this.sunBottleRoot, 192, 52, 18, new Color(255, 255, 255, 226), new Color(241, 218, 177, 220));
         this.drawNodePanel(this.toolBarRoot, 276, 54, 18, new Color(255, 255, 255, 212), new Color(232, 217, 194, 210));
@@ -203,6 +223,25 @@ export class LevelSceneRoot extends Component {
 
         const graphics = this.headerRoot.getComponent(Graphics) ?? this.headerRoot.addComponent(Graphics);
         graphics.clear();
+
+        if (this.currentRoute?.source === 'tutorial') {
+            graphics.fillColor = new Color(244, 240, 232, 222);
+            graphics.roundRect(-306, 35, 88, 30, 15);
+            graphics.fill();
+            graphics.lineWidth = 1;
+            graphics.strokeColor = new Color(230, 218, 198, 160);
+            graphics.roundRect(-306, 35, 88, 30, 15);
+            graphics.stroke();
+
+            graphics.fillColor = new Color(255, 255, 255, 230);
+            graphics.roundRect(-188, -80, 376, 46, 23);
+            graphics.fill();
+            graphics.lineWidth = 1;
+            graphics.strokeColor = new Color(235, 222, 199, 174);
+            graphics.roundRect(-188, -80, 376, 46, 23);
+            graphics.stroke();
+            return;
+        }
 
         graphics.fillColor = new Color(255, 255, 255, 210);
         graphics.roundRect(-238, -76, 476, 42, 18);
@@ -307,6 +346,7 @@ export class LevelSceneRoot extends Component {
         this.lives = this.maxLives;
         this.sunshine = 0;
         this.overlayState = 'none';
+        this.applyRuntimeLayout();
         this.message =
             route.source === 'tutorial'
                 ? '双击找到花花，点击标记 X。'
@@ -388,6 +428,13 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (this.isTutorialSkipHit(event)) {
+            markTutorialCompleted();
+            this.loadCurrentRoute();
+            this.resetDrag();
+            return;
+        }
+
         if (this.getCurrentTutorialStepConfig()?.mode === 'confirm') {
             this.acknowledgeTutorialStep();
             this.resetDrag();
@@ -404,6 +451,28 @@ export class LevelSceneRoot extends Component {
 
     private onTouchCancel(): void {
         this.resetDrag();
+    }
+
+    private isTutorialSkipHit(event: EventTouch): boolean {
+        if (this.currentRoute?.source !== 'tutorial') {
+            return false;
+        }
+
+        const canvasTransform = this.canvasNode?.getComponent(UITransform);
+        if (!canvasTransform) {
+            return false;
+        }
+
+        const location = event.getUILocation();
+        const canvasWidth = canvasTransform.contentSize.width;
+        const canvasHeight = canvasTransform.contentSize.height;
+        const localX = location.x - canvasWidth / 2;
+        const localY = location.y - canvasHeight / 2;
+        const headerY = canvasHeight / 2 - 142;
+        const headerLocalX = localX;
+        const headerLocalY = localY - headerY;
+
+        return headerLocalX >= -306 && headerLocalX <= -218 && headerLocalY >= 35 && headerLocalY <= 65;
     }
 
     private processCellTap(row: number, col: number): void {
@@ -751,7 +820,7 @@ export class LevelSceneRoot extends Component {
         if (this.currentRoute.source === 'tutorial') {
             const step = this.getCurrentTutorialStepConfig();
             this.headerLabel && (this.headerLabel.string = `教程 ${(this.currentRoute.tutorialLevelIndex ?? 0) + 1}/2`);
-            this.chapterLabel && (this.chapterLabel.string = '新手引导 / 关卡页');
+            this.chapterLabel && (this.chapterLabel.string = '跳过');
             this.ruleLabel && (this.ruleLabel.string = step?.bubbles.map((bubble) => bubble.text).join('\n') || this.message);
         } else {
             this.headerLabel && (this.headerLabel.string = `第 ${progress.levelIndex + 1} 关`);
