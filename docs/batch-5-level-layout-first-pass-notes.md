@@ -29,6 +29,8 @@ After the runtime path fix, the level logic executes correctly, but `Level.scene
 - `BgRoot` draws a simple warm paper-like background with soft decorative circles.
 - Header, board, message, bottle, and toolbar nodes are repositioned using a 720x1280 vertical canvas assumption.
 - Labels are restyled to prototype-like warm brown text with clearer font sizes and hierarchy.
+- Rule prompt and remaining flower text now sit on card/chip backgrounds instead of floating directly on the page.
+- Bottom message, sunshine, and life/tool text now sit on separate lightweight panels, reducing the scattered skeleton feel.
 
 ## Boundary
 

@@ -144,18 +144,20 @@ export class LevelSceneRoot extends Component {
         this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
 
         this.boardRoot?.setPosition(0, 28, 0);
-        this.messageRoot?.setPosition(0, bottom + 226, 0);
-        this.sunBottleRoot?.setPosition(0, bottom + 142, 0);
-        this.toolBarRoot?.setPosition(0, bottom + 58, 0);
+        this.messageRoot?.setPosition(0, bottom + 238, 0);
+        this.sunBottleRoot?.setPosition(0, bottom + 154, 0);
+        this.toolBarRoot?.setPosition(0, bottom + 72, 0);
 
         this.styleLabel(this.headerLabel, 30, 38, true);
         this.styleLabel(this.chapterLabel, 20, 28, false);
-        this.styleLabel(this.ruleLabel, 20, 28, true);
+        this.styleLabel(this.ruleLabel, 18, 26, true);
         this.styleLabel(this.remainLabel, 18, 24, true);
         this.styleLabel(this.messageLabel, 18, 24, true);
         this.styleLabel(this.bottleLabel, 22, 30, true);
         this.styleLabel(this.toolBarLabel, 20, 28, true);
         this.styleLabel(this.statusLabel, 24, 34, true);
+
+        this.drawHudPanels();
     }
 
     private applyCameraBackground(): void {
@@ -185,6 +187,63 @@ export class LevelSceneRoot extends Component {
         graphics.fillColor = new Color(255, 247, 232, 138);
         graphics.circle(width * 0.34, height * 0.32, 48);
         graphics.fill();
+    }
+
+    private drawHudPanels(): void {
+        this.drawHeaderPanels();
+        this.drawNodePanel(this.messageRoot, 430, 46, 18, new Color(255, 255, 255, 214), new Color(239, 224, 199, 210));
+        this.drawNodePanel(this.sunBottleRoot, 192, 52, 18, new Color(255, 255, 255, 226), new Color(241, 218, 177, 220));
+        this.drawNodePanel(this.toolBarRoot, 276, 54, 18, new Color(255, 255, 255, 212), new Color(232, 217, 194, 210));
+    }
+
+    private drawHeaderPanels(): void {
+        if (!this.headerRoot) {
+            return;
+        }
+
+        const graphics = this.headerRoot.getComponent(Graphics) ?? this.headerRoot.addComponent(Graphics);
+        graphics.clear();
+
+        graphics.fillColor = new Color(255, 255, 255, 210);
+        graphics.roundRect(-238, -76, 476, 42, 18);
+        graphics.fill();
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(236, 218, 190, 180);
+        graphics.roundRect(-238, -76, 476, 42, 18);
+        graphics.stroke();
+
+        graphics.fillColor = new Color(255, 248, 232, 232);
+        graphics.roundRect(-96, -128, 192, 32, 16);
+        graphics.fill();
+        graphics.strokeColor = new Color(235, 206, 151, 210);
+        graphics.roundRect(-96, -128, 192, 32, 16);
+        graphics.stroke();
+    }
+
+    private drawNodePanel(
+        node: Node | null,
+        width: number,
+        height: number,
+        radius: number,
+        fillColor: Color,
+        strokeColor: Color,
+    ): void {
+        if (!node) {
+            return;
+        }
+
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        transform.setContentSize(width, height);
+
+        const graphics = node.getComponent(Graphics) ?? node.addComponent(Graphics);
+        graphics.clear();
+        graphics.fillColor = fillColor;
+        graphics.roundRect(-width / 2, -height / 2, width, height, radius);
+        graphics.fill();
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = strokeColor;
+        graphics.roundRect(-width / 2 + 0.5, -height / 2 + 0.5, width - 1, height - 1, radius);
+        graphics.stroke();
     }
 
     private styleLabel(label: Label | null, fontSize: number, lineHeight: number, bold: boolean): void {
