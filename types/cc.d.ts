@@ -30,10 +30,18 @@ declare module 'cc' {
         parent: Node | null;
         children: Node[];
         active: boolean;
+        static EventType: {
+            TOUCH_START: string;
+            TOUCH_MOVE: string;
+            TOUCH_END: string;
+            TOUCH_CANCEL: string;
+        };
         getChildByName(name: string): Node | null;
         getComponent<T>(type: new () => T): T | null;
         addComponent<T>(type: new () => T): T;
         getWorldPosition(): Vec3;
+        on(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
+        off(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
     }
 
     export class Component {
@@ -45,6 +53,7 @@ declare module 'cc' {
     export class UITransform extends Component {
         contentSize: Size;
         convertToNodeSpaceAR(worldPoint: Vec3): Vec3;
+        convertToWorldSpaceAR(nodePoint: Vec3): Vec3;
     }
 
     export class Graphics extends Component {
@@ -69,6 +78,14 @@ declare module 'cc' {
         close(): void;
     }
 
+    export class Label extends Component {
+        string: string;
+    }
+
+    export class EventTouch {
+        getUILocation(): { x: number; y: number };
+    }
+
     export const director: {
         loadScene(name: string): void;
         getScene(): Node | null;
@@ -76,3 +93,5 @@ declare module 'cc' {
 }
 
 declare function require(path: string): any;
+declare function setTimeout(callback: (...args: any[]) => void, delay?: number): any;
+declare function clearTimeout(timeoutId: any): void;

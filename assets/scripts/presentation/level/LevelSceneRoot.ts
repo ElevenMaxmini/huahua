@@ -1,39 +1,535 @@
-import { _decorator, Component, director, Node } from 'cc';
+import { _decorator, Component, director, EventTouch, Label, Node, UITransform, Vec3 } from 'cc';
+import { BoardCellData } from '../../domain/board/BoardCell';
 import { BoardModel } from '../../domain/board/BoardModel';
-import { getMainLevelDefinition, getTutorialLevelDefinition, toBoardDefinition } from '../../domain/level/LevelDefinition';
+import { BoardRules } from '../../domain/board/BoardRules';
+import { getLevelIndexInChapter, resolveChapterForLevelIndex } from '../../domain/chapter/ChapterDefinition';
+import { TapIntentResolver } from '../../domain/input/TapIntentResolver';
+import { getMainLevelDefinition, getTutorialLevelDefinition, LevelDefinition, toBoardDefinition } from '../../domain/level/LevelDefinition';
 import { getEntryLevelRoute } from '../../domain/progression/LaunchFlow';
-import { getProgressionState } from '../../domain/progression/ProgressionState';
+import {
+    ActiveLevelRoute,
+    getProgressionState,
+    markTutorialCompleted,
+    patchProgressionState,
+    shouldForceGardenGuide,
+} from '../../domain/progression/ProgressionState';
+import { createTutorialFlow, getTutorialStepMode, TutorialFlowState } from '../../domain/tutorial/TutorialFlow';
+import { BoardLayoutMetrics, measureBoardLayout } from '../board/BoardLayout';
+import { BoardParticleLayer } from '../board/BoardParticleLayer';
 import { BoardView } from '../board/BoardView';
 
 const { ccclass } = _decorator;
 
+type OverlayState = 'none' | 'win' | 'fail' | 'tutorial-complete';
+
+interface BoardHitCell {
+    row: number;
+    col: number;
+}
+
 @ccclass('LevelSceneRoot')
 export class LevelSceneRoot extends Component {
+    private readonly maxLives = 3;
+
+    private boardView: BoardView | null = null;
+    private boardModel: BoardModel | null = null;
+    private boardLayerTransform: UITransform | null = null;
+    private particleLayer: BoardParticleLayer | null = null;
+    private canvasNode: Node | null = null;
+
+    private headerLabel: Label | null = null;
+    private chapterLabel: Label | null = null;
+    private ruleLabel: Label | null = null;
+    private remainLabel: Label | null = null;
+    private bottleLabel: Label | null = null;
+    private toolBarLabel: Label | null = null;
+    private messageLabel: Label | null = null;
+    private statusLabel: Label | null = null;
+    private overlayRoot: Node | null = null;
+
+    private currentRoute: ActiveLevelRoute | null = null;
+    private currentLevel: LevelDefinition | null = null;
+    private tutorialFlow: TutorialFlowState | null = null;
+
+    private lives = this.maxLives;
+    private sunshine = 0;
+    private overlayState: OverlayState = 'none';
+    private message = '';
+
+    private singleTapTimer: any = null;
+    private lastTap: { row: number; col: number; time: number } | null = null;
+    private drag = {
+        active: false,
+        started: false,
+        startCellKey: '',
+        toggleToBlocked: false,
+        visited: new Set<string>(),
+    };
+
     onLoad(): void {
-        const boardView = this.findBoardView();
-        if (!boardView) {
+        this.cacheSceneRefs();
+        this.bindInput();
+
+        if (!this.boardView || !this.boardLayerTransform) {
+            return;
+        }
+
+        this.loadCurrentRoute();
+    }
+
+    onDestroy(): void {
+        this.clearPendingSingleTap();
+        this.unbindInput();
+    }
+
+    private cacheSceneRefs(): void {
+        const scene = director.getScene();
+        this.canvasNode = scene?.getChildByName('Canvas') ?? null;
+        const uiRoot = this.canvasNode?.getChildByName('UIRoot');
+        const boardRoot = uiRoot?.getChildByName('BoardRoot');
+        this.boardView = boardRoot?.getComponent(BoardView) ?? null;
+        this.boardLayerTransform = boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
+        this.particleLayer = boardRoot?.getChildByName('ParticleLayer')?.getComponent(BoardParticleLayer) ?? null;
+
+        this.headerLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('HeaderLabel')?.getComponent(Label) ?? null;
+        this.chapterLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('ChapterStrip')?.getComponent(Label) ?? null;
+        this.ruleLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('RuleStrip')?.getComponent(Label) ?? null;
+        this.remainLabel = uiRoot?.getChildByName('HeaderRoot')?.getChildByName('RemainStrip')?.getComponent(Label) ?? null;
+        this.bottleLabel = uiRoot?.getChildByName('SunBottleRoot')?.getChildByName('BottleLabel')?.getComponent(Label) ?? null;
+        this.toolBarLabel = uiRoot?.getChildByName('ToolBarRoot')?.getChildByName('ToolBarLabel')?.getComponent(Label) ?? null;
+        this.messageLabel = uiRoot?.getChildByName('MessageRoot')?.getChildByName('MessageLabel')?.getComponent(Label) ?? null;
+        this.overlayRoot = uiRoot?.getChildByName('OverlayRoot') ?? null;
+        this.statusLabel = this.overlayRoot?.getChildByName('StatusLabel')?.getComponent(Label) ?? null;
+    }
+
+    private bindInput(): void {
+        if (!this.canvasNode) {
+            return;
+        }
+
+        this.canvasNode.on(Node.EventType.TOUCH_START, this.onTouchStart, this);
+        this.canvasNode.on(Node.EventType.TOUCH_MOVE, this.onTouchMove, this);
+        this.canvasNode.on(Node.EventType.TOUCH_END, this.onTouchEnd, this);
+        this.canvasNode.on(Node.EventType.TOUCH_CANCEL, this.onTouchCancel, this);
+    }
+
+    private unbindInput(): void {
+        if (!this.canvasNode) {
+            return;
+        }
+
+        this.canvasNode.off(Node.EventType.TOUCH_START, this.onTouchStart, this);
+        this.canvasNode.off(Node.EventType.TOUCH_MOVE, this.onTouchMove, this);
+        this.canvasNode.off(Node.EventType.TOUCH_END, this.onTouchEnd, this);
+        this.canvasNode.off(Node.EventType.TOUCH_CANCEL, this.onTouchCancel, this);
+    }
+
+    private loadCurrentRoute(): void {
+        const progress = getProgressionState();
+        const route = getEntryLevelRoute(progress);
+        this.currentRoute = route;
+        this.currentLevel =
+            route.source === 'tutorial'
+                ? getTutorialLevelDefinition(route.tutorialLevelIndex ?? 0)
+                : getMainLevelDefinition(route.levelIndex);
+        this.tutorialFlow = route.source === 'tutorial' ? createTutorialFlow(route.tutorialLevelIndex ?? 0) : null;
+        this.boardModel = BoardModel.fromDefinition(toBoardDefinition(this.currentLevel));
+        this.lives = this.maxLives;
+        this.sunshine = 0;
+        this.overlayState = 'none';
+        this.message =
+            route.source === 'tutorial' ? '双击找到花花，单击标记 X。' : '单击标记 X，双击确认花花。';
+        this.clearPendingSingleTap();
+        this.lastTap = null;
+        this.resetDrag();
+
+        this.boardView?.bind(this.boardModel);
+        this.boardView?.refresh();
+
+        if (route.source === 'main') {
+            this.playInitialSunReleases();
+        }
+
+        this.refreshHud();
+    }
+
+    private onTouchStart(event: EventTouch): void {
+        if (this.overlayState !== 'none' || !this.boardModel) {
+            return;
+        }
+
+        const hit = this.findCellAtTouch(event);
+        if (!hit) {
+            return;
+        }
+
+        const cell = this.boardModel.getCell(hit.row, hit.col);
+        if (cell.state === 'flower') {
+            return;
+        }
+
+        this.drag.active = true;
+        this.drag.started = false;
+        this.drag.startCellKey = this.toCellKey(hit.row, hit.col);
+        this.drag.toggleToBlocked = cell.state !== 'blocked';
+        this.drag.visited.clear();
+    }
+
+    private onTouchMove(event: EventTouch): void {
+        if (!this.drag.active || this.overlayState !== 'none' || !this.boardModel) {
+            return;
+        }
+
+        const hit = this.findCellAtTouch(event);
+        if (!hit) {
+            return;
+        }
+
+        const currentKey = this.toCellKey(hit.row, hit.col);
+        if (!this.drag.started && currentKey !== this.drag.startCellKey) {
+            const [startRow, startCol] = this.drag.startCellKey.split(',').map((value) => Number(value));
+            this.drag.started = true;
+            this.clearPendingSingleTap();
+            this.lastTap = null;
+            this.drag.visited.add(this.drag.startCellKey);
+            this.toggleBlocked(startRow, startCol, this.drag.toggleToBlocked, false);
+        }
+
+        if (this.drag.started && !this.drag.visited.has(currentKey)) {
+            this.drag.visited.add(currentKey);
+            this.toggleBlocked(hit.row, hit.col, this.drag.toggleToBlocked, false);
+            this.message = '连续划动已标记 X。';
+            this.refreshHud();
+        }
+    }
+
+    private onTouchEnd(event: EventTouch): void {
+        if (this.overlayState !== 'none') {
+            this.handleOverlayTap();
+            this.resetDrag();
+            return;
+        }
+
+        const hit = this.findCellAtTouch(event);
+        if (hit && this.drag.active && !this.drag.started) {
+            this.processCellTap(hit.row, hit.col);
+        }
+
+        this.resetDrag();
+    }
+
+    private onTouchCancel(): void {
+        this.resetDrag();
+    }
+
+    private processCellTap(row: number, col: number): void {
+        if (!this.boardModel) {
+            return;
+        }
+
+        const cell = this.boardModel.getCell(row, col);
+        if (cell.state === 'flower') {
+            return;
+        }
+
+        const tutorialStepMode = this.tutorialFlow ? getTutorialStepMode(this.tutorialFlow.stepId) : null;
+        const now = Date.now();
+        const doubleTapWindowMs = TapIntentResolver.getDoubleTapWindowMs({ tutorialStepMode });
+        const singleTapDelayMs = TapIntentResolver.getSingleTapDelayMs({
+            tutorialStepMode,
+            isSolutionCell: cell.isSolution,
+        });
+
+        if (
+            this.lastTap &&
+            this.lastTap.row === row &&
+            this.lastTap.col === col &&
+            now - this.lastTap.time <= doubleTapWindowMs
+        ) {
+            this.clearPendingSingleTap();
+            this.lastTap = null;
+            this.placeFlower(row, col);
+            return;
+        }
+
+        this.lastTap = { row, col, time: now };
+        this.scheduleSingleTap(row, col, singleTapDelayMs);
+        this.refreshHud();
+    }
+
+    private scheduleSingleTap(row: number, col: number, delayMs: number): void {
+        this.clearPendingSingleTap();
+        this.singleTapTimer = setTimeout(() => {
+            this.toggleBlocked(row, col);
+            this.singleTapTimer = null;
+            if (this.lastTap && this.lastTap.row === row && this.lastTap.col === col) {
+                this.lastTap = null;
+            }
+        }, delayMs);
+    }
+
+    private clearPendingSingleTap(): void {
+        if (!this.singleTapTimer) {
+            return;
+        }
+        clearTimeout(this.singleTapTimer);
+        this.singleTapTimer = null;
+    }
+
+    private toggleBlocked(row: number, col: number, forcedValue?: boolean, updateMessage = true): void {
+        if (!this.boardModel) {
+            return;
+        }
+
+        const cell = this.boardModel.getCell(row, col);
+        if (cell.state === 'flower') {
+            return;
+        }
+
+        const nextBlocked = typeof forcedValue === 'boolean' ? forcedValue : cell.state !== 'blocked';
+        this.boardModel.setCellState(row, col, nextBlocked ? 'blocked' : 'empty');
+        if (updateMessage) {
+            this.message = nextBlocked ? '已标记 X。' : '已取消 X。';
+        }
+        this.refreshBoardAndHud();
+    }
+
+    private placeFlower(row: number, col: number): void {
+        if (!this.boardModel) {
+            return;
+        }
+
+        const cell = this.boardModel.getCell(row, col);
+        if (cell.isPreset || cell.state === 'flower') {
+            return;
+        }
+
+        if (!cell.isSolution) {
+            this.boardModel.setCellState(row, col, 'blocked');
+            this.lives = Math.max(0, this.lives - 1);
+            this.message = '这里没有花，已扣 1 心。';
+            if (this.lives === 0) {
+                this.overlayState = 'fail';
+            }
+            this.refreshBoardAndHud();
+            return;
+        }
+
+        this.boardModel.setCellState(row, col, 'flower');
+        this.message = '找到一朵花。';
+        this.refreshBoardAndHud();
+
+        if (this.currentRoute?.source === 'main') {
+            this.playSunRelease(row, col);
+        }
+
+        this.checkWin();
+    }
+
+    private checkWin(): void {
+        if (!this.boardModel || !BoardRules.isSolved(this.boardModel)) {
+            return;
+        }
+
+        if (this.currentRoute?.source === 'tutorial') {
+            if ((this.currentRoute.tutorialLevelIndex ?? 0) === 0) {
+                patchProgressionState({
+                    currentPage: 'level',
+                    tutorialProgress: {
+                        ...getProgressionState().tutorialProgress,
+                        level2Seen: true,
+                    },
+                });
+                this.message = '教程 1 完成，进入教程 2。';
+                this.loadCurrentRoute();
+                return;
+            }
+
+            this.overlayState = 'tutorial-complete';
+            this.refreshHud();
+            return;
+        }
+
+        this.overlayState = 'win';
+
+        const progress = getProgressionState();
+        const chapter = resolveChapterForLevelIndex(progress.levelIndex);
+        const levelIndexInChapter = getLevelIndexInChapter(progress.levelIndex);
+        if (chapter && shouldForceGardenGuide(progress, chapter.id, levelIndexInChapter)) {
+            patchProgressionState({ gardenGuideLevel5Shown: true });
+        }
+
+        this.refreshHud();
+    }
+
+    private handleOverlayTap(): void {
+        if (this.overlayState === 'fail') {
+            this.loadCurrentRoute();
+            return;
+        }
+
+        if (this.overlayState === 'tutorial-complete') {
+            markTutorialCompleted();
+            this.loadCurrentRoute();
+            return;
+        }
+
+        if (this.overlayState === 'win') {
+            const progress = getProgressionState();
+            patchProgressionState({
+                currentPage: 'level',
+                levelIndex: progress.levelIndex + 1,
+                unlockedLevelCount: Math.max(progress.unlockedLevelCount, progress.levelIndex + 2),
+            });
+            this.loadCurrentRoute();
+        }
+    }
+
+    private playInitialSunReleases(): void {
+        if (!this.currentLevel) {
+            return;
+        }
+
+        this.currentLevel.preset.flowers.forEach((flower, index) => {
+            this.playSunRelease(flower.row, flower.col, index * 130);
+        });
+    }
+
+    private playSunRelease(row: number, col: number, delayMs = 0): void {
+        const startWorld = this.getCellCenterWorld(row, col);
+        const endWorld = this.getBottleTargetWorld();
+        if (!startWorld || !endWorld || !this.particleLayer) {
+            this.sunshine += 1;
+            this.refreshHud();
+            return;
+        }
+
+        this.particleLayer.playSunFlight(startWorld, endWorld, () => {
+            this.sunshine += 1;
+            this.refreshHud();
+        }, delayMs);
+    }
+
+    private getCellCenterWorld(row: number, col: number): Vec3 | null {
+        const layout = this.getBoardLayout();
+        if (!layout || !this.boardLayerTransform) {
+            return null;
+        }
+
+        const localX = layout.startX + col * (layout.cellSize + layout.gap) + layout.cellSize / 2;
+        const localY = layout.startY - row * (layout.cellSize + layout.gap) - layout.cellSize / 2;
+        return this.boardLayerTransform.convertToWorldSpaceAR(new Vec3(localX, localY, 0));
+    }
+
+    private getBottleTargetWorld(): Vec3 | null {
+        const bottleNode = this.bottleLabel?.node;
+        const bottleTransform = bottleNode?.getComponent(UITransform);
+        if (!bottleTransform) {
+            return null;
+        }
+        return bottleTransform.convertToWorldSpaceAR(new Vec3(0, 0, 0));
+    }
+
+    private findCellAtTouch(event: EventTouch): BoardHitCell | null {
+        if (!this.boardModel || !this.boardLayerTransform) {
+            return null;
+        }
+
+        const point = event.getUILocation();
+        const localPoint = this.boardLayerTransform.convertToNodeSpaceAR(new Vec3(point.x, point.y, 0));
+        const layout = this.getBoardLayout();
+        if (!layout) {
+            return null;
+        }
+
+        for (let row = 0; row < this.boardModel.rows; row += 1) {
+            for (let col = 0; col < this.boardModel.cols; col += 1) {
+                const x = layout.startX + col * (layout.cellSize + layout.gap);
+                const y = layout.startY - (row + 1) * layout.cellSize - row * layout.gap;
+                if (
+                    localPoint.x >= x &&
+                    localPoint.x <= x + layout.cellSize &&
+                    localPoint.y >= y &&
+                    localPoint.y <= y + layout.cellSize
+                ) {
+                    return { row, col };
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private getBoardLayout(): BoardLayoutMetrics | null {
+        if (!this.boardModel || !this.boardLayerTransform) {
+            return null;
+        }
+
+        return measureBoardLayout(this.boardLayerTransform, this.boardModel.rows, this.boardModel.cols);
+    }
+
+    private refreshBoardAndHud(): void {
+        this.boardView?.refresh();
+        this.refreshHud();
+    }
+
+    private refreshHud(): void {
+        if (!this.boardModel || !this.currentRoute) {
             return;
         }
 
         const progress = getProgressionState();
-        const route = getEntryLevelRoute(progress);
-        const level =
-            route.source === 'tutorial'
-                ? getTutorialLevelDefinition(route.tutorialLevelIndex ?? 0)
-                : getMainLevelDefinition(route.levelIndex);
-        const boardModel = BoardModel.fromDefinition(toBoardDefinition(level));
-        boardView.bind(boardModel);
-        boardView.refresh();
+        const chapter = resolveChapterForLevelIndex(progress.levelIndex);
+        const remainingFlowers = Math.max(0, this.currentLevel?.solution.flowers.length ?? 0 - this.boardModel.countFlowers());
+
+        if (this.currentRoute.source === 'tutorial') {
+            this.headerLabel && (this.headerLabel.string = `教程 ${(this.currentRoute.tutorialLevelIndex ?? 0) + 1}/2`);
+            this.chapterLabel && (this.chapterLabel.string = '新手引导 / 关卡页');
+        } else {
+            this.headerLabel && (this.headerLabel.string = `第${progress.levelIndex + 1}关`);
+            this.chapterLabel && (this.chapterLabel.string = `${chapter?.name ?? '晨光小院'} / 正式关卡`);
+        }
+
+        this.ruleLabel && (this.ruleLabel.string = '单击标记 X / 双击找到花花');
+        this.remainLabel && (this.remainLabel.string = `剩余花朵 ${remainingFlowers}`);
+        this.bottleLabel && (this.bottleLabel.string = `阳光 ${this.sunshine}`);
+        this.toolBarLabel && (this.toolBarLabel.string = `生命 ${this.renderLives()}`);
+        this.messageLabel && (this.messageLabel.string = this.message);
+
+        if (this.overlayRoot) {
+            this.overlayRoot.active = this.overlayState !== 'none';
+        }
+        if (this.statusLabel) {
+            this.statusLabel.string = this.getOverlayCopy();
+        }
     }
 
-    private findBoardView(): BoardView | null {
-        const scene = director.getScene();
-        const canvas = scene?.getChildByName('Canvas');
-        const uiRoot = canvas?.getChildByName('UIRoot');
-        const boardRoot = uiRoot?.getChildByName('BoardRoot');
-        if (!boardRoot) {
-            return null;
+    private getOverlayCopy(): string {
+        switch (this.overlayState) {
+            case 'fail':
+                return '挑战失败\n点击任意位置重开本关';
+            case 'tutorial-complete':
+                return '教程完成\n点击进入第 1 关';
+            case 'win':
+                return '过关了\n点击进入下一关';
+            default:
+                return '';
         }
-        return boardRoot.getComponent(BoardView);
+    }
+
+    private renderLives(): string {
+        return this.lives > 0 ? '♥'.repeat(this.lives) : '0';
+    }
+
+    private resetDrag(): void {
+        this.drag.active = false;
+        this.drag.started = false;
+        this.drag.startCellKey = '';
+        this.drag.toggleToBlocked = false;
+        this.drag.visited.clear();
+    }
+
+    private toCellKey(row: number, col: number): string {
+        return `${row},${col}`;
     }
 }
