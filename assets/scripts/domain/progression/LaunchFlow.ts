@@ -1,4 +1,10 @@
-import { ProgressionState, createDefaultProgressionState } from './ProgressionState';
+import {
+    ActiveLevelRoute,
+    ProgressionState,
+    createDefaultProgressionState,
+    getActiveLevelRoute,
+    shouldEnterTutorialFlow,
+} from './ProgressionState';
 
 export type EntryScene = 'Level' | 'Home';
 
@@ -27,4 +33,15 @@ export function toPlayerProgressSnapshot(progress: ProgressionState = createDefa
         tutorialCompleted: progress.tutorialProgress.completed,
         tutorialSkipped: progress.tutorialProgress.skipped,
     };
+}
+
+export function getEntrySceneFromProgression(progress: ProgressionState = createDefaultProgressionState()): EntryScene {
+    if (progress.currentPage === 'home' && !shouldEnterTutorialFlow(progress)) {
+        return 'Home';
+    }
+    return 'Level';
+}
+
+export function getEntryLevelRoute(progress: ProgressionState = createDefaultProgressionState()): ActiveLevelRoute {
+    return getActiveLevelRoute(progress);
 }

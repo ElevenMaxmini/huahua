@@ -1,6 +1,8 @@
 import { _decorator, Component, director, Node } from 'cc';
 import { BoardModel } from '../../domain/board/BoardModel';
-import { getMainLevelDefinition, toBoardDefinition } from '../../domain/level/LevelDefinition';
+import { getMainLevelDefinition, getTutorialLevelDefinition, toBoardDefinition } from '../../domain/level/LevelDefinition';
+import { getEntryLevelRoute } from '../../domain/progression/LaunchFlow';
+import { getProgressionState } from '../../domain/progression/ProgressionState';
 import { BoardView } from '../board/BoardView';
 
 const { ccclass } = _decorator;
@@ -13,7 +15,12 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
-        const level = getMainLevelDefinition(0);
+        const progress = getProgressionState();
+        const route = getEntryLevelRoute(progress);
+        const level =
+            route.source === 'tutorial'
+                ? getTutorialLevelDefinition(route.tutorialLevelIndex ?? 0)
+                : getMainLevelDefinition(route.levelIndex);
         const boardModel = BoardModel.fromDefinition(toBoardDefinition(level));
         boardView.bind(boardModel);
         boardView.refresh();
