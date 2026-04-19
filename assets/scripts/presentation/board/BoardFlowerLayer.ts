@@ -1,15 +1,29 @@
-import { _decorator, Color, Component, Graphics, UITransform } from 'cc';
+import { _decorator, Component, Graphics, UITransform } from 'cc';
 import { BoardModel } from '../../domain/board/BoardModel';
 import { measureBoardLayout } from './BoardLayout';
+import { drawSunflowerArt } from './SunflowerArt';
 
 const { ccclass } = _decorator;
+const BLOOM_DURATION_MS = 460;
+
+interface BloomState {
+    startedAt: number;
+}
 
 @ccclass('BoardFlowerLayer')
 export class BoardFlowerLayer extends Component {
     private boardModel: BoardModel | null = null;
+    private readonly bloomStates = new Map<string, BloomState>();
 
     public bind(boardModel: BoardModel): void {
         this.boardModel = boardModel;
+    }
+
+    update(): void {
+        if (!this.boardModel) {
+            return;
+        }
+        this.refresh();
     }
 
     public refresh(): void {
@@ -22,6 +36,7 @@ export class BoardFlowerLayer extends Component {
         }
 
         const layout = measureBoardLayout(uiTransform, this.boardModel.rows, this.boardModel.cols);
+        const now = Date.now();
         this.boardModel.forEachCell((cell) => {
             if (cell.state !== 'flower') {
                 return;
@@ -29,38 +44,33 @@ export class BoardFlowerLayer extends Component {
 
             const x = layout.startX + cell.col * (layout.cellSize + layout.gap) + layout.cellSize / 2;
             const y = layout.startY - (cell.row + 1) * layout.cellSize - cell.row * layout.gap + layout.cellSize / 2;
-            this.drawFlower(graphics, x, y, layout.cellSize * 0.3);
+            const bloomKey = this.toKey(cell.row, cell.col);
+            const bloomState = this.bloomStates.get(bloomKey);
+            const bloomT = bloomState ? Math.min(1, (now - bloomState.startedAt) / BLOOM_DURATION_MS) : 0;
+
+            if (bloomState && bloomT >= 1) {
+                this.bloomStates.delete(bloomKey);
+            }
+
+            drawSunflowerArt(graphics, x, y, layout.cellSize, cell.isPreset, cell.row * 0.73 + cell.col * 0.91, bloomT);
         });
     }
 
-    private drawFlower(graphics: Graphics, centerX: number, centerY: number, radius: number): void {
-        const petalRadius = radius * 0.62;
-        const petalDistance = radius * 0.95;
-
-        for (let index = 0; index < 8; index += 1) {
-            const angle = (Math.PI * 2 * index) / 8;
-            const px = centerX + Math.cos(angle) * petalDistance;
-            const py = centerY + Math.sin(angle) * petalDistance;
-            graphics.fillColor = new Color(255, 211, 82, 255);
-            graphics.circle(px, py, petalRadius);
-            graphics.fill();
+    public triggerBloom(row: number, col: number): boolean {
+        if (!this.boardModel) {
+            return false;
         }
 
-        graphics.fillColor = new Color(118, 177, 88, 255);
-        graphics.roundRect(centerX - radius * 0.12, centerY - radius * 2.2, radius * 0.24, radius * 1.25, radius * 0.12);
-        graphics.fill();
+        const cell = this.boardModel.getCell(row, col);
+        if (cell.state !== 'flower') {
+            return false;
+        }
 
-        graphics.fillColor = new Color(158, 208, 104, 235);
-        graphics.circle(centerX - radius * 0.44, centerY - radius * 1.56, radius * 0.28);
-        graphics.fill();
-        graphics.circle(centerX + radius * 0.44, centerY - radius * 1.32, radius * 0.28);
-        graphics.fill();
+        this.bloomStates.set(this.toKey(row, col), { startedAt: Date.now() });
+        return true;
+    }
 
-        graphics.fillColor = new Color(126, 82, 43, 255);
-        graphics.circle(centerX, centerY, radius * 0.74);
-        graphics.fill();
-        graphics.fillColor = new Color(255, 244, 220, 188);
-        graphics.circle(centerX - radius * 0.2, centerY + radius * 0.14, radius * 0.14);
-        graphics.fill();
+    private toKey(row: number, col: number): string {
+        return `${row},${col}`;
     }
 }

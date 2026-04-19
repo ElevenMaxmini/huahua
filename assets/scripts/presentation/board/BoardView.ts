@@ -29,6 +29,11 @@ export class BoardView extends Component {
         return this.boardModel;
     }
 
+    public triggerFlowerBloom(row: number, col: number): boolean {
+        const layer = this.node.getChildByName('FlowerLayer')?.getComponent(BoardFlowerLayer);
+        return layer?.triggerBloom(row, col) ?? false;
+    }
+
     private syncLayer<T extends Component & { bind(boardModel: BoardModel): void; refresh(): void }>(
         nodeName: string,
         componentCtor: new () => T,

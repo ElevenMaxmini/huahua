@@ -519,6 +519,7 @@ export class LevelSceneRoot extends Component {
         this.message = '找到一朵花。';
         this.advanceTutorialFlow();
         this.refreshBoardAndHud();
+        this.boardView?.triggerFlowerBloom(row, col);
 
         if (this.currentRoute?.source === 'main') {
             this.playSunRelease(row, col);

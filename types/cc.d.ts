@@ -69,7 +69,9 @@ declare module 'cc' {
         lineTo(x: number, y: number): void;
         rect(x: number, y: number, width: number, height: number): void;
         circle(x: number, y: number, radius: number): void;
+        ellipse(x: number, y: number, radiusX: number, radiusY: number): void;
         roundRect(x: number, y: number, width: number, height: number, radius: number): void;
+        quadraticCurveTo(cx: number, cy: number, x: number, y: number): void;
         bezierCurveTo(
             c1x: number,
             c1y: number,
