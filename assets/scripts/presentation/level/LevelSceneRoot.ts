@@ -95,8 +95,8 @@ export class LevelSceneRoot extends Component {
 
     private cacheSceneRefs(): void {
         const scene = director.getScene();
-        this.canvasNode = scene?.getChildByName('Canvas') ?? null;
-        const uiRoot = this.canvasNode?.getChildByName('UIRoot');
+        this.canvasNode = this.node.getChildByName('Canvas') ?? this.findDescendant(scene, 'Canvas');
+        const uiRoot = this.canvasNode?.getChildByName('UIRoot') ?? this.findDescendant(this.node, 'UIRoot');
         const boardRoot = uiRoot?.getChildByName('BoardRoot');
         this.boardView = boardRoot?.getComponent(BoardView) ?? null;
         this.boardLayerTransform = boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
@@ -112,6 +112,22 @@ export class LevelSceneRoot extends Component {
         this.messageLabel = uiRoot?.getChildByName('MessageRoot')?.getChildByName('MessageLabel')?.getComponent(Label) ?? null;
         this.overlayRoot = uiRoot?.getChildByName('OverlayRoot') ?? null;
         this.statusLabel = this.overlayRoot?.getChildByName('StatusLabel')?.getComponent(Label) ?? null;
+    }
+
+    private findDescendant(root: Node | null | undefined, name: string): Node | null {
+        if (!root) {
+            return null;
+        }
+        if (root.name === name) {
+            return root;
+        }
+        for (const child of root.children) {
+            const found = this.findDescendant(child, name);
+            if (found) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private bindInput(): void {
