@@ -66,6 +66,32 @@ interface TutorialRuntimeLayout {
     };
 }
 
+interface RectLayout {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+interface BoardRectLayout extends RectLayout {
+    gap: number;
+    cellSize: number;
+}
+
+interface FormalRuntimeLayout {
+    scale: number;
+    canvasWidth: number;
+    canvasHeight: number;
+    header: RectLayout;
+    chapter: RectLayout;
+    ruleStrip: RectLayout;
+    remain: RectLayout;
+    boardCard: RectLayout;
+    board: BoardRectLayout;
+    bottle: RectLayout;
+    tools: RectLayout;
+}
+
 @ccclass('LevelSceneRoot')
 export class LevelSceneRoot extends Component {
     private readonly maxLives = 3;
@@ -168,6 +194,10 @@ export class LevelSceneRoot extends Component {
             isTutorial && this.currentLevel
                 ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
                 : null;
+        const formalLayout =
+            this.currentRoute?.source === 'main' && this.currentLevel
+                ? this.buildFormalRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
+                : null;
 
         this.applyCameraBackground();
         this.drawBackdrop(canvasWidth, canvasHeight);
@@ -203,6 +233,22 @@ export class LevelSceneRoot extends Component {
             this.boardRoot?.setPosition(0, top - tutorialLayout.boardTop - tutorialLayout.boardCardHeight / 2, 0);
             this.setNodeContentSize(this.boardRoot, tutorialLayout.boardCardWidth, tutorialLayout.boardCardHeight);
             this.setBoardLayerContentSize(tutorialLayout.boardWidth, tutorialLayout.boardHeight);
+        } else if (formalLayout) {
+            this.placeFullscreenHudRoot(this.headerRoot, canvasWidth, canvasHeight);
+            this.placeFullscreenHudRoot(this.sunBottleRoot, canvasWidth, canvasHeight);
+            this.placeFullscreenHudRoot(this.messageRoot, canvasWidth, canvasHeight);
+            this.placeFullscreenHudRoot(this.toolBarRoot, canvasWidth, canvasHeight);
+            this.positionLabelInCanvas(this.headerLabel, formalLayout.header, canvasWidth, canvasHeight, 0, 0);
+            this.positionLabelInCanvas(this.chapterLabel, formalLayout.chapter, canvasWidth, canvasHeight, 0, 0);
+            this.positionLabelInCanvas(this.ruleLabel, formalLayout.ruleStrip, canvasWidth, canvasHeight, 0, 0);
+            this.positionLabelInCanvas(this.remainLabel, formalLayout.remain, canvasWidth, canvasHeight, 0, 0);
+            this.boardRoot?.setPosition(
+                formalLayout.board.x + formalLayout.board.width / 2 - canvasWidth / 2,
+                canvasHeight / 2 - formalLayout.board.y - formalLayout.board.height / 2,
+                0,
+            );
+            this.setNodeContentSize(this.boardRoot, formalLayout.board.width, formalLayout.board.height);
+            this.setBoardLayerContentSize(formalLayout.board.width, formalLayout.board.height);
         } else {
             this.headerRoot?.setPosition(0, top - 142, 0);
             this.headerRoot?.getChildByName('HeaderLabel')?.setPosition(0, 48, 0);
@@ -313,9 +359,108 @@ export class LevelSceneRoot extends Component {
         };
     }
 
+    private buildFormalRuntimeLayout(canvasWidth: number, canvasHeight: number, rows: number, cols: number): FormalRuntimeLayout {
+        const baseWidth = 390;
+        const baseHeight = 844;
+        const scale = Math.min(canvasWidth / baseWidth, canvasHeight / baseHeight);
+        const viewportWidth = baseWidth * scale;
+        const viewportHeight = baseHeight * scale;
+        const viewportLeft = (canvasWidth - viewportWidth) / 2;
+        const viewportTop = (canvasHeight - viewportHeight) / 2;
+        const unit = (value: number): number => value * scale;
+        const rect = (x: number, y: number, width: number, height: number): RectLayout => ({
+            x: viewportLeft + unit(x),
+            y: viewportTop + unit(y),
+            width: unit(width),
+            height: unit(height),
+        });
+
+        const side = 18;
+        const contentTop = 18;
+        const contentBottom = baseHeight - 12;
+        const contentWidth = baseWidth - side * 2;
+        let y = contentTop;
+        const header = { x: side, y, width: contentWidth, height: 42 };
+        y += header.height + 8;
+        const chapter = { x: side, y, width: contentWidth, height: 44 };
+        y += chapter.height + 10;
+        const ruleStrip = { x: side, y, width: contentWidth, height: 74 };
+        y += ruleStrip.height + 8;
+        const remain = { x: side, y, width: contentWidth, height: 24 };
+        y += remain.height + 10;
+
+        const bottle = { x: side, y: 0, width: contentWidth, height: 70 };
+        const toolsHeight = 118;
+        const boardCardY = y;
+        const boardCardBottom = contentBottom - toolsHeight - bottle.height - 28;
+        const boardCardHeight = Math.max(250, boardCardBottom - boardCardY);
+        const boardCard = { x: side, y: boardCardY, width: contentWidth, height: boardCardHeight };
+        bottle.y = boardCard.y + boardCard.height + 4;
+        const tools = { x: side, y: bottle.y + bottle.height + 12, width: contentWidth, height: toolsHeight };
+
+        const boardGap = cols <= 4 ? 9 : 7;
+        const boardPad = 8;
+        const availableWidth = boardCard.width - boardPad * 2;
+        const availableHeight = boardCard.height - boardPad * 2;
+        const cellSize = Math.floor(
+            Math.min(
+                (availableWidth - boardGap * Math.max(cols - 1, 0)) / cols,
+                (availableHeight - boardGap * Math.max(rows - 1, 0)) / rows,
+            ),
+        );
+        const boardWidth = cellSize * cols + boardGap * Math.max(cols - 1, 0);
+        const boardHeight = cellSize * rows + boardGap * Math.max(rows - 1, 0);
+        const boardX = boardCard.x + boardPad + (availableWidth - boardWidth) / 2;
+        const boardY = boardCard.y + boardPad + (availableHeight - boardHeight) / 2;
+        const board = rect(boardX, boardY, boardWidth, boardHeight) as BoardRectLayout;
+        board.gap = unit(boardGap);
+        board.cellSize = unit(cellSize);
+
+        return {
+            scale,
+            canvasWidth,
+            canvasHeight,
+            header: rect(header.x, header.y, header.width, header.height),
+            chapter: rect(chapter.x, chapter.y, chapter.width, chapter.height),
+            ruleStrip: rect(ruleStrip.x, ruleStrip.y, ruleStrip.width, ruleStrip.height),
+            remain: rect(remain.x, remain.y, remain.width, remain.height),
+            boardCard: rect(boardCard.x, boardCard.y, boardCard.width, boardCard.height),
+            board,
+            bottle: rect(bottle.x, bottle.y, bottle.width, bottle.height),
+            tools: rect(tools.x, tools.y, tools.width, tools.height),
+        };
+    }
+
     private setNodeContentSize(node: Node | null, width: number, height: number): void {
         const transform = node?.getComponent(UITransform);
         transform?.setContentSize(width, height);
+    }
+
+    private placeFullscreenHudRoot(node: Node | null, width: number, height: number): void {
+        if (!node) {
+            return;
+        }
+        node.setPosition(0, 0, 0);
+        this.setNodeContentSize(node, width, height);
+    }
+
+    private positionLabelInCanvas(
+        label: Label | null,
+        rect: RectLayout,
+        canvasWidth: number,
+        canvasHeight: number,
+        offsetX = 0,
+        offsetY = 0,
+    ): void {
+        if (!label) {
+            return;
+        }
+        label.node.setPosition(
+            rect.x + rect.width / 2 - canvasWidth / 2 + offsetX,
+            canvasHeight / 2 - rect.y - rect.height / 2 + offsetY,
+            0,
+        );
+        label.node.getComponent(UITransform)?.setContentSize(rect.width, rect.height);
     }
 
     private setBoardLayerContentSize(width: number, height: number): void {
@@ -357,6 +502,20 @@ export class LevelSceneRoot extends Component {
     private drawHudPanels(): void {
         this.drawHeaderPanels();
         if (this.currentRoute?.source === 'tutorial') {
+            return;
+        }
+        if (this.currentRoute?.source === 'main' && this.currentLevel) {
+            const canvasTransform = this.canvasNode?.getComponent(UITransform);
+            const canvasWidth = canvasTransform?.contentSize.width ?? 720;
+            const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
+            const layout = this.buildFormalRuntimeLayout(
+                canvasWidth,
+                canvasHeight,
+                this.currentLevel.board.rows,
+                this.currentLevel.board.cols,
+            );
+            this.drawFormalBottomCards(layout);
+            this.drawFormalTools(layout);
             return;
         }
         this.drawNodePanel(this.messageRoot, 430, 46, 18, new Color(255, 255, 255, 214), new Color(239, 224, 199, 210));
@@ -442,6 +601,20 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (this.currentRoute?.source === 'main' && this.currentLevel) {
+            const canvasTransform = this.canvasNode?.getComponent(UITransform);
+            const canvasWidth = canvasTransform?.contentSize.width ?? 720;
+            const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
+            const layout = this.buildFormalRuntimeLayout(
+                canvasWidth,
+                canvasHeight,
+                this.currentLevel.board.rows,
+                this.currentLevel.board.cols,
+            );
+            this.drawFormalHeader(graphics, layout);
+            return;
+        }
+
         graphics.fillColor = new Color(255, 255, 255, 210);
         graphics.roundRect(-238, -76, 476, 42, 18);
         graphics.fill();
@@ -456,6 +629,792 @@ export class LevelSceneRoot extends Component {
         graphics.strokeColor = new Color(235, 206, 151, 210);
         graphics.roundRect(-96, -128, 192, 32, 16);
         graphics.stroke();
+    }
+
+    private drawFormalHeader(graphics: Graphics, layout: FormalRuntimeLayout): void {
+        this.drawRoundRectScreen(
+            graphics,
+            layout.ruleStrip.x,
+            layout.ruleStrip.y,
+            layout.ruleStrip.width,
+            layout.ruleStrip.height,
+            22 * layout.scale,
+            new Color(255, 255, 255, 218),
+            new Color(235, 222, 199, 160),
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        this.drawRoundRectScreen(
+            graphics,
+            layout.remain.x + (layout.remain.width - 112 * layout.scale) / 2,
+            layout.remain.y - 2 * layout.scale,
+            112 * layout.scale,
+            28 * layout.scale,
+            14 * layout.scale,
+            new Color(255, 248, 232, 236),
+            new Color(235, 206, 151, 190),
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+    }
+
+    private drawFormalBottomCards(layout: FormalRuntimeLayout): void {
+        this.drawSunBottleCard(layout);
+        this.drawTaskCard(layout);
+    }
+
+    private drawSunBottleCard(layout: FormalRuntimeLayout): void {
+        if (!this.sunBottleRoot) {
+            return;
+        }
+        const graphics = this.sunBottleRoot.getComponent(Graphics) ?? this.sunBottleRoot.addComponent(Graphics);
+        graphics.clear();
+
+        const gap = 12 * layout.scale;
+        const cardWidth = (layout.bottle.width - gap) / 2;
+        const cardHeight = 62 * layout.scale;
+        const x = layout.bottle.x;
+        const y = layout.bottle.y + 4 * layout.scale;
+        this.drawRoundRectScreen(
+            graphics,
+            x,
+            y,
+            cardWidth,
+            cardHeight,
+            26 * layout.scale,
+            new Color(255, 255, 255, 238),
+            new Color(232, 216, 190, 166),
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        this.drawSunBottleObject(
+            graphics,
+            x + 14 * layout.scale,
+            y + 7 * layout.scale,
+            36 * layout.scale,
+            46 * layout.scale,
+            this.sunshine,
+            layout,
+        );
+
+        this.bottleLabel && (this.bottleLabel.string = '');
+        this.setDynamicLabel(this.sunBottleRoot, 'BottleTitleRuntimeLabel', '阳光瓶', x + 56 * layout.scale, y + 9 * layout.scale, 72 * layout.scale, 18 * layout.scale, 13 * layout.scale, true, new Color(88, 71, 55, 255), layout);
+        this.setDynamicLabel(this.sunBottleRoot, 'BottleValueRuntimeLabel', `x ${this.sunshine}`, x + 56 * layout.scale, y + 27 * layout.scale, 72 * layout.scale, 18 * layout.scale, 12 * layout.scale, true, new Color(227, 166, 43, 255), layout);
+        this.setDynamicLabel(this.sunBottleRoot, 'BottleHintRuntimeLabel', '进入首页', x + 56 * layout.scale, y + 44 * layout.scale, 72 * layout.scale, 14 * layout.scale, 10 * layout.scale, false, new Color(137, 121, 101, 255), layout);
+    }
+
+    private drawTaskCard(layout: FormalRuntimeLayout): void {
+        if (!this.messageRoot) {
+            return;
+        }
+        const graphics = this.messageRoot.getComponent(Graphics) ?? this.messageRoot.addComponent(Graphics);
+        graphics.clear();
+
+        const gap = 12 * layout.scale;
+        const cardWidth = (layout.bottle.width - gap) / 2;
+        const cardHeight = 62 * layout.scale;
+        const x = layout.bottle.x + cardWidth + gap;
+        const y = layout.bottle.y + 4 * layout.scale;
+        this.drawRoundRectScreen(
+            graphics,
+            x,
+            y,
+            cardWidth,
+            cardHeight,
+            26 * layout.scale,
+            new Color(255, 255, 255, 238),
+            new Color(232, 216, 190, 166),
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        const badge = this.toLocalPoint(x + 29 * layout.scale, y + 30 * layout.scale, layout);
+        graphics.fillColor = new Color(255, 243, 195, 255);
+        graphics.circle(badge.x, badge.y, 17 * layout.scale);
+        graphics.fill();
+        this.setDynamicLabel(this.messageRoot, 'TaskBadgeRuntimeLabel', '任', x + 12 * layout.scale, y + 13 * layout.scale, 34 * layout.scale, 34 * layout.scale, 16 * layout.scale, true, new Color(211, 157, 21, 255), layout);
+        this.setDynamicLabel(this.messageRoot, 'TaskTitleRuntimeLabel', '今日任务', x + 56 * layout.scale, y + 9 * layout.scale, 82 * layout.scale, 18 * layout.scale, 13 * layout.scale, true, new Color(88, 71, 55, 255), layout);
+        this.setDynamicLabel(this.messageRoot, 'TaskProgressRuntimeLabel', '0/3已完成', x + 56 * layout.scale, y + 27 * layout.scale, 82 * layout.scale, 18 * layout.scale, 12 * layout.scale, true, new Color(88, 71, 55, 255), layout);
+        this.setDynamicLabel(this.messageRoot, 'TaskHintRuntimeLabel', '通关 3 关 0/3', x + 56 * layout.scale, y + 44 * layout.scale, 92 * layout.scale, 14 * layout.scale, 10 * layout.scale, false, new Color(137, 121, 101, 255), layout);
+    }
+
+    private drawFormalTools(layout: FormalRuntimeLayout): void {
+        if (!this.toolBarRoot) {
+            return;
+        }
+        const graphics = this.toolBarRoot.getComponent(Graphics) ?? this.toolBarRoot.addComponent(Graphics);
+        graphics.clear();
+        const utilitySize = 54 * layout.scale;
+        const buttonWidth = Math.min(86 * layout.scale, (layout.tools.width - utilitySize * 2 - 42 * layout.scale) / 2);
+        const gap = (layout.tools.width - utilitySize * 2 - buttonWidth * 2) / 3;
+        const startX = layout.tools.x;
+        const topY = layout.tools.y;
+        const revealX = startX + utilitySize + gap;
+        const hintX = revealX + buttonWidth + gap;
+        const coordX = hintX + buttonWidth + gap;
+
+        this.toolBarLabel && (this.toolBarLabel.string = '');
+        this.drawUtilityTool(graphics, this.toolBarRoot, 'Clear', 'clear', '清空', startX, topY + 8 * layout.scale, utilitySize, false, '', layout);
+        this.drawCardTool(graphics, this.toolBarRoot, 'Reveal', 'reveal', '直显', '第4关解锁', '锁', revealX, topY, buttonWidth, layout);
+        this.drawCardTool(graphics, this.toolBarRoot, 'Hint', 'hint', '灯泡', '排除提示', '3', hintX, topY, buttonWidth, layout);
+        this.drawUtilityTool(graphics, this.toolBarRoot, 'Coord', 'coordinate', '坐标', coordX, topY + 8 * layout.scale, utilitySize, true, 'ON', layout);
+    }
+
+    private drawCardTool(
+        graphics: Graphics,
+        parent: Node,
+        key: string,
+        glyph: 'reveal' | 'hint',
+        title: string,
+        desc: string,
+        badge: string,
+        x: number,
+        y: number,
+        width: number,
+        layout: FormalRuntimeLayout,
+    ): void {
+        const boxHeight = 64 * layout.scale;
+        this.drawRoundRectScreen(
+            graphics,
+            x,
+            y,
+            width,
+            boxHeight,
+            20 * layout.scale,
+            new Color(255, 255, 255, 240),
+            new Color(225, 210, 188, 210),
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        this.drawToolGlyph(graphics, glyph, x + (width - 42 * layout.scale) / 2, y + 8 * layout.scale, 42 * layout.scale, layout);
+        this.drawRoundRectScreen(
+            graphics,
+            x + width / 2 - 20 * layout.scale,
+            y + boxHeight - 12 * layout.scale,
+            40 * layout.scale,
+            16 * layout.scale,
+            8 * layout.scale,
+            new Color(20, 151, 255, 255),
+            undefined,
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        this.setDynamicLabel(parent, `${key}BadgeRuntimeLabel`, badge, x + width / 2 - 20 * layout.scale, y + boxHeight - 12 * layout.scale, 40 * layout.scale, 16 * layout.scale, 10 * layout.scale, true, new Color(255, 255, 255, 255), layout);
+        this.setDynamicLabel(parent, `${key}TitleRuntimeLabel`, title, x, y + boxHeight + 4 * layout.scale, width, 18 * layout.scale, 13 * layout.scale, true, new Color(81, 66, 53, 255), layout);
+        this.setDynamicLabel(parent, `${key}DescRuntimeLabel`, desc, x, y + boxHeight + 22 * layout.scale, width, 14 * layout.scale, 10 * layout.scale, false, new Color(137, 121, 101, 255), layout);
+    }
+
+    private drawUtilityTool(
+        graphics: Graphics,
+        parent: Node,
+        key: string,
+        glyph: 'clear' | 'coordinate',
+        title: string,
+        x: number,
+        y: number,
+        size: number,
+        active: boolean,
+        switchText: string,
+        layout: FormalRuntimeLayout,
+    ): void {
+        const center = this.toLocalPoint(x + size / 2, y + size / 2, layout);
+        graphics.fillColor = active ? new Color(230, 242, 222, 255) : new Color(231, 234, 240, 255);
+        graphics.circle(center.x, center.y, size / 2);
+        graphics.fill();
+        graphics.lineWidth = 1;
+        graphics.strokeColor = active ? new Color(107, 159, 86, 148) : new Color(184, 190, 198, 184);
+        graphics.circle(center.x, center.y, size / 2 - 0.5);
+        graphics.stroke();
+        this.drawToolGlyph(graphics, glyph, x + size * 0.18, y + size * 0.18, size * 0.64, layout, active);
+        if (switchText) {
+            this.drawRoundRectScreen(
+                graphics,
+                x + size * 0.5 - 13 * layout.scale,
+                y + size - 8 * layout.scale,
+                26 * layout.scale,
+                14 * layout.scale,
+                7 * layout.scale,
+                active ? new Color(126, 199, 102, 255) : new Color(173, 180, 190, 255),
+                undefined,
+                layout.canvasWidth,
+                layout.canvasHeight,
+            );
+            this.setDynamicLabel(parent, `${key}SwitchRuntimeLabel`, switchText, x + size * 0.5 - 13 * layout.scale, y + size - 8 * layout.scale, 26 * layout.scale, 14 * layout.scale, 8 * layout.scale, true, new Color(255, 255, 255, 255), layout);
+        }
+        this.setDynamicLabel(parent, `${key}TitleRuntimeLabel`, title, x - 4 * layout.scale, y + size + 8 * layout.scale, size + 8 * layout.scale, 18 * layout.scale, 12 * layout.scale, true, active ? new Color(84, 120, 68, 255) : new Color(105, 113, 123, 255), layout);
+    }
+
+    private drawSunBottleObject(
+        graphics: Graphics,
+        bottleX: number,
+        bottleY: number,
+        bottleWidth: number,
+        bottleHeight: number,
+        sunCount: number,
+        layout: FormalRuntimeLayout,
+    ): void {
+        const capHeight = bottleHeight * 0.18;
+        const neckWidth = bottleWidth * 0.5;
+        const mouthWidth = bottleWidth * 0.72;
+        const bodyX = bottleX + bottleWidth * 0.08;
+        const bodyY = bottleY + bottleHeight * 0.27;
+        const bodyWidth = bottleWidth * 0.84;
+        const bodyHeight = bottleHeight * 0.73;
+        const innerX = bodyX + bodyWidth * 0.1;
+        const innerY = bodyY + bodyHeight * 0.08;
+        const innerWidth = bodyWidth * 0.8;
+        const innerHeight = bodyHeight * 0.84;
+        const visibleSunCount = Math.min(6, Math.max(0, sunCount));
+        const sunSpots = [
+            { x: 0.28, y: 0.78 },
+            { x: 0.63, y: 0.8 },
+            { x: 0.47, y: 0.6 },
+            { x: 0.24, y: 0.47 },
+            { x: 0.69, y: 0.48 },
+            { x: 0.48, y: 0.33 },
+        ];
+        const fillTopRect = (x: number, y: number, width: number, height: number, radius: number, color: Color): void => {
+            this.drawRoundRectScreen(graphics, x, y, width, height, radius, color, undefined, layout.canvasWidth, layout.canvasHeight);
+        };
+        const strokeTopRect = (
+            x: number,
+            y: number,
+            width: number,
+            height: number,
+            radius: number,
+            color: Color,
+            lineWidth: number,
+        ): void => {
+            const rect = this.screenRectToLocal(x, y, width, height, layout);
+            graphics.lineWidth = lineWidth;
+            graphics.strokeColor = color;
+            graphics.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+            graphics.stroke();
+        };
+        const topToLocal = (x: number, y: number): { x: number; y: number } => this.toLocalPoint(x, y, layout);
+
+        const shadow = topToLocal(bodyX + bodyWidth / 2, bodyY + bodyHeight + 4 * layout.scale);
+        graphics.fillColor = new Color(0, 0, 0, 16);
+        graphics.ellipse(shadow.x, shadow.y, bodyWidth * 0.34, bodyHeight * 0.07);
+        graphics.fill();
+
+        fillTopRect(bottleX + (bottleWidth - neckWidth) / 2, bottleY, neckWidth, capHeight * 0.45, capHeight * 0.22, new Color(153, 198, 162, 224));
+        fillTopRect(bottleX + (bottleWidth - mouthWidth) / 2, bottleY + capHeight * 0.38, mouthWidth, capHeight * 0.5, capHeight * 0.24, new Color(236, 247, 239, 230));
+        strokeTopRect(bottleX + (bottleWidth - neckWidth) / 2, bottleY, neckWidth, capHeight * 0.45, capHeight * 0.22, new Color(117, 170, 140, 184), 1.6 * layout.scale);
+        strokeTopRect(bottleX + (bottleWidth - mouthWidth) / 2, bottleY + capHeight * 0.38, mouthWidth, capHeight * 0.5, capHeight * 0.24, new Color(181, 214, 189, 190), 1.2 * layout.scale);
+        fillTopRect(bottleX + (bottleWidth - mouthWidth * 0.82) / 2, bottleY + capHeight * 0.48, mouthWidth * 0.82, capHeight * 0.18, capHeight * 0.08, new Color(255, 255, 255, 54));
+
+        const connectorWidth = bottleWidth * 0.58;
+        const connectorX = bottleX + (bottleWidth - connectorWidth) / 2;
+        const connectorY = bottleY + capHeight * 0.72;
+        const connectorHeight = bodyY + bodyHeight * 0.06 - connectorY;
+        fillTopRect(connectorX, connectorY, connectorWidth, connectorHeight, capHeight * 0.24, new Color(240, 251, 245, 26));
+        fillTopRect(connectorX + connectorWidth * 0.08, connectorY + 1 * layout.scale, connectorWidth * 0.84, connectorHeight - 2 * layout.scale, capHeight * 0.22, new Color(220, 244, 231, 16));
+        strokeTopRect(connectorX, connectorY, connectorWidth, connectorHeight, capHeight * 0.24, new Color(152, 199, 170, 144), 1.35 * layout.scale);
+        strokeTopRect(connectorX + 1.2 * layout.scale, connectorY + 1.2 * layout.scale, connectorWidth - 2.4 * layout.scale, connectorHeight - 2.4 * layout.scale, capHeight * 0.2, new Color(255, 255, 255, 46), 0.9 * layout.scale);
+
+        fillTopRect(bodyX, bodyY, bodyWidth, bodyHeight, Math.min(14 * layout.scale, bodyWidth * 0.42), new Color(248, 255, 252, 26));
+        fillTopRect(bodyX + bodyWidth * 0.06, bodyY + bodyHeight * 0.06, bodyWidth * 0.88, bodyHeight * 0.88, Math.min(12 * layout.scale, bodyWidth * 0.36), new Color(216, 244, 229, 18));
+        strokeTopRect(bodyX, bodyY, bodyWidth, bodyHeight, Math.min(14 * layout.scale, bodyWidth * 0.42), new Color(124, 178, 147, 190), 2.1 * layout.scale);
+        strokeTopRect(bodyX + 1.5 * layout.scale, bodyY + 1.5 * layout.scale, bodyWidth - 3 * layout.scale, bodyHeight - 3 * layout.scale, Math.min(13 * layout.scale, bodyWidth * 0.4), new Color(255, 255, 255, 70), 1 * layout.scale);
+
+        graphics.lineWidth = 1.4 * layout.scale;
+        graphics.strokeColor = new Color(182, 224, 197, 120);
+        let start = topToLocal(bodyX + bodyWidth * 0.08, bodyY + bodyHeight * 0.08);
+        let end = topToLocal(bodyX + bodyWidth * 0.08, bodyY + bodyHeight * 0.88);
+        graphics.moveTo(start.x, start.y);
+        graphics.lineTo(end.x, end.y);
+        start = topToLocal(bodyX + bodyWidth * 0.92, bodyY + bodyHeight * 0.08);
+        end = topToLocal(bodyX + bodyWidth * 0.92, bodyY + bodyHeight * 0.88);
+        graphics.moveTo(start.x, start.y);
+        graphics.lineTo(end.x, end.y);
+        graphics.stroke();
+
+        const now = Date.now();
+        const bottleSunRadius = Math.max(3.2 * layout.scale, Math.min(4.8 * layout.scale, bottleWidth * 0.098));
+        for (let index = 0; index < visibleSunCount; index += 1) {
+            const spot = sunSpots[index];
+            const center = this.toLocalPoint(innerX + innerWidth * spot.x, innerY + innerHeight * spot.y, layout);
+            const pulse = 0.96 + Math.sin(now / 520 + index * 1.27) * 0.045;
+            this.drawMiniSunshineGlyph(graphics, center.x, center.y, bottleSunRadius * pulse, now / 2200 + index * 0.72);
+        }
+
+        fillTopRect(bodyX + bodyWidth * 0.1, bodyY + bodyHeight * 0.09, Math.max(2.2 * layout.scale, bodyWidth * 0.12), bodyHeight * 0.7, 2 * layout.scale, new Color(255, 255, 255, 72));
+        fillTopRect(bodyX + bodyWidth * 0.3, bodyY + bodyHeight * 0.16, Math.max(1.2 * layout.scale, bodyWidth * 0.055), bodyHeight * 0.56, 1 * layout.scale, new Color(255, 255, 255, 24));
+        fillTopRect(bodyX + bodyWidth * 0.55, bodyY + bodyHeight * 0.62, bodyWidth * 0.16, bodyHeight * 0.08, 3 * layout.scale, new Color(255, 255, 255, 18));
+        strokeTopRect(innerX + 1 * layout.scale, innerY + 1 * layout.scale, innerWidth - 2 * layout.scale, innerHeight - 2 * layout.scale, Math.min(12 * layout.scale, innerWidth * 0.38), new Color(255, 255, 255, 32), 1 * layout.scale);
+    }
+
+    private drawToolGlyph(
+        graphics: Graphics,
+        type: 'clear' | 'reveal' | 'hint' | 'coordinate',
+        x: number,
+        y: number,
+        size: number,
+        layout: FormalRuntimeLayout,
+        active = false,
+    ): void {
+        if (type === 'reveal') {
+            this.drawFlowerGlyph(graphics, x + size * 0.5, y + size * 0.52, size * 0.92, layout);
+            const plus = this.toLocalPoint(x + size * 0.77, y + size * 0.72, layout);
+            graphics.lineWidth = 1.8 * layout.scale;
+            graphics.strokeColor = new Color(255, 255, 255, 255);
+            graphics.moveTo(plus.x, plus.y - size * 0.07);
+            graphics.lineTo(plus.x, plus.y + size * 0.07);
+            graphics.moveTo(plus.x - size * 0.08, plus.y);
+            graphics.lineTo(plus.x + size * 0.08, plus.y);
+            graphics.stroke();
+            return;
+        }
+        if (type === 'hint') {
+            this.drawHintGlyph(graphics, x + size * 0.5, y + size * 0.5, size, layout);
+            return;
+        }
+        if (type === 'coordinate') {
+            const center = this.toLocalPoint(x + size * 0.5, y + size * 0.5, layout);
+            this.drawCoordinateGlyph(graphics, center.x, center.y, size * 0.86, active ? new Color(96, 142, 79, 255) : new Color(88, 100, 116, 255), new Color(241, 252, 236, 228), layout);
+            return;
+        }
+
+        const center = this.toLocalPoint(x + size * 0.5, y + size * 0.5, layout);
+        this.drawEraseGlyph(graphics, center.x, center.y, size * 0.82, new Color(103, 115, 137, 255), new Color(244, 248, 255, 214), layout);
+    }
+
+    private drawFlowerGlyph(graphics: Graphics, centerScreenX: number, centerScreenY: number, size: number, layout: FormalRuntimeLayout): void {
+        const center = this.toLocalPoint(centerScreenX, centerScreenY, layout);
+        const petalOrbit = size * 0.22;
+        const petalLength = size * 0.17;
+        const petalWidth = size * 0.095;
+        for (let index = 0; index < 9; index += 1) {
+            const angle = (Math.PI * 2 * index) / 9 - Math.PI * 0.5;
+            const px = center.x + Math.cos(angle) * petalOrbit;
+            const py = center.y + Math.sin(angle) * petalOrbit;
+            graphics.fillColor = index % 2 === 0 ? new Color(255, 216, 78, 255) : new Color(255, 184, 61, 255);
+            graphics.ellipse(px, py, petalLength * 0.72, petalWidth);
+            graphics.fill();
+            graphics.strokeColor = new Color(216, 135, 32, 255);
+            graphics.lineWidth = Math.max(0.7 * layout.scale, size * 0.022);
+            graphics.ellipse(px, py, petalLength * 0.72, petalWidth);
+            graphics.stroke();
+        }
+        graphics.fillColor = new Color(110, 59, 30, 255);
+        graphics.circle(center.x, center.y, size * 0.19);
+        graphics.fill();
+        graphics.strokeColor = new Color(93, 50, 27, 255);
+        graphics.lineWidth = Math.max(1.1 * layout.scale, size * 0.03);
+        graphics.circle(center.x, center.y, size * 0.19);
+        graphics.stroke();
+        graphics.fillColor = new Color(166, 100, 44, 255);
+        graphics.circle(center.x, center.y, size * 0.145);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 218, 150, 64);
+        graphics.ellipse(center.x, center.y + size * 0.055, size * 0.11, size * 0.045);
+        graphics.fill();
+        graphics.fillColor = new Color(47, 36, 24, 255);
+        graphics.ellipse(center.x - size * 0.06, center.y + size * 0.03, size * 0.02, size * 0.026);
+        graphics.fill();
+        graphics.ellipse(center.x + size * 0.06, center.y + size * 0.03, size * 0.02, size * 0.026);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, 255);
+        graphics.circle(center.x - size * 0.05, center.y + size * 0.05, size * 0.01);
+        graphics.fill();
+        graphics.circle(center.x + size * 0.05, center.y + size * 0.05, size * 0.01);
+        graphics.fill();
+        graphics.lineWidth = Math.max(0.9 * layout.scale, size * 0.022);
+        graphics.strokeColor = new Color(47, 36, 24, 255);
+        graphics.arc(center.x, center.y - size * 0.04, size * 0.05, Math.PI + 0.2, Math.PI * 2 - 0.2, false);
+        graphics.stroke();
+    }
+
+    private drawHintGlyph(graphics: Graphics, centerScreenX: number, centerScreenY: number, size: number, layout: FormalRuntimeLayout): void {
+        const center = this.toLocalPoint(centerScreenX, centerScreenY, layout);
+        const bulbRadius = size * 0.19;
+        const bulbCenterY = center.y + size * 0.02;
+        const neckTop = center.y - size * 0.08;
+        const baseTop = center.y - size * 0.24;
+        graphics.fillColor = new Color(255, 243, 176, 255);
+        graphics.strokeColor = new Color(122, 74, 0, 255);
+        graphics.lineWidth = 2.1 * layout.scale;
+        graphics.circle(center.x, bulbCenterY, bulbRadius);
+        graphics.fill();
+        graphics.stroke();
+        graphics.fillColor = new Color(255, 255, 255, 92);
+        graphics.ellipse(center.x - size * 0.08, center.y - size * 0.02, size * 0.07, size * 0.11);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 231, 126, 255);
+        graphics.moveTo(center.x - size * 0.08, neckTop);
+        graphics.lineTo(center.x + size * 0.08, neckTop);
+        graphics.lineTo(center.x + size * 0.05, baseTop);
+        graphics.lineTo(center.x - size * 0.05, baseTop);
+        graphics.close();
+        graphics.fill();
+        graphics.lineWidth = 1.9 * layout.scale;
+        graphics.strokeColor = new Color(122, 74, 0, 255);
+        graphics.moveTo(center.x - size * 0.08, neckTop);
+        graphics.lineTo(center.x + size * 0.08, neckTop);
+        graphics.lineTo(center.x + size * 0.05, baseTop);
+        graphics.lineTo(center.x - size * 0.05, baseTop);
+        graphics.close();
+        graphics.stroke();
+        graphics.lineWidth = 1.7 * layout.scale;
+        graphics.moveTo(center.x - size * 0.07, center.y - size * 0.26);
+        graphics.lineTo(center.x + size * 0.07, center.y - size * 0.26);
+        graphics.moveTo(center.x - size * 0.05, center.y - size * 0.34);
+        graphics.lineTo(center.x + size * 0.05, center.y - size * 0.34);
+        graphics.stroke();
+        graphics.lineWidth = 1.8 * layout.scale;
+        graphics.strokeColor = new Color(157, 110, 0, 255);
+        graphics.moveTo(center.x - size * 0.06, center.y - size * 0.02);
+        graphics.lineTo(center.x, center.y - size * 0.1);
+        graphics.lineTo(center.x + size * 0.06, center.y - size * 0.02);
+        graphics.stroke();
+        graphics.strokeColor = new Color(255, 255, 255, 255);
+        graphics.lineWidth = 2 * layout.scale;
+        graphics.moveTo(center.x, center.y + size * 0.32);
+        graphics.lineTo(center.x, center.y + size * 0.4);
+        graphics.moveTo(center.x - size * 0.2, center.y + size * 0.22);
+        graphics.lineTo(center.x - size * 0.28, center.y + size * 0.3);
+        graphics.moveTo(center.x + size * 0.2, center.y + size * 0.22);
+        graphics.lineTo(center.x + size * 0.28, center.y + size * 0.3);
+        graphics.stroke();
+    }
+
+    private drawMiniSun(graphics: Graphics, centerX: number, centerY: number, radius: number): void {
+        this.drawMiniSunshineGlyph(graphics, centerX, centerY, radius, Date.now() / 2200);
+    }
+
+    private drawEraseGlyph(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        size: number,
+        stroke: Color,
+        highlight: Color,
+        layout: FormalRuntimeLayout,
+    ): void {
+        const cellSize = size * 0.5;
+        const cellX = centerX - size * 0.34;
+        const cellY = centerY + size * 0.18;
+        const eraserWidth = size * 0.5;
+        const eraserHeight = size * 0.24;
+        const angle = -Math.PI / 5.4;
+        const eraserCenterX = centerX + size * 0.13;
+        const eraserCenterY = centerY - size * 0.16;
+        const halfWidth = eraserWidth / 2;
+        const halfHeight = eraserHeight / 2;
+        const frontCut = eraserWidth * 0.22;
+        const rotatePoint = (px: number, py: number): { x: number; y: number } => ({
+            x: eraserCenterX + px * Math.cos(angle) - py * Math.sin(angle),
+            y: eraserCenterY + px * Math.sin(angle) + py * Math.cos(angle),
+        });
+        const points = [
+            rotatePoint(-halfWidth, -halfHeight * 0.7),
+            rotatePoint(halfWidth - frontCut, -halfHeight),
+            rotatePoint(halfWidth, 0),
+            rotatePoint(halfWidth - frontCut, halfHeight),
+            rotatePoint(-halfWidth, halfHeight * 0.7),
+            rotatePoint(-halfWidth + eraserWidth * 0.16, 0),
+        ];
+        const drawMark = (markX: number, markY: number, markSize: number, color: Color, lineWidth: number): void => {
+            graphics.lineWidth = lineWidth * layout.scale;
+            graphics.strokeColor = color;
+            graphics.moveTo(markX - markSize, markY - markSize);
+            graphics.lineTo(markX + markSize, markY + markSize);
+            graphics.moveTo(markX + markSize, markY - markSize);
+            graphics.lineTo(markX - markSize, markY + markSize);
+            graphics.stroke();
+        };
+        const drawBrokenMark = (markX: number, markY: number, markSize: number, color: Color, lineWidth: number): void => {
+            graphics.lineWidth = lineWidth * layout.scale;
+            graphics.strokeColor = color;
+            graphics.moveTo(markX - markSize, markY - markSize);
+            graphics.lineTo(markX - markSize * 0.18, markY - markSize * 0.18);
+            graphics.moveTo(markX + markSize * 0.28, markY + markSize * 0.28);
+            graphics.lineTo(markX + markSize * 0.78, markY + markSize * 0.78);
+            graphics.moveTo(markX + markSize, markY - markSize);
+            graphics.lineTo(markX + markSize * 0.4, markY - markSize * 0.4);
+            graphics.moveTo(markX - markSize * 0.74, markY + markSize * 0.74);
+            graphics.lineTo(markX - markSize * 0.34, markY + markSize * 0.34);
+            graphics.stroke();
+        };
+
+        graphics.fillColor = new Color(244, 248, 255, 255);
+        graphics.roundRect(cellX, cellY - cellSize, cellSize, cellSize, size * 0.08);
+        graphics.fill();
+        graphics.lineWidth = 2 * layout.scale;
+        graphics.strokeColor = new Color(166, 177, 194, 255);
+        graphics.roundRect(cellX, cellY - cellSize, cellSize, cellSize, size * 0.08);
+        graphics.stroke();
+        drawMark(cellX + cellSize * 0.3, cellY - cellSize * 0.28, size * 0.07, new Color(159, 169, 184, 215), 1.9);
+        drawMark(cellX + cellSize * 0.69, cellY - cellSize * 0.33, size * 0.055, new Color(170, 179, 193, 180), 1.6);
+        drawMark(cellX + cellSize * 0.42, cellY - cellSize * 0.69, size * 0.06, new Color(171, 181, 196, 175), 1.6);
+        drawBrokenMark(cellX + cellSize * 0.57, cellY - cellSize * 0.58, size * 0.078, new Color(126, 139, 158, 255), 2.6);
+
+        graphics.lineWidth = 5 * layout.scale;
+        graphics.strokeColor = new Color(244, 248, 255, 235);
+        graphics.moveTo(cellX + cellSize * 0.63, cellY - cellSize * 0.72);
+        graphics.lineTo(cellX + cellSize * 0.9, cellY - cellSize * 0.5);
+        graphics.stroke();
+        graphics.lineWidth = 2.3 * layout.scale;
+        graphics.strokeColor = new Color(224, 232, 241, 220);
+        graphics.moveTo(cellX + cellSize * 0.65, cellY - cellSize * 0.76);
+        graphics.lineTo(cellX + cellSize * 0.93, cellY - cellSize * 0.54);
+        graphics.stroke();
+
+        graphics.fillColor = new Color(246, 227, 197, 255);
+        graphics.moveTo(points[0].x, points[0].y);
+        for (let index = 1; index < points.length; index += 1) {
+            graphics.lineTo(points[index].x, points[index].y);
+        }
+        graphics.close();
+        graphics.fill();
+        graphics.lineWidth = 2.2 * layout.scale;
+        graphics.strokeColor = stroke;
+        graphics.moveTo(points[0].x, points[0].y);
+        for (let index = 1; index < points.length; index += 1) {
+            graphics.lineTo(points[index].x, points[index].y);
+        }
+        graphics.close();
+        graphics.stroke();
+
+        const colorBandStart = rotatePoint(halfWidth - frontCut - eraserWidth * 0.18, -halfHeight);
+        const colorBandEnd = rotatePoint(halfWidth - frontCut - eraserWidth * 0.18, halfHeight);
+        graphics.fillColor = new Color(255, 198, 182, 255);
+        graphics.moveTo(points[1].x, points[1].y);
+        graphics.lineTo(points[2].x, points[2].y);
+        graphics.lineTo(points[3].x, points[3].y);
+        graphics.lineTo(colorBandEnd.x, colorBandEnd.y);
+        graphics.lineTo(colorBandStart.x, colorBandStart.y);
+        graphics.close();
+        graphics.fill();
+
+        graphics.lineWidth = 1.3 * layout.scale;
+        graphics.strokeColor = highlight;
+        const shineStart = rotatePoint(-eraserWidth * 0.18, -eraserHeight * 0.16);
+        const shineEnd = rotatePoint(eraserWidth * 0.1, -eraserHeight * 0.16);
+        graphics.moveTo(shineStart.x, shineStart.y);
+        graphics.lineTo(shineEnd.x, shineEnd.y);
+        graphics.stroke();
+        graphics.fillColor = new Color(236, 241, 247, 255);
+        graphics.circle(centerX + size * 0.18, centerY + size * 0.22, size * 0.05);
+        graphics.fill();
+        graphics.circle(centerX + size * 0.05, centerY + size * 0.28, size * 0.038);
+        graphics.fill();
+    }
+
+    private drawCoordinateGlyph(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        size: number,
+        stroke: Color,
+        highlight: Color,
+        layout: FormalRuntimeLayout,
+    ): void {
+        const left = centerX - size * 0.28;
+        const top = centerY - size * 0.28;
+        const grid = size * 0.56;
+        graphics.fillColor = new Color(245, 252, 241, 82);
+        graphics.roundRect(left, top, grid, grid, size * 0.05);
+        graphics.fill();
+        graphics.lineWidth = 3.3 * layout.scale;
+        graphics.strokeColor = highlight;
+        graphics.roundRect(left, top, grid, grid, size * 0.05);
+        graphics.stroke();
+        graphics.moveTo(left + grid / 3, top);
+        graphics.lineTo(left + grid / 3, top + grid);
+        graphics.moveTo(left + (grid / 3) * 2, top);
+        graphics.lineTo(left + (grid / 3) * 2, top + grid);
+        graphics.moveTo(left, top + grid / 3);
+        graphics.lineTo(left + grid, top + grid / 3);
+        graphics.moveTo(left, top + (grid / 3) * 2);
+        graphics.lineTo(left + grid, top + (grid / 3) * 2);
+        graphics.stroke();
+
+        graphics.lineWidth = 2.15 * layout.scale;
+        graphics.strokeColor = stroke;
+        graphics.roundRect(left, top, grid, grid, size * 0.05);
+        graphics.stroke();
+        graphics.lineWidth = 1.7 * layout.scale;
+        graphics.moveTo(left + grid / 3, top);
+        graphics.lineTo(left + grid / 3, top + grid);
+        graphics.moveTo(left + (grid / 3) * 2, top);
+        graphics.lineTo(left + (grid / 3) * 2, top + grid);
+        graphics.moveTo(left, top + grid / 3);
+        graphics.lineTo(left + grid, top + grid / 3);
+        graphics.moveTo(left, top + (grid / 3) * 2);
+        graphics.lineTo(left + grid, top + (grid / 3) * 2);
+        graphics.stroke();
+    }
+
+    private drawMiniSunshineGlyph(graphics: Graphics, centerX: number, centerY: number, radius: number, rotation: number): void {
+        graphics.fillColor = new Color(255, 223, 120, 38);
+        graphics.circle(centerX, centerY, radius * 2.26);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 232, 132, 48);
+        graphics.circle(centerX, centerY, radius * 1.82);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 238, 143, 56);
+        graphics.circle(centerX, centerY, radius * 1.64);
+        graphics.fill();
+        for (let index = 0; index < 10; index += 1) {
+            const angle = (Math.PI * 2 * index) / 10 + rotation;
+            const px = centerX + Math.cos(angle) * radius;
+            const py = centerY + Math.sin(angle) * radius;
+            this.drawSunRayGlyph(
+                graphics,
+                px,
+                py,
+                radius * 0.58,
+                radius * 0.24,
+                angle,
+                index % 2 ? new Color(255, 197, 61, 255) : new Color(255, 224, 107, 255),
+                new Color(234, 165, 42, 76),
+                Math.max(0.7, radius * 0.08),
+            );
+        }
+        graphics.fillColor = new Color(255, 246, 171, 242);
+        graphics.circle(centerX, centerY, radius * 0.88);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 213, 83, 255);
+        graphics.circle(centerX, centerY, radius * 0.94);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 231, 122, 210);
+        graphics.circle(centerX, centerY, radius * 0.68);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, 88);
+        graphics.circle(centerX - radius * 0.22, centerY - radius * 0.22, radius * 0.17);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, 42);
+        graphics.circle(centerX - radius * 0.05, centerY - radius * 0.03, radius * 0.09);
+        graphics.fill();
+    }
+
+    private drawSunRayGlyph(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        length: number,
+        width: number,
+        angle: number,
+        fillColor: Color,
+        strokeColor: Color,
+        lineWidth: number,
+    ): void {
+        const dirX = Math.cos(angle + Math.PI / 2);
+        const dirY = Math.sin(angle + Math.PI / 2);
+        const perpX = -dirY;
+        const perpY = dirX;
+        const point = (along: number, across: number): { x: number; y: number } => ({
+            x: centerX + dirX * along + perpX * across,
+            y: centerY + dirY * along + perpY * across,
+        });
+        const start = point(length * 0.2, 0);
+        const leftCp1 = point(-length * 0.08, -width * 1.18);
+        const leftCp2 = point(-length * 0.62, -width);
+        const tip = point(-length * 0.86, 0);
+        const rightCp1 = point(-length * 0.62, width);
+        const rightCp2 = point(-length * 0.08, width * 1.18);
+        graphics.fillColor = fillColor;
+        graphics.moveTo(start.x, start.y);
+        graphics.bezierCurveTo(leftCp1.x, leftCp1.y, leftCp2.x, leftCp2.y, tip.x, tip.y);
+        graphics.bezierCurveTo(rightCp1.x, rightCp1.y, rightCp2.x, rightCp2.y, start.x, start.y);
+        graphics.close();
+        graphics.fill();
+        graphics.lineWidth = lineWidth;
+        graphics.strokeColor = strokeColor;
+        graphics.moveTo(start.x, start.y);
+        graphics.bezierCurveTo(leftCp1.x, leftCp1.y, leftCp2.x, leftCp2.y, tip.x, tip.y);
+        graphics.bezierCurveTo(rightCp1.x, rightCp1.y, rightCp2.x, rightCp2.y, start.x, start.y);
+        graphics.close();
+        graphics.stroke();
+    }
+
+    private drawRoundRectScreen(
+        graphics: Graphics,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        radius: number,
+        fillColor: Color,
+        strokeColor: Color | undefined,
+        canvasWidth: number,
+        canvasHeight: number,
+        lineWidth = 1,
+    ): void {
+        const rect = this.screenRectToLocal(x, y, width, height, { canvasWidth, canvasHeight } as FormalRuntimeLayout);
+        graphics.fillColor = fillColor;
+        graphics.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+        graphics.fill();
+        if (strokeColor) {
+            graphics.lineWidth = lineWidth;
+            graphics.strokeColor = strokeColor;
+            graphics.roundRect(rect.x + 0.5, rect.y + 0.5, rect.width - 1, rect.height - 1, radius);
+            graphics.stroke();
+        }
+    }
+
+    private screenRectToLocal(
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        layout: Pick<FormalRuntimeLayout, 'canvasWidth' | 'canvasHeight'>,
+    ): RectLayout {
+        return {
+            x: x - layout.canvasWidth / 2,
+            y: layout.canvasHeight / 2 - y - height,
+            width,
+            height,
+        };
+    }
+
+    private toLocalPoint(x: number, y: number, layout: Pick<FormalRuntimeLayout, 'canvasWidth' | 'canvasHeight'>): { x: number; y: number } {
+        return {
+            x: x - layout.canvasWidth / 2,
+            y: layout.canvasHeight / 2 - y,
+        };
+    }
+
+    private setDynamicLabel(
+        parent: Node,
+        name: string,
+        text: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        fontSize: number,
+        bold: boolean,
+        color: Color,
+        layout: FormalRuntimeLayout,
+    ): Label {
+        const label = this.ensureLabelNode(parent, name);
+        label.string = text;
+        label.fontSize = Math.max(8, fontSize);
+        label.lineHeight = Math.max(10, height);
+        label.isBold = bold;
+        label.color = color;
+        label.node.active = true;
+        label.node.setPosition(x + width / 2 - layout.canvasWidth / 2, layout.canvasHeight / 2 - y - height / 2, 0);
+        label.node.getComponent(UITransform)?.setContentSize(width, height);
+        return label;
+    }
+
+    private ensureChildNode(parent: Node, name: string): Node {
+        const existing = parent.getChildByName(name);
+        if (existing) {
+            return existing;
+        }
+        const node = new Node(name);
+        node.addComponent(UITransform);
+        parent.addChild(node);
+        return node;
+    }
+
+    private ensureLabelNode(parent: Node, name: string): Label {
+        const node = this.ensureChildNode(parent, name);
+        return node.getComponent(Label) ?? node.addComponent(Label);
     }
 
     private drawNodePanel(
@@ -945,6 +1904,29 @@ export class LevelSceneRoot extends Component {
     }
 
     private getBottleTargetWorld(): Vec3 | null {
+        if (this.currentRoute?.source === 'main' && this.currentLevel && this.canvasNode) {
+            const canvasTransform = this.canvasNode.getComponent(UITransform);
+            if (!canvasTransform) {
+                return null;
+            }
+
+            const canvasWidth = canvasTransform.contentSize.width;
+            const canvasHeight = canvasTransform.contentSize.height;
+            const layout = this.buildFormalRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols);
+            const cardX = layout.bottle.x;
+            const cardY = layout.bottle.y + 4 * layout.scale;
+            const bottleX = cardX + 14 * layout.scale;
+            const bottleY = cardY + 7 * layout.scale;
+            const bottleWidth = 36 * layout.scale;
+            const bottleHeight = 46 * layout.scale;
+            const bottleSunRadius = Math.max(3.5 * layout.scale, Math.min(5.2 * layout.scale, bottleWidth * 0.105));
+            const targetScreenX = bottleX + bottleWidth / 2;
+            const targetScreenY = bottleY + bottleHeight - bottleSunRadius * 1.4;
+            return canvasTransform.convertToWorldSpaceAR(
+                new Vec3(targetScreenX - canvasWidth / 2, canvasHeight / 2 - targetScreenY, 0),
+            );
+        }
+
         const bottleNode = this.bottleLabel?.node;
         const bottleTransform = bottleNode?.getComponent(UITransform);
         if (!bottleTransform) {
@@ -1080,10 +2062,15 @@ export class LevelSceneRoot extends Component {
                 this.remainLabel.color = new Color(255, 255, 255, 255);
             }
         } else {
+            this.applyRuntimeLayout();
             this.headerLabel && (this.headerLabel.string = `第 ${progress.levelIndex + 1} 关`);
             this.chapterLabel && (this.chapterLabel.string = `${chapter?.name ?? '晨光小院'} / 正式关卡`);
-            this.ruleLabel && (this.ruleLabel.string = '点击标记 X / 双击找到花花');
+            this.ruleLabel && (this.ruleLabel.string = '每种颜色 1 朵  ·  每行每列 1 朵  ·  花花不相邻');
             this.remainLabel && (this.remainLabel.string = `剩余花朵 ${remainingFlowers}`);
+            this.bottleLabel && (this.bottleLabel.string = '');
+            this.toolBarLabel && (this.toolBarLabel.string = '');
+            this.messageLabel && (this.messageLabel.string = '');
+            return;
         }
 
         this.bottleLabel && (this.bottleLabel.string = `阳光 ${this.sunshine}`);

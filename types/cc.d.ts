@@ -26,6 +26,7 @@ declare module 'cc' {
     }
 
     export class Node {
+        constructor(name?: string);
         name: string;
         parent: Node | null;
         children: Node[];
@@ -39,6 +40,7 @@ declare module 'cc' {
         getChildByName(name: string): Node | null;
         getComponent<T>(type: new () => T): T | null;
         addComponent<T>(type: new () => T): T;
+        addChild(child: Node): void;
         getWorldPosition(): Vec3;
         setPosition(x: number, y: number, z?: number): void;
         on(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
@@ -69,6 +71,7 @@ declare module 'cc' {
         lineTo(x: number, y: number): void;
         rect(x: number, y: number, width: number, height: number): void;
         circle(x: number, y: number, radius: number): void;
+        arc(x: number, y: number, radius: number, startAngle: number, endAngle: number, counterclockwise?: boolean): void;
         ellipse(x: number, y: number, radiusX: number, radiusY: number): void;
         roundRect(x: number, y: number, width: number, height: number, radius: number): void;
         quadraticCurveTo(cx: number, cy: number, x: number, y: number): void;
