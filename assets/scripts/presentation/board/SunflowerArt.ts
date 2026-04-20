@@ -122,6 +122,88 @@ export function drawSunflowerArt(
     graphics.stroke();
 }
 
+export function drawSunflowerFaceArt(
+    graphics: Graphics,
+    centerX: number,
+    centerY: number,
+    size: number,
+    isPreset = false,
+    phase = 0,
+): void {
+    const now = Date.now();
+    const petalBreath = Math.sin(now / 360 + phase * 1.1);
+    const flowerSize = size;
+    const headRadius = flowerSize * 0.182;
+    const petalOrbit = headRadius * 1.14;
+    const headTilt = Math.sin(now / 860 + phase * 0.8) * 0.06;
+    const petalA = isPreset ? new Color(255, 208, 102, 255) : new Color(255, 216, 78, 255);
+    const petalB = new Color(255, 184, 61, 255);
+    const petalStroke = new Color(216, 135, 32, 255);
+    const faceOuter = isPreset ? new Color(141, 78, 48, 255) : new Color(110, 59, 30, 255);
+    const faceInner = isPreset ? new Color(183, 114, 67, 255) : new Color(166, 100, 44, 255);
+    const cheek = new Color(255, 191, 142, 80);
+
+    graphics.fillColor = new Color(0, 0, 0, 14);
+    graphics.ellipse(centerX, centerY - flowerSize * 0.2, flowerSize * 0.22, flowerSize * 0.055);
+    graphics.fill();
+
+    for (let index = 0; index < 9; index += 1) {
+        const angle = (Math.PI * 2 * index) / 9 - Math.PI * 0.5;
+        const wave = 0.26 + petalBreath * 0.4 + Math.sin(now / 540 + index * 0.88 + phase) * 0.24;
+        const orbit = petalOrbit + flowerSize * wave * 0.015;
+        const px = centerX + Math.cos(angle + headTilt * 0.3) * orbit;
+        const py = centerY + Math.sin(angle + headTilt * 0.3) * orbit;
+        drawSunflowerPetal(
+            graphics,
+            px,
+            py,
+            flowerSize * 0.19,
+            flowerSize * 0.116,
+            angle + headTilt + Math.sin(now / 820 + index + phase) * 0.025,
+            wave,
+            index % 2 === 0 ? petalA : petalB,
+            petalStroke,
+            Math.max(0.8, size * 0.02),
+        );
+    }
+
+    graphics.fillColor = faceOuter;
+    graphics.circle(centerX, centerY, headRadius);
+    graphics.fill();
+    graphics.lineWidth = Math.max(1, size * 0.024);
+    graphics.strokeColor = new Color(93, 50, 27, 255);
+    graphics.circle(centerX, centerY, headRadius);
+    graphics.stroke();
+    graphics.fillColor = faceInner;
+    graphics.circle(centerX, centerY, headRadius * 0.81);
+    graphics.fill();
+    graphics.fillColor = new Color(255, 218, 150, 56);
+    graphics.ellipse(centerX, centerY - headRadius * 0.34, headRadius * 0.56, headRadius * 0.22);
+    graphics.fill();
+    graphics.fillColor = cheek;
+    graphics.circle(centerX - headRadius * 0.62, centerY - headRadius * 0.18, headRadius * 0.22);
+    graphics.fill();
+    graphics.circle(centerX + headRadius * 0.62, centerY - headRadius * 0.18, headRadius * 0.22);
+    graphics.fill();
+
+    graphics.fillColor = new Color(47, 36, 24, 255);
+    graphics.ellipse(centerX - headRadius * 0.36, centerY - headRadius * 0.06, headRadius * 0.11, headRadius * 0.135);
+    graphics.fill();
+    graphics.ellipse(centerX + headRadius * 0.36, centerY - headRadius * 0.06, headRadius * 0.11, headRadius * 0.135);
+    graphics.fill();
+    graphics.fillColor = new Color(255, 255, 255, 255);
+    graphics.circle(centerX - headRadius * 0.31, centerY + headRadius * 0.01, headRadius * 0.042);
+    graphics.fill();
+    graphics.circle(centerX + headRadius * 0.31, centerY + headRadius * 0.01, headRadius * 0.042);
+    graphics.fill();
+
+    graphics.lineWidth = Math.max(1, size * 0.02);
+    graphics.strokeColor = new Color(47, 36, 24, 255);
+    graphics.moveTo(centerX - headRadius * 0.46, centerY - headRadius * 0.22);
+    graphics.quadraticCurveTo(centerX, centerY - headRadius * 0.84, centerX + headRadius * 0.46, centerY - headRadius * 0.22);
+    graphics.stroke();
+}
+
 function drawSunflowerPetal(
     graphics: Graphics,
     centerX: number,

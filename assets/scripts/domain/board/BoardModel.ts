@@ -4,19 +4,25 @@ export interface BoardDefinition {
     rows: number;
     cols: number;
     regionGrid: string[][];
+    regionStyleMap?: Record<string, { color: string }>;
     preset: BoardPosition[];
     solution: BoardPosition[];
+    showCoordinates?: boolean;
 }
 
 export class BoardModel {
     public readonly rows: number;
     public readonly cols: number;
+    public readonly showCoordinates: boolean;
     private readonly cells: BoardCellData[][];
+    private readonly regionStyleMap: Record<string, { color: string }>;
 
-    private constructor(rows: number, cols: number, cells: BoardCellData[][]) {
+    private constructor(rows: number, cols: number, cells: BoardCellData[][], regionStyleMap: Record<string, { color: string }>, showCoordinates: boolean) {
         this.rows = rows;
         this.cols = cols;
         this.cells = cells;
+        this.regionStyleMap = regionStyleMap;
+        this.showCoordinates = showCoordinates;
     }
 
     public static fromDefinition(definition: BoardDefinition): BoardModel {
@@ -40,7 +46,7 @@ export class BoardModel {
             cells.push(rowCells);
         }
 
-        return new BoardModel(definition.rows, definition.cols, cells);
+        return new BoardModel(definition.rows, definition.cols, cells, definition.regionStyleMap ?? {}, !!definition.showCoordinates);
     }
 
     public getCell(row: number, col: number): BoardCellData {
@@ -65,6 +71,10 @@ export class BoardModel {
             if (cell.state === 'flower') count += 1;
         });
         return count;
+    }
+
+    public getRegionColorHex(regionId: string): string | null {
+        return this.regionStyleMap[regionId]?.color ?? null;
     }
 
     private static toKey(row: number, col: number): string {

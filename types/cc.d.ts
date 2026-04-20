@@ -31,6 +31,7 @@ declare module 'cc' {
         parent: Node | null;
         children: Node[];
         active: boolean;
+        layer: number;
         static EventType: {
             TOUCH_START: string;
             TOUCH_MOVE: string;
@@ -46,6 +47,20 @@ declare module 'cc' {
         on(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
         off(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
     }
+
+    export const Input: {
+        EventType: {
+            TOUCH_START: string;
+            TOUCH_MOVE: string;
+            TOUCH_END: string;
+            TOUCH_CANCEL: string;
+        };
+    };
+
+    export const input: {
+        on(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
+        off(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
+    };
 
     export class Component {
         node: Node;
@@ -111,3 +126,5 @@ declare module 'cc' {
 declare function require(path: string): any;
 declare function setTimeout(callback: (...args: any[]) => void, delay?: number): any;
 declare function clearTimeout(timeoutId: any): void;
+declare function setInterval(callback: (...args: any[]) => void, delay?: number): any;
+declare function clearInterval(timeoutId: any): void;

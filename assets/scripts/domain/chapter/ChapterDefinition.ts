@@ -12,11 +12,11 @@ export const CHAPTER_DEFINITIONS: ChapterDefinition[] = [
     {
         id: 'chapter-01',
         chapterIndex: 1,
-        name: '晨光小院',
+        name: '\u6668\u5149\u5c0f\u9662',
         themeId: 'dawn-yard',
         mainLevelCount: 15,
         runtimeLevelCount: 20,
-        gardenThemeTitle: '晨光小院',
+        gardenThemeTitle: '\u6668\u5149\u5c0f\u9662',
     },
 ];
 

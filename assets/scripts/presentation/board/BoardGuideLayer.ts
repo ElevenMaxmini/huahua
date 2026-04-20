@@ -14,6 +14,11 @@ export interface BoardGuideConfig {
 export class BoardGuideLayer extends Component {
     private boardModel: BoardModel | null = null;
     private config: BoardGuideConfig | null = null;
+    private pulseTimer: ReturnType<typeof setInterval> | null = null;
+
+    onDestroy(): void {
+        this.stopPulseTimer();
+    }
 
     public bind(boardModel: BoardModel): void {
         this.boardModel = boardModel;
@@ -21,6 +26,7 @@ export class BoardGuideLayer extends Component {
 
     public setGuideConfig(config: BoardGuideConfig | null): void {
         this.config = config;
+        this.syncPulseTimer();
     }
 
     public refresh(): void {
@@ -34,16 +40,16 @@ export class BoardGuideLayer extends Component {
 
         const layout = measureBoardLayout(uiTransform, this.boardModel.rows, this.boardModel.cols);
         const now = Date.now();
-        const pulse = 0.5 + Math.sin(now / 520) * 0.5;
+        const pulse = 0.5 + Math.sin(now / 780) * 0.5;
 
         this.config.focusCells.forEach((cell) => {
             const x = layout.startX + cell.col * (layout.cellSize + layout.gap);
             const y = layout.startY - (cell.row + 1) * layout.cellSize - cell.row * layout.gap;
             const isPulsing = this.config?.pulseCells.some((target) => target.row === cell.row && target.col === cell.col) ?? false;
-            const inset = isPulsing ? 2 + pulse * 2 : 3;
-            const alpha = isPulsing ? 210 + pulse * 38 : 228;
+            const inset = isPulsing ? 2 + pulse * 3 : 3;
+            const alpha = isPulsing ? 150 + pulse * 92 : 228;
 
-            graphics.lineWidth = Math.max(4, layout.cellSize * 0.075);
+            graphics.lineWidth = Math.max(4, layout.cellSize * (isPulsing ? 0.082 : 0.075));
             graphics.strokeColor = new Color(255, 214, 74, alpha);
             graphics.roundRect(
                 x + inset,
@@ -65,5 +71,24 @@ export class BoardGuideLayer extends Component {
             );
             graphics.stroke();
         });
+    }
+
+    private syncPulseTimer(): void {
+        const shouldPulse = (this.config?.pulseCells.length ?? 0) > 0;
+        if (shouldPulse && !this.pulseTimer) {
+            this.pulseTimer = setInterval(() => this.refresh(), 120);
+            return;
+        }
+        if (!shouldPulse) {
+            this.stopPulseTimer();
+        }
+    }
+
+    private stopPulseTimer(): void {
+        if (!this.pulseTimer) {
+            return;
+        }
+        clearInterval(this.pulseTimer);
+        this.pulseTimer = null;
     }
 }

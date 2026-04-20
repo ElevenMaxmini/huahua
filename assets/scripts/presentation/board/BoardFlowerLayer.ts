@@ -4,7 +4,7 @@ import { measureBoardLayout } from './BoardLayout';
 import { drawSunflowerArt } from './SunflowerArt';
 
 const { ccclass } = _decorator;
-const BLOOM_DURATION_MS = 460;
+export const BOARD_FLOWER_BLOOM_DURATION_MS = 460;
 
 interface BloomState {
     startedAt: number;
@@ -46,7 +46,7 @@ export class BoardFlowerLayer extends Component {
             const y = layout.startY - (cell.row + 1) * layout.cellSize - cell.row * layout.gap + layout.cellSize / 2;
             const bloomKey = this.toKey(cell.row, cell.col);
             const bloomState = this.bloomStates.get(bloomKey);
-            const bloomT = bloomState ? Math.min(1, (now - bloomState.startedAt) / BLOOM_DURATION_MS) : 0;
+            const bloomT = bloomState ? Math.min(1, (now - bloomState.startedAt) / BOARD_FLOWER_BLOOM_DURATION_MS) : 0;
 
             if (bloomState && bloomT >= 1) {
                 this.bloomStates.delete(bloomKey);

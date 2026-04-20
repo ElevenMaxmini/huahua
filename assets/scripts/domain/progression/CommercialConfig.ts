@@ -1,0 +1,71 @@
+export interface FeatureFlags {
+    rewardedAds: boolean;
+    shareEntry: boolean;
+    loginPanel: boolean;
+    analytics: boolean;
+    remoteConfig: boolean;
+}
+
+export interface RemoteConfigDefaults {
+    lifeRecoverMinutes: number;
+    rewardedCoinMultiplier: number;
+    rewardedReviveLife: number;
+    shareRewardCoins: number;
+    shareRewardSunshine: number;
+    featureFlags: FeatureFlags;
+}
+
+export interface CommercialPlacementDefinition {
+    id: 'win-rewarded-coins' | 'fail-revive-life' | 'share-entry';
+    label: string;
+    rewardLabel: string;
+    enabled: boolean;
+}
+
+export interface LiveOpsConfig {
+    version: number;
+    rewardedVideoAdUnitId: string;
+    fallbackToMockReward: boolean;
+    remoteConfigDefaults: RemoteConfigDefaults;
+    placements: CommercialPlacementDefinition[];
+}
+
+export const LIVEOPS_CONFIG: LiveOpsConfig = {
+    version: 1,
+    rewardedVideoAdUnitId: 'adunit-b64bdbd248e25813',
+    fallbackToMockReward: true,
+    remoteConfigDefaults: {
+        lifeRecoverMinutes: 15,
+        rewardedCoinMultiplier: 3,
+        rewardedReviveLife: 1,
+        shareRewardCoins: 0,
+        shareRewardSunshine: 0,
+        featureFlags: {
+            rewardedAds: true,
+            shareEntry: true,
+            loginPanel: true,
+            analytics: true,
+            remoteConfig: true,
+        },
+    },
+    placements: [
+        {
+            id: 'win-rewarded-coins',
+            label: '\u901a\u5173\u5956\u52b1',
+            rewardLabel: '3\u500d\u91d1\u5e01',
+            enabled: true,
+        },
+        {
+            id: 'fail-revive-life',
+            label: '\u6311\u6218\u5931\u8d25',
+            rewardLabel: '\u5e7f\u544a\u8865\u5fc3',
+            enabled: true,
+        },
+        {
+            id: 'share-entry',
+            label: '\u5206\u4eab\u5165\u53e3',
+            rewardLabel: '\u5206\u4eab\u5956\u52b1',
+            enabled: true,
+        },
+    ],
+};

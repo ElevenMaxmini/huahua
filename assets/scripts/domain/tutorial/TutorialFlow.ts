@@ -52,6 +52,11 @@ const STEP_MODE_MAP: Record<TutorialStepId, TutorialStepMode> = {
 
 const LEVEL_ONE_TARGETS: Record<string, BoardPosition[]> = {
     first: [{ row: 0, col: 1 }],
+    firstRegion: [
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+        { row: 1, col: 1 },
+    ],
     adjacent: [
         { row: 0, col: 0 },
         { row: 0, col: 2 },
@@ -138,7 +143,8 @@ export function getTutorialStepConfig(flow: TutorialFlowState | null): TutorialS
         if (flow.stepId === 'same-color-tip') {
             return {
                 mode: 'confirm',
-                focusCells: getTutorialTargetSet(0, 'first'),
+                focusCells: getTutorialTargetSet(0, 'firstRegion'),
+                pulseCells: getTutorialTargetSet(0, 'firstRegion'),
                 bubbles: [{ text: '\u540c\u4e00\u989c\u8272\u533a\u57df\u53ea\u4f1a\u6709\u4e00\u6735\u82b1', anchor: 'top' }],
                 primaryLabel: '\u77e5\u9053\u4e86',
             };

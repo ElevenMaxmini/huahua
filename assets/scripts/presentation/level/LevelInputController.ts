@@ -1,0 +1,219 @@
+import { EventTouch } from 'cc';
+import { TapIntentResolver, TutorialStepMode } from '../../domain/input/TapIntentResolver';
+
+export interface LevelInputCellHit {
+    row: number;
+    col: number;
+}
+
+export interface LevelInputCellSnapshot {
+    state: 'empty' | 'blocked' | 'flower';
+    isSolution: boolean;
+}
+
+export interface LevelInputDelegate {
+    hasBoard(): boolean;
+    isOverlayActive(): boolean;
+    handleOverlayTap(): void;
+    isTutorialSkipHit(event: EventTouch): boolean;
+    handleTutorialSkip(): void;
+    isTutorialPrimaryButtonHit(event: EventTouch): boolean;
+    getTutorialInteractionMode(): 'place' | 'block' | 'confirm' | 'free' | null;
+    acknowledgeTutorialStep(): void;
+    findCellAtTouch(event: EventTouch): LevelInputCellHit | null;
+    isCellAllowed(row: number, col: number): boolean;
+    getCellSnapshot(row: number, col: number): LevelInputCellSnapshot;
+    getTutorialStepMode(): TutorialStepMode | null;
+    toggleBlocked(row: number, col: number, forcedValue?: boolean, updateMessage?: boolean): void;
+    placeFlower(row: number, col: number): void;
+    setMessage(message: string): void;
+    refreshHud(): void;
+}
+
+interface LevelDragState {
+    active: boolean;
+    started: boolean;
+    startCellKey: string;
+    toggleToBlocked: boolean;
+    visited: Set<string>;
+}
+
+export class LevelInputController {
+    private singleTapTimer: ReturnType<typeof setTimeout> | null = null;
+    private lastTap: { row: number; col: number; time: number } | null = null;
+    private drag: LevelDragState = {
+        active: false,
+        started: false,
+        startCellKey: '',
+        toggleToBlocked: false,
+        visited: new Set<string>(),
+    };
+
+    public constructor(private readonly delegate: LevelInputDelegate) {}
+
+    public dispose(): void {
+        this.clearPendingSingleTap();
+        this.resetDrag();
+    }
+
+    public onTouchStart(event: EventTouch): void {
+        if (this.delegate.isOverlayActive() || !this.delegate.hasBoard()) {
+            return;
+        }
+
+        const hit = this.delegate.findCellAtTouch(event);
+        if (!hit || !this.delegate.isCellAllowed(hit.row, hit.col)) {
+            return;
+        }
+
+        const cell = this.delegate.getCellSnapshot(hit.row, hit.col);
+        if (cell.state === 'flower') {
+            return;
+        }
+
+        this.drag.active = true;
+        this.drag.started = false;
+        this.drag.startCellKey = this.toCellKey(hit.row, hit.col);
+        this.drag.toggleToBlocked = cell.state !== 'blocked';
+        this.drag.visited.clear();
+    }
+
+    public onTouchMove(event: EventTouch): void {
+        if (!this.drag.active || this.delegate.isOverlayActive() || !this.delegate.hasBoard()) {
+            return;
+        }
+
+        const hit = this.delegate.findCellAtTouch(event);
+        if (!hit || !this.delegate.isCellAllowed(hit.row, hit.col)) {
+            return;
+        }
+
+        const currentKey = this.toCellKey(hit.row, hit.col);
+        if (!this.drag.started && currentKey !== this.drag.startCellKey) {
+            const [startRow, startCol] = this.drag.startCellKey.split(',').map((value) => Number(value));
+            this.drag.started = true;
+            this.clearPendingSingleTap();
+            this.lastTap = null;
+            this.drag.visited.add(this.drag.startCellKey);
+            this.delegate.toggleBlocked(startRow, startCol, this.drag.toggleToBlocked, false);
+        }
+
+        if (this.drag.started && !this.drag.visited.has(currentKey)) {
+            this.drag.visited.add(currentKey);
+            this.delegate.toggleBlocked(hit.row, hit.col, this.drag.toggleToBlocked, false);
+            this.delegate.setMessage('\u8fde\u7eed\u5212\u52a8\u5df2\u6807\u8bb0 X\u3002');
+            this.delegate.refreshHud();
+        }
+    }
+
+    public onTouchEnd(event: EventTouch): void {
+        if (this.delegate.isOverlayActive()) {
+            this.delegate.handleOverlayTap();
+            this.resetDrag();
+            return;
+        }
+
+        if (this.delegate.isTutorialSkipHit(event)) {
+            this.delegate.handleTutorialSkip();
+            this.resetDrag();
+            return;
+        }
+
+        if (this.delegate.getTutorialInteractionMode() === 'confirm') {
+            if (this.delegate.isTutorialPrimaryButtonHit(event)) {
+                this.delegate.acknowledgeTutorialStep();
+            }
+            this.resetDrag();
+            return;
+        }
+
+        const hit = this.delegate.findCellAtTouch(event);
+        if (hit && this.drag.active && !this.drag.started) {
+            this.processCellTap(hit.row, hit.col);
+        }
+
+        this.resetDrag();
+    }
+
+    public onTouchCancel(): void {
+        this.resetDrag();
+    }
+
+    private processCellTap(row: number, col: number): void {
+        if (!this.delegate.hasBoard() || !this.delegate.isCellAllowed(row, col)) {
+            return;
+        }
+
+        const cell = this.delegate.getCellSnapshot(row, col);
+        if (cell.state === 'flower') {
+            return;
+        }
+
+        const interactionMode = this.delegate.getTutorialInteractionMode();
+        if (interactionMode === 'confirm') {
+            this.delegate.acknowledgeTutorialStep();
+            return;
+        }
+        if (interactionMode === 'block') {
+            this.clearPendingSingleTap();
+            this.lastTap = null;
+            this.delegate.toggleBlocked(row, col);
+            return;
+        }
+
+        const now = Date.now();
+        const tutorialStepMode = this.delegate.getTutorialStepMode();
+        const doubleTapWindowMs = TapIntentResolver.getDoubleTapWindowMs({ tutorialStepMode });
+        const singleTapDelayMs = TapIntentResolver.getSingleTapDelayMs({
+            tutorialStepMode,
+            isSolutionCell: cell.isSolution,
+        });
+
+        if (
+            this.lastTap &&
+            this.lastTap.row === row &&
+            this.lastTap.col === col &&
+            now - this.lastTap.time <= Math.max(doubleTapWindowMs, singleTapDelayMs)
+        ) {
+            this.clearPendingSingleTap();
+            this.lastTap = null;
+            this.delegate.placeFlower(row, col);
+            return;
+        }
+
+        this.lastTap = { row, col, time: now };
+        this.scheduleSingleTap(row, col, singleTapDelayMs);
+        this.delegate.refreshHud();
+    }
+
+    private scheduleSingleTap(row: number, col: number, delayMs: number): void {
+        this.clearPendingSingleTap();
+        this.singleTapTimer = setTimeout(() => {
+            this.delegate.toggleBlocked(row, col);
+            this.singleTapTimer = null;
+            if (this.lastTap && this.lastTap.row === row && this.lastTap.col === col) {
+                this.lastTap = null;
+            }
+        }, delayMs);
+    }
+
+    private clearPendingSingleTap(): void {
+        if (!this.singleTapTimer) {
+            return;
+        }
+        clearTimeout(this.singleTapTimer);
+        this.singleTapTimer = null;
+    }
+
+    private resetDrag(): void {
+        this.drag.active = false;
+        this.drag.started = false;
+        this.drag.startCellKey = '';
+        this.drag.toggleToBlocked = false;
+        this.drag.visited.clear();
+    }
+
+    private toCellKey(row: number, col: number): string {
+        return `${row},${col}`;
+    }
+}
