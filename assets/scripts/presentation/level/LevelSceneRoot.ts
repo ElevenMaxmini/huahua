@@ -58,6 +58,12 @@ interface TutorialRuntimeLayout {
         width: number;
         height: number;
     };
+    primaryButton: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
 }
 
 @ccclass('LevelSceneRoot')
@@ -157,6 +163,7 @@ export class LevelSceneRoot extends Component {
         const top = canvasHeight / 2;
         const bottom = -canvasHeight / 2;
         const isTutorial = this.currentRoute?.source === 'tutorial';
+        const tutorialStep = isTutorial ? this.getCurrentTutorialStepConfig() : null;
         const tutorialLayout =
             isTutorial && this.currentLevel
                 ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
@@ -185,7 +192,14 @@ export class LevelSceneRoot extends Component {
                         (tutorialLayout.bubble.y - tutorialLayout.headerTop + tutorialLayout.bubble.height / 2),
                     0,
                 );
-            this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
+            this.headerRoot
+                ?.getChildByName('RemainStrip')
+                ?.setPosition(
+                    tutorialLayout.primaryButton.x + tutorialLayout.primaryButton.width / 2 - canvasWidth / 2,
+                    tutorialLayout.headerHeight / 2 -
+                        (tutorialLayout.primaryButton.y - tutorialLayout.headerTop + tutorialLayout.primaryButton.height / 2),
+                    0,
+                );
             this.boardRoot?.setPosition(0, top - tutorialLayout.boardTop - tutorialLayout.boardCardHeight / 2, 0);
             this.setNodeContentSize(this.boardRoot, tutorialLayout.boardCardWidth, tutorialLayout.boardCardHeight);
             this.setBoardLayerContentSize(tutorialLayout.boardWidth, tutorialLayout.boardHeight);
@@ -208,7 +222,7 @@ export class LevelSceneRoot extends Component {
             this.chapterLabel.node.active = true;
         }
         if (this.remainLabel) {
-            this.remainLabel.node.active = !isTutorial;
+            this.remainLabel.node.active = isTutorial ? !!tutorialStep?.primaryLabel : true;
         }
         if (this.messageRoot) {
             this.messageRoot.active = !isTutorial;
@@ -223,7 +237,7 @@ export class LevelSceneRoot extends Component {
         this.styleLabel(this.headerLabel, 30, 38, true);
         this.styleLabel(this.chapterLabel, isTutorial ? 18 : 20, isTutorial ? 24 : 28, false);
         this.styleLabel(this.ruleLabel, 18, 26, true);
-        this.styleLabel(this.remainLabel, 18, 24, true);
+        this.styleLabel(this.remainLabel, isTutorial ? 18 : 18, isTutorial ? 28 : 24, true);
         this.styleLabel(this.messageLabel, 18, 24, true);
         this.styleLabel(this.bottleLabel, 22, 30, true);
         this.styleLabel(this.toolBarLabel, 20, 28, true);
@@ -262,6 +276,12 @@ export class LevelSceneRoot extends Component {
         const boardTop = headerTop + (headerHeight + 48) * scale;
         const bubbleWidth = 250 * scale;
         const bubbleHeight = 52 * scale;
+        const primaryButtonWidth = 126 * scale;
+        const primaryButtonHeight = 40 * scale;
+        const primaryButtonY = Math.min(
+            canvasHeight - 70 * scale,
+            Math.max(boardTop + boardHeight * scale + 68 * scale, Math.max(headerTop + 54 * scale, boardTop - bubbleHeight - 34 * scale) + bubbleHeight + 16 * scale),
+        );
 
         return {
             scale,
@@ -283,6 +303,12 @@ export class LevelSceneRoot extends Component {
                 y: Math.max(headerTop + 54 * scale, boardTop - bubbleHeight - 34 * scale),
                 width: bubbleWidth,
                 height: bubbleHeight,
+            },
+            primaryButton: {
+                x: (canvasWidth - primaryButtonWidth) / 2,
+                y: primaryButtonY,
+                width: primaryButtonWidth,
+                height: primaryButtonHeight,
             },
         };
     }
@@ -360,6 +386,9 @@ export class LevelSceneRoot extends Component {
             const skipY = layout.headerHeight / 2 - (layout.skip.y - layout.headerTop + layout.skip.height / 2);
             const bubbleX = layout.bubble.x + layout.bubble.width / 2 - canvasWidth / 2;
             const bubbleY = layout.headerHeight / 2 - (layout.bubble.y - layout.headerTop + layout.bubble.height / 2);
+            const primaryButtonX = layout.primaryButton.x + layout.primaryButton.width / 2 - canvasWidth / 2;
+            const primaryButtonY =
+                layout.headerHeight / 2 - (layout.primaryButton.y - layout.headerTop + layout.primaryButton.height / 2);
 
             graphics.fillColor = new Color(244, 240, 232, 222);
             graphics.roundRect(skipX - layout.skip.width / 2, skipY - layout.skip.height / 2, layout.skip.width, layout.skip.height, 15);
@@ -388,6 +417,28 @@ export class LevelSceneRoot extends Component {
                 22 * layout.scale,
             );
             graphics.stroke();
+
+            if (this.getCurrentTutorialStepConfig()?.primaryLabel) {
+                graphics.fillColor = new Color(232, 164, 82, 255);
+                graphics.roundRect(
+                    primaryButtonX - layout.primaryButton.width / 2,
+                    primaryButtonY - layout.primaryButton.height / 2,
+                    layout.primaryButton.width,
+                    layout.primaryButton.height,
+                    20 * layout.scale,
+                );
+                graphics.fill();
+                graphics.lineWidth = 1.2;
+                graphics.strokeColor = new Color(214, 142, 58, 255);
+                graphics.roundRect(
+                    primaryButtonX - layout.primaryButton.width / 2,
+                    primaryButtonY - layout.primaryButton.height / 2,
+                    layout.primaryButton.width,
+                    layout.primaryButton.height,
+                    20 * layout.scale,
+                );
+                graphics.stroke();
+            }
             return;
         }
 
@@ -584,7 +635,9 @@ export class LevelSceneRoot extends Component {
         }
 
         if (this.getCurrentTutorialStepConfig()?.mode === 'confirm') {
-            this.acknowledgeTutorialStep();
+            if (this.isTutorialPrimaryButtonHit(event)) {
+                this.acknowledgeTutorialStep();
+            }
             this.resetDrag();
             return;
         }
@@ -634,6 +687,43 @@ export class LevelSceneRoot extends Component {
             headerLocalX <= skipX + layout.skip.width / 2 &&
             headerLocalY >= skipY - layout.skip.height / 2 &&
             headerLocalY <= skipY + layout.skip.height / 2
+        );
+    }
+
+    private isTutorialPrimaryButtonHit(event: EventTouch): boolean {
+        const step = this.getCurrentTutorialStepConfig();
+        if (this.currentRoute?.source !== 'tutorial' || !step?.primaryLabel) {
+            return false;
+        }
+
+        const canvasTransform = this.canvasNode?.getComponent(UITransform);
+        if (!canvasTransform) {
+            return false;
+        }
+
+        const location = event.getUILocation();
+        const canvasWidth = canvasTransform.contentSize.width;
+        const canvasHeight = canvasTransform.contentSize.height;
+        const layout = this.currentLevel
+            ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
+            : null;
+        if (!layout) {
+            return false;
+        }
+
+        const localX = location.x - canvasWidth / 2;
+        const localY = location.y - canvasHeight / 2;
+        const headerY = canvasHeight / 2 - layout.headerTop - layout.headerHeight / 2;
+        const headerLocalX = localX;
+        const headerLocalY = localY - headerY;
+        const buttonX = layout.primaryButton.x + layout.primaryButton.width / 2 - canvasWidth / 2;
+        const buttonY = layout.headerHeight / 2 - (layout.primaryButton.y - layout.headerTop + layout.primaryButton.height / 2);
+
+        return (
+            headerLocalX >= buttonX - layout.primaryButton.width / 2 &&
+            headerLocalX <= buttonX + layout.primaryButton.width / 2 &&
+            headerLocalY >= buttonY - layout.primaryButton.height / 2 &&
+            headerLocalY <= buttonY + layout.primaryButton.height / 2
         );
     }
 
@@ -980,17 +1070,22 @@ export class LevelSceneRoot extends Component {
         const remainingFlowers = Math.max(0, (this.currentLevel?.solution.flowers.length ?? 0) - this.boardModel.countFlowers());
 
         if (this.currentRoute.source === 'tutorial') {
+            this.applyRuntimeLayout();
             const step = this.getCurrentTutorialStepConfig();
             this.headerLabel && (this.headerLabel.string = `教程 ${(this.currentRoute.tutorialLevelIndex ?? 0) + 1}/2`);
             this.chapterLabel && (this.chapterLabel.string = '跳过');
             this.ruleLabel && (this.ruleLabel.string = step?.bubbles.map((bubble) => bubble.text).join('\n') || this.message);
+            if (this.remainLabel) {
+                this.remainLabel.string = step?.primaryLabel ?? '';
+                this.remainLabel.color = new Color(255, 255, 255, 255);
+            }
         } else {
             this.headerLabel && (this.headerLabel.string = `第 ${progress.levelIndex + 1} 关`);
             this.chapterLabel && (this.chapterLabel.string = `${chapter?.name ?? '晨光小院'} / 正式关卡`);
             this.ruleLabel && (this.ruleLabel.string = '点击标记 X / 双击找到花花');
+            this.remainLabel && (this.remainLabel.string = `剩余花朵 ${remainingFlowers}`);
         }
 
-        this.remainLabel && (this.remainLabel.string = `剩余花朵 ${remainingFlowers}`);
         this.bottleLabel && (this.bottleLabel.string = `阳光 ${this.sunshine}`);
         this.toolBarLabel && (this.toolBarLabel.string = `生命 ${this.renderLives()}`);
         this.messageLabel && (this.messageLabel.string = this.message);
