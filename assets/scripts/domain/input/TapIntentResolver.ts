@@ -11,10 +11,10 @@ export interface TapTiming {
 }
 
 export class TapIntentResolver {
-    public static readonly NORMAL_DOUBLE_TAP_MS = 220;
-    public static readonly NORMAL_SINGLE_TAP_DELAY_MS = 240;
-    public static readonly TUTORIAL_DOUBLE_TAP_MS = 380;
-    public static readonly TUTORIAL_SINGLE_TAP_DELAY_MS = 420;
+    public static readonly NORMAL_DOUBLE_TAP_MS = 360;
+    public static readonly NORMAL_SINGLE_TAP_DELAY_MS = 420;
+    public static readonly TUTORIAL_DOUBLE_TAP_MS = 480;
+    public static readonly TUTORIAL_SINGLE_TAP_DELAY_MS = 560;
     public static readonly NON_SOLUTION_SINGLE_TAP_DELAY_MS = 60;
 
     public static getDoubleTapWindowMs(context: TapResolverContext): number {

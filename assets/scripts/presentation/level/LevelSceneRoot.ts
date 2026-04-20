@@ -764,7 +764,7 @@ export class LevelSceneRoot extends Component {
             this.lastTap &&
             this.lastTap.row === row &&
             this.lastTap.col === col &&
-            now - this.lastTap.time <= doubleTapWindowMs
+            now - this.lastTap.time <= Math.max(doubleTapWindowMs, singleTapDelayMs)
         ) {
             this.clearPendingSingleTap();
             this.lastTap = null;
