@@ -37,6 +37,29 @@ interface BoardHitCell {
     col: number;
 }
 
+interface TutorialRuntimeLayout {
+    scale: number;
+    headerTop: number;
+    headerHeight: number;
+    boardTop: number;
+    boardWidth: number;
+    boardHeight: number;
+    boardCardWidth: number;
+    boardCardHeight: number;
+    skip: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
+    bubble: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
+}
+
 @ccclass('LevelSceneRoot')
 export class LevelSceneRoot extends Component {
     private readonly maxLives = 3;
@@ -134,17 +157,49 @@ export class LevelSceneRoot extends Component {
         const top = canvasHeight / 2;
         const bottom = -canvasHeight / 2;
         const isTutorial = this.currentRoute?.source === 'tutorial';
+        const tutorialLayout =
+            isTutorial && this.currentLevel
+                ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
+                : null;
 
         this.applyCameraBackground();
         this.drawBackdrop(canvasWidth, canvasHeight);
 
-        this.headerRoot?.setPosition(0, top - 142, 0);
-        this.headerRoot?.getChildByName('HeaderLabel')?.setPosition(0, 48, 0);
-        this.headerRoot?.getChildByName('ChapterStrip')?.setPosition(isTutorial ? -250 : 0, isTutorial ? 48 : 0, 0);
-        this.headerRoot?.getChildByName('RuleStrip')?.setPosition(0, -56, 0);
-        this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
+        if (tutorialLayout) {
+            this.headerRoot?.setPosition(0, top - tutorialLayout.headerTop - tutorialLayout.headerHeight / 2, 0);
+            this.headerRoot
+                ?.getChildByName('HeaderLabel')
+                ?.setPosition(0, tutorialLayout.headerHeight / 2 - 22 * tutorialLayout.scale, 0);
+            this.headerRoot
+                ?.getChildByName('ChapterStrip')
+                ?.setPosition(
+                    tutorialLayout.skip.x + tutorialLayout.skip.width / 2 - canvasWidth / 2,
+                    tutorialLayout.headerHeight / 2 - (tutorialLayout.skip.y - tutorialLayout.headerTop + tutorialLayout.skip.height / 2),
+                    0,
+                );
+            this.headerRoot
+                ?.getChildByName('RuleStrip')
+                ?.setPosition(
+                    tutorialLayout.bubble.x + tutorialLayout.bubble.width / 2 - canvasWidth / 2,
+                    tutorialLayout.headerHeight / 2 -
+                        (tutorialLayout.bubble.y - tutorialLayout.headerTop + tutorialLayout.bubble.height / 2),
+                    0,
+                );
+            this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
+            this.boardRoot?.setPosition(0, top - tutorialLayout.boardTop - tutorialLayout.boardCardHeight / 2, 0);
+            this.setNodeContentSize(this.boardRoot, tutorialLayout.boardCardWidth, tutorialLayout.boardCardHeight);
+            this.setBoardLayerContentSize(tutorialLayout.boardWidth, tutorialLayout.boardHeight);
+        } else {
+            this.headerRoot?.setPosition(0, top - 142, 0);
+            this.headerRoot?.getChildByName('HeaderLabel')?.setPosition(0, 48, 0);
+            this.headerRoot?.getChildByName('ChapterStrip')?.setPosition(0, 0, 0);
+            this.headerRoot?.getChildByName('RuleStrip')?.setPosition(0, -56, 0);
+            this.headerRoot?.getChildByName('RemainStrip')?.setPosition(0, -112, 0);
+            this.boardRoot?.setPosition(0, 28, 0);
+            this.setNodeContentSize(this.boardRoot, 684, 664);
+            this.setBoardLayerContentSize(620, 620);
+        }
 
-        this.boardRoot?.setPosition(0, 28, 0);
         this.messageRoot?.setPosition(0, bottom + 238, 0);
         this.sunBottleRoot?.setPosition(0, bottom + 154, 0);
         this.toolBarRoot?.setPosition(0, bottom + 72, 0);
@@ -175,6 +230,73 @@ export class LevelSceneRoot extends Component {
         this.styleLabel(this.statusLabel, 24, 34, true);
 
         this.drawHudPanels();
+    }
+
+    private buildTutorialRuntimeLayout(
+        canvasWidth: number,
+        canvasHeight: number,
+        rows: number,
+        cols: number,
+    ): TutorialRuntimeLayout {
+        const scale = canvasWidth / 390;
+        const boardGap = cols <= 4 ? 9 : 7;
+        const boardPad = 12;
+        const contentWidth = 390 - 24 * 2;
+        const maxBoardCardHeight = Math.max(292, Math.min(376, Math.floor(844 * 0.38)));
+        const availableWidth = contentWidth - boardPad * 2;
+        const availableHeight = maxBoardCardHeight - boardPad * 2;
+        const cellSize = Math.floor(
+            Math.min(
+                (availableWidth - boardGap * Math.max(cols - 1, 0)) / cols,
+                (availableHeight - boardGap * Math.max(rows - 1, 0)) / rows,
+            ),
+        );
+        const boardWidth = cellSize * cols + boardGap * Math.max(cols - 1, 0);
+        const boardHeight = cellSize * rows + boardGap * Math.max(rows - 1, 0);
+        const boardCardWidth = boardWidth + boardPad * 2;
+        const boardCardHeight = boardHeight + boardPad * 2;
+        const headerHeight = 96;
+        const footerSpace = 132;
+        const verticalBlockHeight = (headerHeight + 48 + boardCardHeight + footerSpace) * scale;
+        const headerTop = Math.max(104 * scale, Math.floor((canvasHeight - verticalBlockHeight) / 2));
+        const boardTop = headerTop + (headerHeight + 48) * scale;
+        const bubbleWidth = 250 * scale;
+        const bubbleHeight = 52 * scale;
+
+        return {
+            scale,
+            headerTop,
+            headerHeight: headerHeight * scale,
+            boardTop,
+            boardWidth: boardWidth * scale,
+            boardHeight: boardHeight * scale,
+            boardCardWidth: boardCardWidth * scale,
+            boardCardHeight: boardCardHeight * scale,
+            skip: {
+                x: (24 + 4) * scale,
+                y: headerTop + 14 * scale,
+                width: 88 * scale,
+                height: 28 * scale,
+            },
+            bubble: {
+                x: Math.max(20 * scale, Math.min(canvasWidth - bubbleWidth - 20 * scale, (canvasWidth - bubbleWidth) / 2)),
+                y: Math.max(headerTop + 54 * scale, boardTop - bubbleHeight - 34 * scale),
+                width: bubbleWidth,
+                height: bubbleHeight,
+            },
+        };
+    }
+
+    private setNodeContentSize(node: Node | null, width: number, height: number): void {
+        const transform = node?.getComponent(UITransform);
+        transform?.setContentSize(width, height);
+    }
+
+    private setBoardLayerContentSize(width: number, height: number): void {
+        const layerNames = ['GridBaseLayer', 'RegionColorLayer', 'MarkLayer', 'FlowerLayer', 'ParticleLayer', 'GuideLayer'];
+        layerNames.forEach((name) => {
+            this.setNodeContentSize(this.boardRoot?.getChildByName(name) ?? null, width, height);
+        });
     }
 
     private applyCameraBackground(): void {
@@ -225,20 +347,46 @@ export class LevelSceneRoot extends Component {
         graphics.clear();
 
         if (this.currentRoute?.source === 'tutorial') {
+            const canvasTransform = this.canvasNode?.getComponent(UITransform);
+            const canvasWidth = canvasTransform?.contentSize.width ?? 720;
+            const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
+            const layout = this.currentLevel
+                ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
+                : null;
+            if (!layout) {
+                return;
+            }
+            const skipX = layout.skip.x + layout.skip.width / 2 - canvasWidth / 2;
+            const skipY = layout.headerHeight / 2 - (layout.skip.y - layout.headerTop + layout.skip.height / 2);
+            const bubbleX = layout.bubble.x + layout.bubble.width / 2 - canvasWidth / 2;
+            const bubbleY = layout.headerHeight / 2 - (layout.bubble.y - layout.headerTop + layout.bubble.height / 2);
+
             graphics.fillColor = new Color(244, 240, 232, 222);
-            graphics.roundRect(-306, 35, 88, 30, 15);
+            graphics.roundRect(skipX - layout.skip.width / 2, skipY - layout.skip.height / 2, layout.skip.width, layout.skip.height, 15);
             graphics.fill();
             graphics.lineWidth = 1;
             graphics.strokeColor = new Color(230, 218, 198, 160);
-            graphics.roundRect(-306, 35, 88, 30, 15);
+            graphics.roundRect(skipX - layout.skip.width / 2, skipY - layout.skip.height / 2, layout.skip.width, layout.skip.height, 15);
             graphics.stroke();
 
             graphics.fillColor = new Color(255, 255, 255, 230);
-            graphics.roundRect(-188, -80, 376, 46, 23);
+            graphics.roundRect(
+                bubbleX - layout.bubble.width / 2,
+                bubbleY - layout.bubble.height / 2,
+                layout.bubble.width,
+                layout.bubble.height,
+                22 * layout.scale,
+            );
             graphics.fill();
             graphics.lineWidth = 1;
             graphics.strokeColor = new Color(235, 222, 199, 174);
-            graphics.roundRect(-188, -80, 376, 46, 23);
+            graphics.roundRect(
+                bubbleX - layout.bubble.width / 2,
+                bubbleY - layout.bubble.height / 2,
+                layout.bubble.width,
+                layout.bubble.height,
+                22 * layout.scale,
+            );
             graphics.stroke();
             return;
         }
@@ -466,13 +614,27 @@ export class LevelSceneRoot extends Component {
         const location = event.getUILocation();
         const canvasWidth = canvasTransform.contentSize.width;
         const canvasHeight = canvasTransform.contentSize.height;
+        const layout = this.currentLevel
+            ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
+            : null;
+        if (!layout) {
+            return false;
+        }
+
         const localX = location.x - canvasWidth / 2;
         const localY = location.y - canvasHeight / 2;
-        const headerY = canvasHeight / 2 - 142;
+        const headerY = canvasHeight / 2 - layout.headerTop - layout.headerHeight / 2;
         const headerLocalX = localX;
         const headerLocalY = localY - headerY;
 
-        return headerLocalX >= -306 && headerLocalX <= -218 && headerLocalY >= 35 && headerLocalY <= 65;
+        const skipX = layout.skip.x + layout.skip.width / 2 - canvasWidth / 2;
+        const skipY = layout.headerHeight / 2 - (layout.skip.y - layout.headerTop + layout.skip.height / 2);
+        return (
+            headerLocalX >= skipX - layout.skip.width / 2 &&
+            headerLocalX <= skipX + layout.skip.width / 2 &&
+            headerLocalY >= skipY - layout.skip.height / 2 &&
+            headerLocalY <= skipY + layout.skip.height / 2
+        );
     }
 
     private processCellTap(row: number, col: number): void {
