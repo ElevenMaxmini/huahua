@@ -523,6 +523,19 @@ function computeHomeLayoutIssues(snapshot) {
   return issues;
 }
 
+function findTabRect(snapshot, key) {
+  return (snapshot.tabs || []).find((tab) => tab.key === key) || null;
+}
+
+function toCanvasRect(parentRect, localRect) {
+  return {
+    x: parentRect.x + localRect.x,
+    y: parentRect.y + localRect.y,
+    width: localRect.width,
+    height: localRect.height,
+  };
+}
+
 async function runScenario(results, name, fn) {
   const startedAt = new Date().toISOString();
   try {
@@ -869,6 +882,150 @@ async function main() {
           stamina: progressionAfter.stamina,
           dailyTasks: progressionAfter.dailyTasks,
         },
+      };
+    });
+
+    await runScenario(results, 'home_page_mode_navigation', async () => {
+      await openHome(page, {
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 36,
+        lifetimeSunshine: 60,
+        levelIndex: 8,
+        unlockedLevelCount: 12,
+        gardenLevel: 3,
+        flowerhouseState: {
+          selectedIndex: 0,
+          progress: {
+            'dawn-yard': 4,
+          },
+          slotPlacements: {
+            'dawn-yard': {
+              'chapter-01-slot-01': 'sunbloom-mini',
+            },
+          },
+        },
+        collectionState: {
+          ownedFlowers: {
+            'sunbloom-mini': 1,
+            'rose-sunrise': 1,
+          },
+        },
+      });
+
+      const homeSnapshot = await getHomeSnapshot(page);
+      const gardenTab = findTabRect(homeSnapshot, 'garden');
+      const codexTab = findTabRect(homeSnapshot, 'codex');
+      assertCondition(gardenTab, 'Garden tab rect should exist', homeSnapshot.tabs);
+      assertCondition(codexTab, 'Codex tab rect should exist', homeSnapshot.tabs);
+
+      await clickCanvasPoint(page, homeSnapshot, rectCenter(toCanvasRect(homeSnapshot.rects.tabs, gardenTab.rect)));
+      await sleep(350);
+      const gardenSnapshot = await getHomeSnapshot(page);
+      assertCondition(gardenSnapshot.debug.currentPage === 'garden', 'Garden tab should switch to garden page', gardenSnapshot.debug);
+      assertCondition(gardenSnapshot.debug.runtime.titleText === '花房', 'Garden page should update title', gardenSnapshot.debug.runtime);
+      assertCondition(gardenSnapshot.debug.runtime.heroTitleText === '晨光小院', 'Garden page should show current theme name', gardenSnapshot.debug.runtime);
+      assertCondition(
+        gardenSnapshot.debug.runtime.rewardPreviewText.includes('已拥有 2 种花花'),
+        'Garden page should show owned flower summary',
+        gardenSnapshot.debug.runtime,
+      );
+
+      await clickCanvasPoint(page, gardenSnapshot, rectCenter(gardenSnapshot.rects.hint));
+      await sleep(300);
+      const backHomeSnapshot = await getHomeSnapshot(page);
+      assertCondition(backHomeSnapshot.debug.currentPage === 'home', 'Garden hint card should return to home page', backHomeSnapshot.debug);
+
+      await clickCanvasPoint(page, backHomeSnapshot, rectCenter(toCanvasRect(backHomeSnapshot.rects.tabs, codexTab.rect)));
+      await sleep(350);
+      const codexSnapshot = await getHomeSnapshot(page);
+      assertCondition(codexSnapshot.debug.currentPage === 'codex', 'Codex tab should switch to codex page', codexSnapshot.debug);
+      assertCondition(codexSnapshot.debug.runtime.titleText === '图鉴', 'Codex page should update title', codexSnapshot.debug.runtime);
+      assertCondition(
+        codexSnapshot.debug.runtime.heroProgressText.includes('已有花种 2 种'),
+        'Codex page should summarize owned flower count',
+        codexSnapshot.debug.runtime,
+      );
+
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-page-mode-navigation.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      return {
+        screenshotPath,
+        gardenPage: gardenSnapshot.debug.runtime,
+        codexPage: codexSnapshot.debug.runtime,
+      };
+    });
+
+    await runScenario(results, 'challenge_page_mode_states', async () => {
+      await openHome(page, {
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 16,
+        lifetimeSunshine: 22,
+        levelIndex: 3,
+        unlockedLevelCount: 5,
+      });
+
+      const lockedHome = await getHomeSnapshot(page);
+      const challengeTabLocked = findTabRect(lockedHome, 'challenge');
+      assertCondition(challengeTabLocked, 'Challenge tab rect should exist', lockedHome.tabs);
+      await clickCanvasPoint(page, lockedHome, rectCenter(toCanvasRect(lockedHome.rects.tabs, challengeTabLocked.rect)));
+      await sleep(300);
+      const lockedAfterTap = await getHomeSnapshot(page);
+      assertCondition(lockedAfterTap.debug.currentPage === 'home', 'Locked challenge tab should stay on home page', lockedAfterTap.debug);
+      assertCondition(lockedAfterTap.debug.overlayKind === 'challenge', 'Locked challenge tab should show challenge overlay', lockedAfterTap.debug);
+
+      await openHome(page, {
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 28,
+        lifetimeSunshine: 44,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
+        collectionState: {
+          challengeProgress: {
+            'challenge-ch01': {
+              stars: 10,
+              claimedChestIds: {},
+              levelResults: {
+                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
+                'challenge-ch01-02': { stars: 2, usedLamp: true, usedReveal: false, completedAt: 2 },
+                'challenge-ch01-03': { stars: 2, usedLamp: false, usedReveal: false, completedAt: 3 },
+                'challenge-ch01-04': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 4 },
+              },
+            },
+          },
+        },
+      });
+
+      const unlockedHome = await getHomeSnapshot(page);
+      const challengeTab = findTabRect(unlockedHome, 'challenge');
+      assertCondition(challengeTab, 'Unlocked challenge tab rect should exist', unlockedHome.tabs);
+      await clickCanvasPoint(page, unlockedHome, rectCenter(toCanvasRect(unlockedHome.rects.tabs, challengeTab.rect)));
+      await sleep(350);
+      const challengeSnapshot = await getHomeSnapshot(page);
+
+      assertCondition(challengeSnapshot.debug.currentPage === 'challenge', 'Challenge tab should switch to challenge page', challengeSnapshot.debug);
+      assertCondition(challengeSnapshot.debug.runtime.titleText === '试炼', 'Challenge page should update title', challengeSnapshot.debug.runtime);
+      assertCondition(
+        challengeSnapshot.debug.runtime.heroProgressText.includes('已通过 4/9 关'),
+        'Challenge page should show completed challenge count',
+        challengeSnapshot.debug.runtime,
+      );
+      assertCondition(
+        challengeSnapshot.debug.runtime.rewardPreviewText.includes('27 星 稀有花种'),
+        'Challenge page should show chest reward ladder',
+        challengeSnapshot.debug.runtime,
+      );
+
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'challenge-page-mode-state.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      return {
+        screenshotPath,
+        challengePage: challengeSnapshot.debug.runtime,
+        lockedOverlay: lockedAfterTap.debug,
       };
     });
 

@@ -104,12 +104,142 @@ export interface ChallengeHomeSummary {
     hint: string;
 }
 
+export interface FlowerhouseSlotSummary {
+    slotId: string;
+    title: string;
+    unlocked: boolean;
+    placedFlowerId: string | null;
+    placedFlowerName: string | null;
+}
+
+export interface GardenPageSummary {
+    themeId: string;
+    themeName: string;
+    themeSubtitle: string;
+    selectedIndex: number;
+    unlockedThemeCount: number;
+    totalThemeCount: number;
+    litNodeCount: number;
+    totalNodeCount: number;
+    litProgress: number;
+    nextNodeTitle: string | null;
+    nextNodeCost: number;
+    unlockedSlotCount: number;
+    totalSlotCount: number;
+    placedSlotCount: number;
+    ownedFlowerCount: number;
+    ownedFlowerPreview: string[];
+    slotSummaries: FlowerhouseSlotSummary[];
+}
+
+interface FlowerCatalogEntry {
+    id: string;
+    name: string;
+    rarity: 'common' | 'rare';
+}
+
+interface FlowerhouseNodeDefinition {
+    id: string;
+    title: string;
+    costSunshine: number;
+}
+
+interface FlowerhouseSlotDefinition {
+    slotId: string;
+    title: string;
+    unlockAfterNodeId?: string;
+}
+
+interface FlowerhouseThemeDefinition {
+    id: string;
+    name: string;
+    subtitle: string;
+    unlockGardenLevel: number;
+    unlockPlayerLevel: number;
+    initialLitNodeCount: number;
+    nodes: FlowerhouseNodeDefinition[];
+    slots: FlowerhouseSlotDefinition[];
+}
+
 export const GARDEN_LEVELS: GardenLevelConfig[] = [
     { level: 1, cost: 0, name: '\u82b1\u623f\u82bd\u82bd', hintBonus: 0, revealBonus: 0, coinBonus: 0, taskSunBonus: 0 },
     { level: 2, cost: 20, name: '\u82b1\u67b6\u5c0f\u5c4b', hintBonus: 1, revealBonus: 0, coinBonus: 0, taskSunBonus: 0 },
     { level: 3, cost: 45, name: '\u9633\u5149\u6e29\u5ba4', hintBonus: 1, revealBonus: 0, coinBonus: 2, taskSunBonus: 0 },
     { level: 4, cost: 80, name: '\u7e41\u82b1\u6e29\u5ba4', hintBonus: 1, revealBonus: 1, coinBonus: 2, taskSunBonus: 0 },
     { level: 5, cost: 130, name: '\u68a6\u5e7b\u82b1\u623f', hintBonus: 1, revealBonus: 1, coinBonus: 3, taskSunBonus: 6 },
+];
+
+const FLOWER_CATALOG: FlowerCatalogEntry[] = [
+    { id: 'daisy-morning', name: '\u6668\u9732\u96cf\u83ca', rarity: 'common' },
+    { id: 'sunbloom-mini', name: '\u5c0f\u592a\u9633\u82b1', rarity: 'common' },
+    { id: 'pink-bellbud', name: '\u7c89\u94c3\u82b1\u82de', rarity: 'common' },
+    { id: 'rose-sunrise', name: '\u6668\u66e6\u73ab\u7470', rarity: 'rare' },
+    { id: 'starlight-iris', name: '\u661f\u5149\u9e22\u5c3e', rarity: 'rare' },
+];
+
+const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
+    {
+        id: 'dawn-yard',
+        name: '\u6668\u5149\u5c0f\u9662',
+        subtitle: '\u4ece\u5976\u6cb9\u5c0f\u5c4b\u548c\u82b1\u5f84\u6162\u6162\u70b9\u4eae\u7684\u7b2c\u4e00\u5ea7\u6cbb\u6108\u5c0f\u9662',
+        unlockGardenLevel: 1,
+        unlockPlayerLevel: 1,
+        initialLitNodeCount: 1,
+        nodes: [
+            { id: 'grass', title: '\u5ead\u524d\u8349\u4e1b', costSunshine: 0 },
+            { id: 'arch', title: '\u5976\u6cb9\u5c0f\u5c4b', costSunshine: 10 },
+            { id: 'bench', title: '\u6668\u5149\u753b\u67b6', costSunshine: 12 },
+            { id: 'path', title: '\u77f3\u677f\u82b1\u5f84', costSunshine: 14 },
+            { id: 'flowerbed', title: '\u53f3\u4fa7\u82b1\u5883', costSunshine: 17 },
+            { id: 'bloom', title: '\u5de6\u4fa7\u82b1\u5883', costSunshine: 20 },
+        ],
+        slots: [
+            { slotId: 'chapter-01-slot-01', title: '\u524d\u666f\u82b1\u4f4d', unlockAfterNodeId: 'path' },
+            { slotId: 'chapter-01-slot-02', title: '\u4e3b\u666f\u82b1\u4f4d', unlockAfterNodeId: 'flowerbed' },
+        ],
+    },
+    {
+        id: 'terrace-house',
+        name: '\u9732\u53f0\u82b1\u9986',
+        subtitle: '\u7a7a\u4e2d\u9732\u53f0\u4e0a\u4e00\u70b9\u70b9\u70b9\u4eae\u7684\u7b2c\u4e8c\u5ea7\u82b1\u623f',
+        unlockGardenLevel: 3,
+        unlockPlayerLevel: 6,
+        initialLitNodeCount: 0,
+        nodes: [
+            { id: 'grass', title: '\u9732\u53f0\u7eff\u690d', costSunshine: 0 },
+            { id: 'pots', title: '\u82b1\u7bad\u82b1\u76c6', costSunshine: 10 },
+            { id: 'tree', title: '\u653e\u98ce\u82b1\u6811', costSunshine: 14 },
+            { id: 'house', title: '\u9732\u53f0\u5c0f\u697c', costSunshine: 18 },
+            { id: 'fountain', title: '\u5c0f\u55b7\u6cc9', costSunshine: 16 },
+            { id: 'lights', title: '\u4e32\u706f\u88c5\u9970', costSunshine: 20 },
+        ],
+        slots: [
+            { slotId: 'chapter-02-slot-01', title: '\u9732\u53f0\u82b1\u4f4d', unlockAfterNodeId: 'tree' },
+            { slotId: 'chapter-02-slot-02', title: '\u6cc9\u773c\u82b1\u4f4d', unlockAfterNodeId: 'fountain' },
+            { slotId: 'chapter-02-slot-03', title: '\u706f\u4e32\u82b1\u4f4d', unlockAfterNodeId: 'lights' },
+        ],
+    },
+    {
+        id: 'glass-garden',
+        name: '\u661f\u9732\u73bb\u7483\u9662',
+        subtitle: '\u70b9\u4eae\u591c\u665a\u7684\u5149\uff0c\u628a\u6574\u5ea7\u82b1\u56ed\u53d8\u6210\u63d2\u753b',
+        unlockGardenLevel: 5,
+        unlockPlayerLevel: 12,
+        initialLitNodeCount: 0,
+        nodes: [
+            { id: 'grass', title: '\u6668\u9732\u8349\u5761', costSunshine: 0 },
+            { id: 'path', title: '\u6c34\u5149\u5c0f\u5f84', costSunshine: 12 },
+            { id: 'arch', title: '\u900f\u660e\u62f1\u5eca', costSunshine: 16 },
+            { id: 'greenhouse', title: '\u6c34\u6676\u82b1\u5c4b', costSunshine: 24 },
+            { id: 'fountain', title: '\u661f\u5149\u6cc9\u773c', costSunshine: 18 },
+            { id: 'lights', title: '\u6696\u661f\u4e32\u706f', costSunshine: 22 },
+        ],
+        slots: [
+            { slotId: 'chapter-03-slot-01', title: '\u6668\u9732\u82b1\u4f4d', unlockAfterNodeId: 'path' },
+            { slotId: 'chapter-03-slot-02', title: '\u73bb\u7483\u82b1\u4f4d', unlockAfterNodeId: 'greenhouse' },
+            { slotId: 'chapter-03-slot-03', title: '\u661f\u5149\u82b1\u4f4d', unlockAfterNodeId: 'lights' },
+        ],
+    },
 ];
 
 export const DAILY_TASK_DEFINITIONS: DailyTaskDefinition[] = [
@@ -454,6 +584,65 @@ export function buildChallengeHomeSummary(
     };
 }
 
+export function buildGardenPageSummary(progress: ProgressionState): GardenPageSummary {
+    const normalized = normalizeProgressionState(progress);
+    const selectedTheme = getSelectedFlowerhouseTheme(normalized);
+    const themeProgress = Math.max(
+        0,
+        Math.min(selectedTheme.nodes.length, Number(normalized.flowerhouseState.progress[selectedTheme.id]) || 0),
+    );
+    const nextNode = selectedTheme.nodes[themeProgress] ?? null;
+    const slotPlacements = normalized.flowerhouseState.slotPlacements[selectedTheme.id] ?? {};
+    const slotSummaries = selectedTheme.slots.map((slot) => {
+        const unlocked = isFlowerhouseSlotUnlocked(selectedTheme, themeProgress, slot);
+        const placedFlowerId = slotPlacements[slot.slotId] || '';
+        const placedFlower = placedFlowerId ? getFlowerCatalogEntry(placedFlowerId) : null;
+        return {
+            slotId: slot.slotId,
+            title: slot.title,
+            unlocked,
+            placedFlowerId: placedFlowerId || null,
+            placedFlowerName: placedFlower?.name ?? null,
+        };
+    });
+    const ownedFlowerPreview = FLOWER_CATALOG.filter(
+        (flower) => (normalized.collectionState.ownedFlowers[flower.id] ?? 0) > 0,
+    )
+        .sort((a, b) => {
+            const rarityGap = getFlowerRarityWeight(b.rarity) - getFlowerRarityWeight(a.rarity);
+            if (rarityGap !== 0) {
+                return rarityGap;
+            }
+            return a.name.localeCompare(b.name);
+        })
+        .slice(0, 3)
+        .map((flower) => flower.name);
+
+    const unlockedThemeCount = FLOWERHOUSE_THEME_DEFINITIONS.filter((theme) =>
+        isFlowerhouseThemeUnlocked(normalized, theme),
+    ).length;
+
+    return {
+        themeId: selectedTheme.id,
+        themeName: selectedTheme.name,
+        themeSubtitle: selectedTheme.subtitle,
+        selectedIndex: normalized.flowerhouseState.selectedIndex,
+        unlockedThemeCount: Math.max(1, unlockedThemeCount),
+        totalThemeCount: FLOWERHOUSE_THEME_DEFINITIONS.length,
+        litNodeCount: themeProgress,
+        totalNodeCount: selectedTheme.nodes.length,
+        litProgress: selectedTheme.nodes.length > 0 ? clamp(themeProgress / selectedTheme.nodes.length, 0, 1) : 0,
+        nextNodeTitle: nextNode?.title ?? null,
+        nextNodeCost: nextNode?.costSunshine ?? 0,
+        unlockedSlotCount: slotSummaries.filter((slot) => slot.unlocked).length,
+        totalSlotCount: slotSummaries.length,
+        placedSlotCount: slotSummaries.filter((slot) => !!slot.placedFlowerId).length,
+        ownedFlowerCount: Object.values(normalized.collectionState.ownedFlowers).filter((count) => count > 0).length,
+        ownedFlowerPreview,
+        slotSummaries,
+    };
+}
+
 export function isRevealUnlockedForLevel(levelIndex: number): boolean {
     return levelIndex + 1 >= REVEAL_TOOL_UNLOCK_LEVEL;
 }
@@ -550,4 +739,47 @@ function getCompletedMainLevelCount(progress: ProgressionState): number {
 
 function getChapterById(chapterId: string): ChapterDefinition | null {
     return CHAPTER_DEFINITIONS.find((chapter) => chapter.id === chapterId) ?? null;
+}
+
+function getFlowerCatalogEntry(flowerId: string): FlowerCatalogEntry | null {
+    return FLOWER_CATALOG.find((entry) => entry.id === flowerId) ?? null;
+}
+
+function getFlowerRarityWeight(rarity: FlowerCatalogEntry['rarity']): number {
+    return rarity === 'rare' ? 2 : 1;
+}
+
+function getSelectedFlowerhouseTheme(progress: ProgressionState): FlowerhouseThemeDefinition {
+    const selectedIndex = Math.max(
+        0,
+        Math.min(FLOWERHOUSE_THEME_DEFINITIONS.length - 1, Math.floor(progress.flowerhouseState.selectedIndex || 0)),
+    );
+    const selected = FLOWERHOUSE_THEME_DEFINITIONS[selectedIndex];
+    if (isFlowerhouseThemeUnlocked(progress, selected)) {
+        return selected;
+    }
+
+    const fallback =
+        FLOWERHOUSE_THEME_DEFINITIONS.filter((theme) => isFlowerhouseThemeUnlocked(progress, theme)).slice(-1)[0] ??
+        FLOWERHOUSE_THEME_DEFINITIONS[0];
+    return fallback;
+}
+
+function isFlowerhouseThemeUnlocked(progress: ProgressionState, theme: FlowerhouseThemeDefinition): boolean {
+    return progress.gardenLevel >= theme.unlockGardenLevel || progress.unlockedLevelCount >= theme.unlockPlayerLevel;
+}
+
+function isFlowerhouseSlotUnlocked(
+    theme: FlowerhouseThemeDefinition,
+    litNodeCount: number,
+    slot: FlowerhouseSlotDefinition,
+): boolean {
+    if (!slot.unlockAfterNodeId) {
+        return true;
+    }
+    const nodeIndex = theme.nodes.findIndex((node) => node.id === slot.unlockAfterNodeId);
+    if (nodeIndex < 0) {
+        return true;
+    }
+    return litNodeCount > nodeIndex;
 }

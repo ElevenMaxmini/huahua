@@ -14,15 +14,17 @@ import { openLevelScene } from '../../app/SceneFlow';
 import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../../domain/chapter/ChapterDefinition';
 import { getMainLevelCount } from '../../domain/level/LevelDefinition';
 import { LIVEOPS_CONFIG } from '../../domain/progression/CommercialConfig';
-import { getProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../../domain/progression/ProgressionState';
+import { AppPage, getProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../../domain/progression/ProgressionState';
 import {
     ChallengeHomeSummary,
     DailyTaskSummary,
+    GardenPageSummary,
     GardenUpgradeSummary,
     MAIN_LEVEL_STAMINA_COST,
     applyGardenUpgrade,
     buildChallengeHomeSummary,
     buildDailyTaskSummary,
+    buildGardenPageSummary,
     buildGardenUpgradeSummary,
     canUpgradeGarden,
     claimDailyTaskRewards,
@@ -52,6 +54,7 @@ const COLORS = {
 
 type OverlayKind = 'none' | 'garden' | 'challenge' | 'codex' | 'commercial' | 'currency' | 'reward' | 'status';
 type HomeTabKey = 'codex' | 'challenge' | 'garden';
+type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex';
 type TextAlign = 0 | 1;
 
 interface RectLayout {
@@ -62,6 +65,7 @@ interface RectLayout {
 }
 
 interface HomeRuntimeData {
+    currentPage: HomePageMode;
     chapterName: string;
     chapterLevelIndex: number;
     chapterProgress: number;
@@ -75,12 +79,18 @@ interface HomeRuntimeData {
     maxLives: number;
     dailyTask: DailyTaskSummary;
     gardenUpgrade: GardenUpgradeSummary;
+    gardenPage: GardenPageSummary;
     challenge: ChallengeHomeSummary;
+    titleText: string;
+    subTitleText: string;
     rewardPreviewText: string;
     hintText: string;
+    levelRailText: string;
     heroDesc: string;
+    heroTitleText: string;
     heroProgressText: string;
     ctaText: string;
+    progressValue: number;
 }
 
 interface HomeDebugGlobal {
@@ -128,11 +138,6 @@ export class HomeSceneRoot extends Component {
             openLevelScene();
             return;
         }
-
-        setProgressionState({
-            ...progress,
-            currentPage: 'home',
-        });
 
         this.cacheSceneRefs();
         this.bindInput();
@@ -226,15 +231,19 @@ export class HomeSceneRoot extends Component {
 
     private buildRuntimeData(): HomeRuntimeData {
         const progress = normalizeProgressionState(getProgressionState());
+        const currentPage = this.resolveHomePageMode(progress.currentPage);
         const chapter = resolveChapterForLevelIndex(progress.levelIndex) ?? CHAPTER_DEFINITIONS[0] ?? null;
         const chapterLevelIndex = getLevelIndexInChapter(progress.levelIndex);
         const chapterProgress = chapter ? Math.min(1, chapterLevelIndex / Math.max(1, chapter.mainLevelCount)) : 0;
         const dailyTask = buildDailyTaskSummary(progress);
         const gardenUpgrade = buildGardenUpgradeSummary(progress);
+        const gardenPage = buildGardenPageSummary(progress);
         const challenge = buildChallengeHomeSummary(progress);
         const liveOps = LIVEOPS_CONFIG.placements.filter((placement) => placement.enabled);
         const bonuses = getGardenBonuses(progress.gardenLevel);
 
+        let titleText = '\u9633\u5149\u82b1\u623f';
+        let subTitleText = `${chapter?.name ?? '\u6668\u5149\u5c0f\u9662'}  \u4e3b\u7ebf ${Math.min(chapterLevelIndex, 15)}/15  \u82b1\u623f Lv.${gardenUpgrade.currentLevel}`;
         let rewardPreviewText = `\u6bcf\u65e5\u4efb\u52a1 ${dailyTask.headline}\n${dailyTask.detail}`;
         if (dailyTask.claimableReward.count > 0) {
             rewardPreviewText = `\u53ef\u70b9\u51fb\u9886\u5956\n+\u9633\u5149 ${dailyTask.claimableReward.rewardSun}  +\u91d1\u5e01 ${dailyTask.claimableReward.rewardCoin}  +\u4f53\u529b ${dailyTask.claimableReward.rewardStamina}`;
@@ -242,6 +251,7 @@ export class HomeSceneRoot extends Component {
             rewardPreviewText = `\u5546\u4e1a\u5316\u5165\u53e3\n${liveOps.map((placement) => placement.label).join(' / ')}`;
         }
 
+        let heroTitleText = gardenUpgrade.currentName;
         let heroDesc = `\u82b1\u623f\u52a0\u6210\uff1a\u63d0\u793a +${bonuses.hintBonus}\uff0c\u76f4\u663e +${bonuses.revealBonus}\uff0c\u91d1\u5e01 +${bonuses.coinBonus}`;
         if (gardenUpgrade.nextLevel && gardenUpgrade.nextName) {
             heroDesc = `\u4e0b\u4e00\u7ea7 ${gardenUpgrade.nextName}  \u9700 ${gardenUpgrade.cost} \u70b9\u9633\u5149`;
@@ -259,7 +269,56 @@ export class HomeSceneRoot extends Component {
                 : `\u82b1\u623f\u8fd8\u5dee ${gardenUpgrade.remainingSunshine} \u9633\u5149\u624d\u80fd\u5347\u7ea7`;
         }
 
+        let levelRailText = `\u4e3b\u7ebf\u63a8\u8fdb\n\u7b2c ${progress.levelIndex + 1} \u5173  ${chapter?.name ?? '\u6668\u5149\u5c0f\u9662'}  ${Math.min(chapterLevelIndex, 15)}/15\n\u5df2\u89e3\u9501 ${progress.unlockedLevelCount}/${getMainLevelCount()} \u5173`;
+        let ctaText = `\u5f00\u59cb\u95ef\u5173  \u7b2c ${progress.levelIndex + 1} \u5173`;
+        let progressValue = gardenUpgrade.progress;
+
+        if (currentPage === 'garden') {
+            titleText = '\u82b1\u623f';
+            subTitleText = `\u4e3b\u9898 ${gardenPage.selectedIndex + 1}/${gardenPage.totalThemeCount}  \u5df2\u89e3\u9501 ${gardenPage.unlockedThemeCount} \u5ea7  \u82b1\u623f Lv.${gardenUpgrade.currentLevel}`;
+            heroTitleText = gardenPage.themeName;
+            heroDesc = gardenPage.themeSubtitle;
+            heroProgressText = `\u8282\u70b9 ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}  \u82b1\u4f4d ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}\n${gardenPage.nextNodeTitle ? `\u4e0b\u4e00\u4e2a ${gardenPage.nextNodeTitle}  \u9700 ${gardenPage.nextNodeCost} \u9633\u5149` : '\u5f53\u524d\u4e3b\u9898\u5df2\u5168\u90e8\u70b9\u4eae'}`;
+            levelRailText = `\u82b1\u623f\u8fdb\u5ea6\n${gardenPage.themeName}  \u8282\u70b9 ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}\n\u82b1\u4f4d ${gardenPage.unlockedSlotCount}/${gardenPage.totalSlotCount}  \u5df2\u79cd ${gardenPage.placedSlotCount}`;
+            rewardPreviewText = `\u82b1\u79cd\u5e93\u5b58\n\u5df2\u62e5\u6709 ${gardenPage.ownedFlowerCount} \u79cd\u82b1\u82b1\n${gardenPage.ownedFlowerPreview.length > 0 ? gardenPage.ownedFlowerPreview.join(' / ') : '\u8fd8\u6ca1\u6709\u82b1\u79cd\uff0c\u540e\u7eed\u4ece\u8bd5\u70bc\u793c\u76d2\u83b7\u5f97'}`;
+            hintText =
+                gardenPage.slotSummaries.length > 0
+                    ? gardenPage.slotSummaries
+                          .map((slot) => `${slot.title}\uff1a${slot.unlocked ? slot.placedFlowerName ?? '\u53ef\u79cd\u690d' : '\u672a\u89e3\u9501'}`)
+                          .join('\n')
+                    : '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u82b1\u4f4d';
+            ctaText = gardenUpgrade.affordable
+                ? `\u5347\u7ea7\u82b1\u623f  Lv.${gardenUpgrade.nextLevel ?? gardenUpgrade.currentLevel}`
+                : `\u7ee7\u7eed\u95ef\u5173  \u6536\u96c6\u9633\u5149`;
+            progressValue = gardenPage.litProgress;
+        } else if (currentPage === 'challenge') {
+            titleText = '\u8bd5\u70bc';
+            subTitleText = `${challenge.name}  \u661f\u7ea7 ${challenge.stars}/${challenge.totalStars}`;
+            heroTitleText = challenge.name;
+            heroDesc = challenge.unlocked ? '\u8ba1\u65f6\u6311\u6218\uff0c\u6839\u636e\u901a\u5173\u8017\u65f6\u548c\u9053\u5177\u4f7f\u7528\u7ed3\u7b97\u661f\u7ea7' : '\u8bd5\u70bc\u8fd8\u672a\u5f00\u542f';
+            heroProgressText = challenge.unlocked
+                ? `\u5df2\u901a\u8fc7 ${challenge.completedCount}/${challenge.totalCount} \u5173\n\u8ddd\u4e0b\u4e00\u4e2a\u793c\u76d2\u8fd8\u5dee ${challenge.remainingStarsToNextChest} \u661f`
+                : challenge.hint;
+            levelRailText = `\u8bd5\u70bc\u8282\u594f\n\u5f53\u524d\u8bd5\u70bc ${challenge.completedCount}/${challenge.totalCount}\n\u661f\u7ea7 ${challenge.stars}/${challenge.totalStars}`;
+            rewardPreviewText = `\u793c\u76d2\u5956\u52b1\n9 \u661f \u82b1\u79cd\u5305\n18 \u661f \u80a5\u6599\u76d2\n27 \u661f \u7a00\u6709\u82b1\u79cd`;
+            hintText = challenge.hint;
+            ctaText = challenge.unlocked ? '\u7ee7\u7eed\u8bd5\u70bc' : '\u56de\u4e3b\u9875\u95ef\u5173\u89e3\u9501';
+            progressValue = challenge.totalStars > 0 ? challenge.stars / challenge.totalStars : 0;
+        } else if (currentPage === 'codex') {
+            titleText = '\u56fe\u9274';
+            subTitleText = `${gardenPage.ownedFlowerCount} \u79cd\u82b1\u79cd  /  ${gardenPage.unlockedThemeCount} \u4e2a\u4e3b\u9898`;
+            heroTitleText = '\u82b1\u56ed\u6536\u96c6\u518c';
+            heroDesc = '\u82b1\u79cd\u6765\u81ea\u8bd5\u70bc\u793c\u76d2\uff0c\u82b1\u623f\u4e3b\u9898\u968f\u4e3b\u7ebf\u548c\u82b1\u623f\u7b49\u7ea7\u63a8\u8fdb\u89e3\u9501';
+            heroProgressText = `\u5df2\u6709\u82b1\u79cd ${gardenPage.ownedFlowerCount} \u79cd\n${gardenPage.ownedFlowerPreview.length > 0 ? gardenPage.ownedFlowerPreview.join(' / ') : '\u8fd8\u6ca1\u6709\u65b0\u82b1\u79cd'}`;
+            levelRailText = `\u4e3b\u9898\u56fe\u9274\n\u5f53\u524d\u82b1\u623f ${gardenPage.themeName}\n\u89e3\u9501 ${gardenPage.unlockedThemeCount}/${gardenPage.totalThemeCount} \u4e2a\u4e3b\u9898`;
+            rewardPreviewText = `\u82b1\u79cd\u4e00\u89c8\n${gardenPage.ownedFlowerPreview.length > 0 ? gardenPage.ownedFlowerPreview.join(' / ') : '\u53ef\u901a\u8fc7\u8bd5\u70bc\u793c\u76d2\u89e3\u9501\u82b1\u79cd'}`;
+            hintText = '\u672c\u8f6e\u5148\u8fc1\u79fb\u56fe\u9274\u5bfc\u822a\u548c\u6458\u8981\u5c55\u793a\uff0c\u540e\u7eed\u518d\u63a5\u5165\u72ec\u7acb\u56fe\u9274\u8be6\u9875';
+            ctaText = '\u53bb\u82b1\u623f\u770b\u79cd\u690d';
+            progressValue = gardenPage.totalThemeCount > 0 ? gardenPage.unlockedThemeCount / gardenPage.totalThemeCount : 0;
+        }
+
         return {
+            currentPage,
             chapterName: chapter?.name ?? '\u6668\u5149\u5c0f\u9662',
             chapterLevelIndex,
             chapterProgress,
@@ -273,12 +332,18 @@ export class HomeSceneRoot extends Component {
             maxLives: progress.maxLives,
             dailyTask,
             gardenUpgrade,
+            gardenPage,
             challenge,
+            titleText,
+            subTitleText,
             rewardPreviewText,
             hintText,
+            levelRailText,
             heroDesc,
+            heroTitleText,
             heroProgressText,
-            ctaText: `\u5f00\u59cb\u95ef\u5173  \u7b2c ${progress.levelIndex + 1} \u5173`,
+            ctaText,
+            progressValue,
         };
     }
 
@@ -316,14 +381,13 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        this.titleLabel && (this.titleLabel.string = '\u9633\u5149\u82b1\u623f');
-        this.subTitleLabel &&
-            (this.subTitleLabel.string = `${this.runtime.chapterName}  \u4e3b\u7ebf ${Math.min(this.runtime.chapterLevelIndex, 15)}/15  \u82b1\u623f Lv.${this.runtime.gardenUpgrade.currentLevel}`);
+        this.titleLabel && (this.titleLabel.string = this.runtime.titleText);
+        this.subTitleLabel && (this.subTitleLabel.string = this.runtime.subTitleText);
         if (this.backdropLabel) {
             this.backdropLabel.string = '';
             this.backdropLabel.node.active = false;
         }
-        this.gardenNameLabel && (this.gardenNameLabel.string = this.runtime.gardenUpgrade.currentName);
+        this.gardenNameLabel && (this.gardenNameLabel.string = this.runtime.heroTitleText);
         this.gardenDescLabel && (this.gardenDescLabel.string = this.runtime.heroDesc);
         this.gardenProgressLabel && (this.gardenProgressLabel.string = this.runtime.heroProgressText);
         if (this.currencyLabel) {
@@ -334,8 +398,7 @@ export class HomeSceneRoot extends Component {
             this.tabsLabel.string = '';
             this.tabsLabel.node.active = false;
         }
-        this.levelRailLabel &&
-            (this.levelRailLabel.string = `\u4e3b\u7ebf\u63a8\u8fdb\n\u7b2c ${this.runtime.currentLevelNumber} \u5173  ${this.runtime.chapterName}  ${Math.min(this.runtime.chapterLevelIndex, 15)}/15\n\u5df2\u89e3\u9501 ${this.runtime.unlockedLevelCount}/${this.runtime.totalLevelCount} \u5173`);
+        this.levelRailLabel && (this.levelRailLabel.string = this.runtime.levelRailText);
         this.rewardLabel && (this.rewardLabel.string = this.runtime.rewardPreviewText);
         this.lockedHintLabel && (this.lockedHintLabel.string = this.runtime.hintText);
         this.actionLabel && (this.actionLabel.string = this.runtime.ctaText);
@@ -419,7 +482,23 @@ export class HomeSceneRoot extends Component {
         const size = this.getNodeSize(this.gardenHeroRoot);
         graphics.clear();
         this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 32, COLORS.card, COLORS.border);
-        this.fillRoundRect(graphics, -size.width / 2 + 20, -size.height / 2 + 110, size.width - 40, 146, 28, COLORS.cardSoft, COLORS.border);
+        const pageFill =
+            this.runtime.currentPage === 'garden'
+                ? COLORS.accentGreen
+                : this.runtime.currentPage === 'challenge'
+                  ? COLORS.warning
+                  : this.runtime.currentPage === 'codex'
+                    ? COLORS.accentPink
+                    : COLORS.cardSoft;
+        this.fillRoundRect(graphics, -size.width / 2 + 20, -size.height / 2 + 110, size.width - 40, 146, 28, pageFill, COLORS.border);
+        const chipLabel =
+            this.runtime.currentPage === 'garden'
+                ? '\u82b1\u623f'
+                : this.runtime.currentPage === 'challenge'
+                  ? '\u8bd5\u70bc'
+                  : this.runtime.currentPage === 'codex'
+                    ? '\u56fe\u9274'
+                    : '\u4e3b\u9875';
         this.fillRoundRect(graphics, -size.width / 2 + 24, size.height / 2 - 38, 96, 22, 11, COLORS.warning, new Color(236, 205, 135, 228));
 
         graphics.fillColor = new Color(193, 170, 135, 36);
@@ -427,6 +506,9 @@ export class HomeSceneRoot extends Component {
         graphics.fill();
         drawSunflowerFaceArt(graphics, size.width / 2 - 126, 8, 120, false, 0.4);
         drawSunflowerFaceArt(graphics, size.width / 2 - 168, -14, 84, true, 0.9);
+        const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+        this.placeSimpleLabel(chip, size.width, size.height, { x: 32, y: 18, width: 84, height: 22 }, 13, 18, true, 1, COLORS.text);
+        chip.string = chipLabel;
 
         const progressX = -size.width / 2 + 28;
         const progressY = -size.height / 2 + 44;
@@ -435,7 +517,7 @@ export class HomeSceneRoot extends Component {
         graphics.roundRect(progressX, progressY, progressWidth, 10, 5);
         graphics.fill();
         graphics.fillColor = COLORS.success;
-        graphics.roundRect(progressX, progressY, Math.max(18, progressWidth * this.runtime.gardenUpgrade.progress), 10, 5);
+        graphics.roundRect(progressX, progressY, Math.max(18, progressWidth * this.runtime.progressValue), 10, 5);
         graphics.fill();
     }
 
@@ -639,8 +721,19 @@ export class HomeSceneRoot extends Component {
 
         this.tabRects.forEach((tab, index) => {
             const label = this.ensureRuntimeLabel(this.chapterTabsRoot!, `HomeTabRuntimeLabel${index}`);
-            this.placeSimpleLabel(label, size.width, size.height, tab.rect, 15, 20, true, 1, tab.locked ? COLORS.subText : COLORS.text);
-            label.string = labels[tab.key];
+            const isActive = tab.key === this.runtime?.currentPage;
+            this.placeSimpleLabel(
+                label,
+                size.width,
+                size.height,
+                tab.rect,
+                15,
+                20,
+                true,
+                1,
+                tab.locked ? COLORS.subText : isActive ? COLORS.text : new Color(109, 95, 79, 255),
+            );
+            label.string = isActive ? `${labels[tab.key]} \u2022` : labels[tab.key];
         });
     }
 
@@ -794,7 +887,7 @@ export class HomeSceneRoot extends Component {
 
     private handleGardenHeroTap(): void {
         const progress = normalizeProgressionState(getProgressionState());
-        if (canUpgradeGarden(progress)) {
+        if (this.runtime?.currentPage === 'garden' && canUpgradeGarden(progress)) {
             const next = applyGardenUpgrade(progress);
             setProgressionState(next);
             const summary = buildGardenUpgradeSummary(next);
@@ -803,7 +896,7 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        this.showOverlay('garden', this.buildGardenOverlayText());
+        this.openPage('garden');
     }
 
     private handleTabsTap(event: EventTouch): void {
@@ -818,21 +911,33 @@ export class HomeSceneRoot extends Component {
         }
 
         if (target.key === 'codex') {
-            this.showOverlay('codex', this.buildCodexOverlayText());
+            this.openPage('codex');
             return;
         }
         if (target.key === 'challenge') {
-            this.showOverlay('challenge', this.buildChallengeOverlayText());
+            if (!target.locked) {
+                this.openPage('challenge');
+            } else {
+                this.showOverlay('challenge', this.buildChallengeOverlayText());
+            }
             return;
         }
-        this.showOverlay('garden', this.buildGardenOverlayText());
+        this.openPage('garden');
     }
 
     private handleLevelRailTap(): void {
-        this.startLevel();
+        if (this.runtime?.currentPage === 'home') {
+            this.startLevel();
+            return;
+        }
+        this.openPage('home');
     }
 
     private handleRewardTap(): void {
+        if (this.runtime?.currentPage !== 'home') {
+            this.openPage(this.runtime?.currentPage === 'codex' ? 'garden' : 'home');
+            return;
+        }
         const progress = normalizeProgressionState(getProgressionState());
         const summary = buildDailyTaskSummary(progress);
         if (summary.claimableReward.count > 0) {
@@ -849,20 +954,59 @@ export class HomeSceneRoot extends Component {
 
     private handleHintTap(): void {
         const progress = normalizeProgressionState(getProgressionState());
+        if (this.runtime?.currentPage === 'garden') {
+            if (canUpgradeGarden(progress)) {
+                this.handleGardenHeroTap();
+                return;
+            }
+            this.openPage('home');
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'challenge') {
+            this.openPage('home');
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'codex') {
+            this.openPage('garden');
+            return;
+        }
+
         if (canUpgradeGarden(progress)) {
-            this.handleGardenHeroTap();
+            this.openPage('garden');
             return;
         }
 
         if (this.runtime?.challenge.unlocked) {
-            this.showOverlay('challenge', this.buildChallengeOverlayText());
+            this.openPage('challenge');
             return;
         }
 
-        this.showOverlay('garden', this.buildGardenOverlayText());
+        this.openPage('garden');
     }
 
     private handlePrimaryActionTap(): void {
+        if (this.runtime?.currentPage === 'garden') {
+            const progress = normalizeProgressionState(getProgressionState());
+            if (canUpgradeGarden(progress)) {
+                this.handleGardenHeroTap();
+            } else {
+                this.startLevel();
+            }
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'challenge') {
+            this.openPage('home');
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'codex') {
+            this.openPage('garden');
+            return;
+        }
+
         this.startLevel();
     }
 
@@ -892,6 +1036,15 @@ export class HomeSceneRoot extends Component {
             stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         openLevelScene();
+    }
+
+    private openPage(page: HomePageMode): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        setProgressionState({
+            ...progress,
+            currentPage: page,
+        });
+        this.refreshHome(true);
     }
 
     private showOverlay(kind: OverlayKind, text: string): void {
@@ -945,6 +1098,13 @@ export class HomeSceneRoot extends Component {
         return `\u5546\u4e1a\u5316\u914d\u7f6e\n${placements.map((placement) => `${placement.label}\uff1a${placement.rewardLabel}`).join('\n')}\nMock Reward ${LIVEOPS_CONFIG.fallbackToMockReward ? '\u5df2\u5f00\u542f' : '\u5df2\u5173\u95ed'}`;
     }
 
+    private resolveHomePageMode(page: AppPage): HomePageMode {
+        if (page === 'garden' || page === 'challenge' || page === 'codex') {
+            return page;
+        }
+        return 'home';
+    }
+
     private toTopLeftPoint(node: Node, event: EventTouch): Vec3 {
         const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
         const size = transform.contentSize;
@@ -962,6 +1122,7 @@ export class HomeSceneRoot extends Component {
         globalState.__huahuaHomeDebug = {
             overlayKind: this.overlayKind,
             overlayText: this.overlayText,
+            currentPage: this.runtime?.currentPage ?? 'home',
             runtime: this.runtime,
         };
     }
