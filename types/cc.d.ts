@@ -44,6 +44,8 @@ declare module 'cc' {
         addChild(child: Node): void;
         getWorldPosition(): Vec3;
         setPosition(x: number, y: number, z?: number): void;
+        setScale(x: number, y: number, z?: number): void;
+        setSiblingIndex(index: number): void;
         on(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
         off(type: string, callback: (event: EventTouch) => void, target?: unknown): void;
     }
@@ -109,6 +111,34 @@ declare module 'cc' {
         isBold: boolean;
     }
 
+    export class Rect {
+        width: number;
+        height: number;
+    }
+
+    export class SpriteFrame {
+        rect: Rect;
+    }
+
+    export class Sprite extends Component {
+        static SizeMode: {
+            CUSTOM: number;
+        };
+        sizeMode: number;
+        spriteFrame: SpriteFrame | null;
+    }
+
+    export class UIOpacity extends Component {
+        opacity: number;
+    }
+
+    export class Mask extends Component {
+        static Type: {
+            GRAPHICS_RECT: number;
+        };
+        type: number;
+    }
+
     export class Camera extends Component {
         clearColor: Color;
     }
@@ -120,6 +150,10 @@ declare module 'cc' {
     export const director: {
         loadScene(name: string): void;
         getScene(): Node | null;
+    };
+
+    export const resources: {
+        load<T>(path: string, type: new () => T, callback: (error: Error | null, asset: T | null) => void): void;
     };
 }
 

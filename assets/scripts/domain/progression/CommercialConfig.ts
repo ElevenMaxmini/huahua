@@ -69,3 +69,23 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
         },
     ],
 };
+
+export function getRewardedCoinMultiplier(): number {
+    return Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedCoinMultiplier || 1));
+}
+
+export function getRewardedReviveLife(): number {
+    return Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedReviveLife || 1));
+}
+
+export function getShareRewardCoins(): number {
+    return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.shareRewardCoins || 0));
+}
+
+export function getShareRewardSunshine(): number {
+    return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.shareRewardSunshine || 0));
+}
+
+export function isPlacementEnabled(placementId: CommercialPlacementDefinition['id']): boolean {
+    return LIVEOPS_CONFIG.placements.some((placement) => placement.id === placementId && placement.enabled);
+}

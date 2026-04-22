@@ -6,16 +6,18 @@ import { FormalRuntimeLayout, RectLayout, TutorialRuntimeLayout } from './LevelR
 
 const PROTOTYPE_COLORS = {
     bgTop: new Color(255, 253, 247, 255),
-    bgBottom: new Color(245, 235, 221, 218),
-    card: new Color(255, 255, 252, 246),
-    cardSoft: new Color(255, 248, 238, 238),
-    border: new Color(231, 217, 197, 220),
+    bgBottom: new Color(246, 239, 229, 218),
+    card: new Color(255, 253, 249, 248),
+    cardSoft: new Color(255, 247, 240, 238),
+    border: new Color(231, 220, 203, 220),
     text: new Color(67, 59, 50, 255),
     subText: new Color(141, 128, 111, 255),
-    primary: new Color(255, 212, 90, 255),
-    primaryStroke: new Color(242, 194, 72, 210),
-    ghost: new Color(245, 239, 230, 238),
-    shadow: new Color(92, 63, 38, 24),
+    primary: new Color(255, 214, 103, 255),
+    primaryStroke: new Color(242, 194, 76, 210),
+    ghost: new Color(247, 242, 234, 238),
+    shadow: new Color(110, 80, 52, 22),
+    blush: new Color(251, 234, 239, 255),
+    mint: new Color(236, 246, 231, 255),
 };
 
 export interface FormalHudChromeOptions {
@@ -31,9 +33,14 @@ export interface FormalHudChromeOptions {
     stamina: number;
     maxStamina: number;
     taskSummary: DailyTaskSummary;
+    taskTitle?: string;
+    taskHeadline?: string;
+    taskDetail?: string;
     hintStock: number;
     revealStock: number;
     revealLocked: boolean;
+    coordinatesEnabled: boolean;
+    bottleHintText?: string;
 }
 
 export interface FallbackHudChromeOptions {
@@ -131,8 +138,21 @@ export class LevelChromeRenderer {
 
     drawFormalHud(options: FormalHudChromeOptions): void {
         this.drawFormalHeader(options.headerRoot, options.layout, options.coins, options.stamina, options.maxStamina);
-        this.drawSunBottleCard(options.sunBottleRoot, options.bottleLabel, options.layout, options.sunshine);
-        this.drawTaskCard(options.messageRoot, options.layout, options.taskSummary);
+        this.drawSunBottleCard(
+            options.sunBottleRoot,
+            options.bottleLabel,
+            options.layout,
+            options.sunshine,
+            options.bottleHintText,
+        );
+        this.drawTaskCard(
+            options.messageRoot,
+            options.layout,
+            options.taskSummary,
+            options.taskTitle,
+            options.taskHeadline,
+            options.taskDetail,
+        );
         this.drawFormalTools(
             options.toolBarRoot,
             options.toolBarLabel,
@@ -140,6 +160,7 @@ export class LevelChromeRenderer {
             options.hintStock,
             options.revealStock,
             options.revealLocked,
+            options.coordinatesEnabled,
         );
     }
 
@@ -326,7 +347,13 @@ export class LevelChromeRenderer {
         this.setDynamicLabel(parent, 'StaminaResourceRuntimeLabel', `${stamina}/${maxStamina}`, staminaX + 34 * layout.scale, staminaY + 6 * layout.scale, 82 * layout.scale, 20 * layout.scale, 13 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
     }
 
-    private drawSunBottleCard(sunBottleRoot: Node | null, bottleLabel: Label | null, layout: FormalRuntimeLayout, sunshine: number): void {
+    private drawSunBottleCard(
+        sunBottleRoot: Node | null,
+        bottleLabel: Label | null,
+        layout: FormalRuntimeLayout,
+        sunshine: number,
+        hintText?: string,
+    ): void {
         if (!sunBottleRoot) {
             return;
         }
@@ -352,10 +379,29 @@ export class LevelChromeRenderer {
         bottleLabel && (bottleLabel.string = '');
         this.setDynamicLabel(sunBottleRoot, 'BottleTitleRuntimeLabel', '\u9633\u5149\u74f6', x + 56 * layout.scale, y + 9 * layout.scale, 72 * layout.scale, 18 * layout.scale, 13 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
         this.setDynamicLabel(sunBottleRoot, 'BottleValueRuntimeLabel', `x ${sunshine}`, x + 56 * layout.scale, y + 27 * layout.scale, 72 * layout.scale, 18 * layout.scale, 12 * layout.scale, true, new Color(227, 166, 43, 255), layout);
-        this.setDynamicLabel(sunBottleRoot, 'BottleHintRuntimeLabel', '\u8fdb\u5165\u9996\u9875', x + 56 * layout.scale, y + 44 * layout.scale, 72 * layout.scale, 14 * layout.scale, 10 * layout.scale, false, PROTOTYPE_COLORS.subText, layout);
+        this.setDynamicLabel(
+            sunBottleRoot,
+            'BottleHintRuntimeLabel',
+            hintText ?? '\u8fdb\u5165\u9996\u9875',
+            x + 56 * layout.scale,
+            y + 44 * layout.scale,
+            72 * layout.scale,
+            14 * layout.scale,
+            10 * layout.scale,
+            false,
+            PROTOTYPE_COLORS.subText,
+            layout,
+        );
     }
 
-    private drawTaskCard(messageRoot: Node | null, layout: FormalRuntimeLayout, taskSummary: DailyTaskSummary): void {
+    private drawTaskCard(
+        messageRoot: Node | null,
+        layout: FormalRuntimeLayout,
+        taskSummary: DailyTaskSummary,
+        titleOverride?: string,
+        headlineOverride?: string,
+        detailOverride?: string,
+    ): void {
         if (!messageRoot) {
             return;
         }
@@ -381,9 +427,9 @@ export class LevelChromeRenderer {
         graphics.circle(badge.x, badge.y, 17 * layout.scale);
         graphics.fill();
         this.setDynamicLabel(messageRoot, 'TaskBadgeRuntimeLabel', '\u4efb', x + 12 * layout.scale, y + 13 * layout.scale, 34 * layout.scale, 34 * layout.scale, 16 * layout.scale, true, new Color(211, 157, 21, 255), layout);
-        this.setDynamicLabel(messageRoot, 'TaskTitleRuntimeLabel', '\u4eca\u65e5\u4efb\u52a1', x + 56 * layout.scale, y + 9 * layout.scale, 82 * layout.scale, 18 * layout.scale, 13 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
-        this.setDynamicLabel(messageRoot, 'TaskProgressRuntimeLabel', taskSummary.headline, x + 56 * layout.scale, y + 27 * layout.scale, 82 * layout.scale, 18 * layout.scale, 12 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
-        this.setDynamicLabel(messageRoot, 'TaskHintRuntimeLabel', taskSummary.detail, x + 56 * layout.scale, y + 44 * layout.scale, 92 * layout.scale, 14 * layout.scale, 10 * layout.scale, false, PROTOTYPE_COLORS.subText, layout);
+        this.setDynamicLabel(messageRoot, 'TaskTitleRuntimeLabel', titleOverride ?? '\u4eca\u65e5\u4efb\u52a1', x + 56 * layout.scale, y + 9 * layout.scale, 82 * layout.scale, 18 * layout.scale, 13 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
+        this.setDynamicLabel(messageRoot, 'TaskProgressRuntimeLabel', headlineOverride ?? taskSummary.headline, x + 56 * layout.scale, y + 27 * layout.scale, 82 * layout.scale, 18 * layout.scale, 12 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
+        this.setDynamicLabel(messageRoot, 'TaskHintRuntimeLabel', detailOverride ?? taskSummary.detail, x + 56 * layout.scale, y + 44 * layout.scale, 92 * layout.scale, 14 * layout.scale, 10 * layout.scale, false, PROTOTYPE_COLORS.subText, layout);
     }
 
     private drawFormalTools(
@@ -393,6 +439,7 @@ export class LevelChromeRenderer {
         hintStock: number,
         revealStock: number,
         revealLocked: boolean,
+        coordinatesEnabled: boolean,
     ): void {
         if (!toolBarRoot) {
             return;
@@ -422,7 +469,7 @@ export class LevelChromeRenderer {
             topY,
             buttonWidth,
             layout,
-            new Color(248, 221, 232, 255),
+            PROTOTYPE_COLORS.blush,
         );
         this.drawCardTool(
             graphics,
@@ -436,9 +483,21 @@ export class LevelChromeRenderer {
             topY,
             buttonWidth,
             layout,
-            PROTOTYPE_COLORS.primary,
+            PROTOTYPE_COLORS.mint,
         );
-        this.drawUtilityTool(graphics, toolBarRoot, 'Coord', 'coordinate', '\u5750\u6807', coordX, topY + 8 * layout.scale, utilitySize, true, 'ON', layout);
+        this.drawUtilityTool(
+            graphics,
+            toolBarRoot,
+            'Coord',
+            'coordinate',
+            '\u5750\u6807',
+            coordX,
+            topY + 8 * layout.scale,
+            utilitySize,
+            coordinatesEnabled,
+            coordinatesEnabled ? 'ON' : 'OFF',
+            layout,
+        );
     }
 
     private drawCardTool(
@@ -474,7 +533,7 @@ export class LevelChromeRenderer {
             40 * layout.scale,
             16 * layout.scale,
             8 * layout.scale,
-            new Color(20, 151, 255, 255),
+            glyph === 'hint' ? new Color(124, 187, 111, 255) : new Color(226, 138, 171, 255),
             undefined,
             layout.canvasWidth,
             layout.canvasHeight,

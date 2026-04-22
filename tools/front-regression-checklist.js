@@ -255,6 +255,7 @@ async function getHomeSnapshot(page) {
         primary: toCanvasRect(component.primaryActionRoot),
         overlay: toCanvasRect(component.overlayRoot),
       },
+      headerActions: component.headerActionRects || [],
       tabs: component.tabRects,
     };
   }, MODULE_URLS);
@@ -456,8 +457,14 @@ async function mutateHomeComponent(page, methodName, args = []) {
 }
 
 async function solveCurrentMainLevel(page) {
-  const progress = await readProgressionState(page);
-  const level = await readMainLevelDefinition(page, progress.levelIndex);
+  const levelIndex = await page.evaluate(() => {
+    const routeIndex = window.__huahuaLevelDebug?.route?.levelIndex;
+    if (typeof routeIndex === 'number') {
+      return routeIndex;
+    }
+    return window.__huahuaLevelDebug?.progression?.levelIndex ?? 0;
+  });
+  const level = await readMainLevelDefinition(page, levelIndex);
   const presetKeys = new Set(level.preset.flowers.map((point) => `${point.row},${point.col}`));
   const targetCells = level.solution.flowers.filter((point) => !presetKeys.has(`${point.row},${point.col}`));
 
@@ -513,6 +520,14 @@ async function waitForFormalWin(page) {
   await sleep(200);
 }
 
+async function waitForChallengeWin(page) {
+  await page.waitForFunction(() => {
+    return window.__huahuaLevelDebug?.formalWinPending === true || window.__huahuaLevelDebug?.overlay === 'challenge-win';
+  }, null, { timeout: 10000 });
+  await page.waitForFunction(() => window.__huahuaLevelDebug?.overlay === 'challenge-win', null, { timeout: 10000 });
+  await sleep(200);
+}
+
 function computeHomeLayoutIssues(snapshot) {
   const issues = [];
   const hint = snapshot.rects.hint;
@@ -525,6 +540,10 @@ function computeHomeLayoutIssues(snapshot) {
 
 function findTabRect(snapshot, key) {
   return (snapshot.tabs || []).find((tab) => tab.key === key) || null;
+}
+
+function findHeaderActionRect(snapshot, key) {
+  return (snapshot.headerActions || []).find((action) => action.key === key) || null;
 }
 
 function toCanvasRect(parentRect, localRect) {
@@ -804,6 +823,46 @@ async function main() {
       };
     });
 
+    await runScenario(results, 'formal_fail_rewarded_revive_restores_life', async () => {
+      await openLevel(page, {
+        stamina: 9,
+        coins: 3,
+        totalSunshine: 2,
+        lifetimeSunshine: 2,
+        levelIndex: 0,
+        unlockedLevelCount: 1,
+      });
+
+      await triggerFormalFail(page);
+      await waitForLevelOverlay(page, 'fail');
+      const failShot = path.resolve(OUTPUT_ROOT, 'formal-fail-revive-overlay.png');
+      await saveCanvasScreenshot(page, failShot);
+
+      await mutateLevelComponent(page, 'handleOverlayAction', ['fail-revive']);
+      await page.waitForFunction(() => window.__huahuaLevelDebug?.overlay === 'none', null, { timeout: 10000 });
+      await sleep(300);
+
+      const revived = await getLevelSnapshot(page);
+      const reviveShot = path.resolve(OUTPUT_ROOT, 'formal-fail-revive-state.png');
+      await saveCanvasScreenshot(page, reviveShot);
+      const blockedCount = revived.debug.board.cells.flat().filter((value) => value === 'blocked').length;
+
+      assertCondition(revived.scene === 'Level', 'Revive should keep the player in Level scene', revived);
+      assertCondition(revived.debug.overlay === 'none', 'Revive should dismiss fail overlay', revived.debug);
+      assertCondition(revived.debug.progression.lives === 1, 'Revive should restore one life', revived.debug.progression);
+      assertCondition(revived.debug.progression.levelMistakes === 3, 'Revive should preserve current mistake count', revived.debug.progression);
+      assertCondition(blockedCount === 3, 'Revive should preserve existing blocked marks', revived.debug.board);
+
+      return {
+        failShot,
+        reviveShot,
+        progression: revived.debug.progression,
+        board: {
+          blockedCount,
+        },
+      };
+    });
+
     await runScenario(results, 'home_return_after_formal_win_updates_resources', async () => {
       await openHome(page, {
         stamina: 3,
@@ -885,14 +944,152 @@ async function main() {
       };
     });
 
+    await runScenario(results, 'formal_win_rewarded_coins_bonus_applies', async () => {
+      await openLevel(page, {
+        stamina: 6,
+        coins: 5,
+        totalSunshine: 7,
+        lifetimeSunshine: 7,
+        levelIndex: 0,
+        unlockedLevelCount: 1,
+      });
+      const levelDefinition = await readMainLevelDefinition(page, 0);
+
+      await solveCurrentMainLevel(page);
+      await waitForFormalWin(page);
+      const winShot = path.resolve(OUTPUT_ROOT, 'formal-win-rewarded-overlay.png');
+      await saveCanvasScreenshot(page, winShot);
+
+      await mutateLevelComponent(page, 'handleOverlayAction', ['formal-rewarded']);
+      await page.waitForFunction(
+        () => window.__huahuaLevelDebug?.overlay === 'none' && window.__huahuaLevelDebug?.progression?.levelIndex === 1,
+        null,
+        { timeout: 10000 },
+      );
+      await sleep(300);
+
+      const nextLevel = await getLevelSnapshot(page);
+      const nextShot = path.resolve(OUTPUT_ROOT, 'formal-win-rewarded-next-level.png');
+      await saveCanvasScreenshot(page, nextShot);
+      const progressionAfter = await readProgressionState(page);
+      const expectedMinimumCoins = 5 + Math.max(0, levelDefinition.coinReward || 0) * 3;
+
+      assertCondition(nextLevel.scene === 'Level', 'Rewarded win flow should continue into the next level', nextLevel);
+      assertCondition(nextLevel.debug.progression.levelIndex === 1, 'Rewarded win flow should advance to next level index', nextLevel.debug.progression);
+      assertCondition(nextLevel.debug.progression.stamina === 3, 'Rewarded win flow should still consume stamina for the next level', nextLevel.debug.progression);
+      assertCondition(progressionAfter.coins >= expectedMinimumCoins, 'Rewarded win flow should grant the extra coin multiplier', {
+        progressionAfter,
+        expectedMinimumCoins,
+        levelDefinition,
+      });
+
+      return {
+        winShot,
+        nextShot,
+        progressionAfter: {
+          levelIndex: progressionAfter.levelIndex,
+          stamina: progressionAfter.stamina,
+          coins: progressionAfter.coins,
+        },
+        expectedMinimumCoins,
+      };
+    });
+
+    await runScenario(results, 'formal_win_level5_routes_to_garden_guide', async () => {
+      await openLevel(page, {
+        stamina: 6,
+        coins: 8,
+        totalSunshine: 18,
+        lifetimeSunshine: 18,
+        levelIndex: 4,
+        unlockedLevelCount: 5,
+        gardenGuideLevel5Shown: false,
+      });
+
+      await solveCurrentMainLevel(page);
+      await waitForFormalWin(page);
+      const winSnapshot = await getLevelSnapshot(page);
+      const winShot = path.resolve(OUTPUT_ROOT, 'formal-win-level5-garden-guide-overlay.png');
+      await saveCanvasScreenshot(page, winShot);
+
+      const nextAction = (winSnapshot.debug.overlayActions || []).find((action) => action.key === 'formal-next');
+      assertCondition(nextAction?.label === '去花房', 'Level 5 first-clear win CTA should route to garden guide', {
+        overlayActions: winSnapshot.debug.overlayActions,
+        progression: winSnapshot.debug.progression,
+      });
+
+      await mutateLevelComponent(page, 'handleOverlayAction', ['formal-next']);
+      await page.waitForFunction(() => window.cc?.director?.getScene?.()?.name === 'Home', null, { timeout: 10000 });
+      await page.waitForFunction(() => typeof window.__huahuaHomeDebug !== 'undefined', null, { timeout: 10000 });
+      await sleep(350);
+
+      const homeSnapshot = await getHomeSnapshot(page);
+      const progressionAfter = await readProgressionState(page);
+      const homeShot = path.resolve(OUTPUT_ROOT, 'formal-win-level5-garden-guide-home.png');
+      await saveCanvasScreenshot(page, homeShot);
+
+      assertCondition(homeSnapshot.debug.currentPage === 'garden', 'Garden guide branch should land on garden page', homeSnapshot.debug);
+      assertCondition(progressionAfter.currentPage === 'garden', 'Garden guide branch should persist currentPage as garden', progressionAfter);
+      assertCondition(progressionAfter.gardenGuideLevel5Shown === true, 'Garden guide branch should mark the guide flag after routing', progressionAfter);
+
+      return {
+        winShot,
+        homeShot,
+        progressionAfter: {
+          currentPage: progressionAfter.currentPage,
+          levelIndex: progressionAfter.levelIndex,
+          unlockedLevelCount: progressionAfter.unlockedLevelCount,
+          gardenGuideLevel5Shown: progressionAfter.gardenGuideLevel5Shown,
+        },
+      };
+    });
+
+    await runScenario(results, 'formal_level1_bottle_returns_home', async () => {
+      await openLevel(page, {
+        currentPage: 'level',
+        stamina: 9,
+        totalSunshine: 12,
+        lifetimeSunshine: 12,
+        levelIndex: 0,
+        unlockedLevelCount: 1,
+      });
+
+      const levelSnapshot = await getLevelSnapshot(page);
+      const bottleShortcut = levelSnapshot.debug.touchTargets?.bottleShortcut ?? null;
+      assertCondition(levelSnapshot.debug.touchTargets?.bottleShortcutMode === 'home', 'Level 1 bottle shortcut should route to home shell', levelSnapshot.debug.touchTargets);
+      assertCondition(bottleShortcut, 'Level 1 bottle shortcut rect should exist', levelSnapshot.debug.touchTargets);
+
+      await clickCanvasPoint(page, levelSnapshot, rectCenter(bottleShortcut));
+      await page.waitForFunction(
+        () => window.cc?.director?.getScene?.()?.name === 'Home' && window.__huahuaHomeDebug?.currentPage === 'home',
+        null,
+        { timeout: 10000 },
+      );
+      await sleep(220);
+
+      const homeSnapshot = await getHomeSnapshot(page);
+      const progressionAfter = await readProgressionState(page);
+      assertCondition(homeSnapshot.debug.currentPage === 'home', 'Level bottle shortcut should land on home page', homeSnapshot.debug);
+      assertCondition(progressionAfter.currentPage === 'home', 'Level bottle shortcut should persist home currentPage', progressionAfter);
+
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'formal-level1-bottle-returns-home.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      return {
+        screenshotPath,
+        levelTouchTargets: levelSnapshot.debug.touchTargets,
+        homePage: homeSnapshot.debug.runtime,
+      };
+    });
+
     await runScenario(results, 'home_page_mode_navigation', async () => {
       await openHome(page, {
         stamina: 24,
         coins: 18,
         totalSunshine: 36,
         lifetimeSunshine: 60,
-        levelIndex: 8,
-        unlockedLevelCount: 12,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
         gardenLevel: 3,
         flowerhouseState: {
           selectedIndex: 0,
@@ -914,46 +1111,208 @@ async function main() {
       });
 
       const homeSnapshot = await getHomeSnapshot(page);
+      const codexShortcut = findHeaderActionRect(homeSnapshot, 'codex');
       const gardenTab = findTabRect(homeSnapshot, 'garden');
-      const codexTab = findTabRect(homeSnapshot, 'codex');
+      assertCondition(codexShortcut, 'Codex header shortcut should exist', homeSnapshot.headerActions);
       assertCondition(gardenTab, 'Garden tab rect should exist', homeSnapshot.tabs);
-      assertCondition(codexTab, 'Codex tab rect should exist', homeSnapshot.tabs);
 
-      await clickCanvasPoint(page, homeSnapshot, rectCenter(toCanvasRect(homeSnapshot.rects.tabs, gardenTab.rect)));
-      await sleep(350);
-      const gardenSnapshot = await getHomeSnapshot(page);
-      assertCondition(gardenSnapshot.debug.currentPage === 'garden', 'Garden tab should switch to garden page', gardenSnapshot.debug);
-      assertCondition(gardenSnapshot.debug.runtime.titleText === '花房', 'Garden page should update title', gardenSnapshot.debug.runtime);
-      assertCondition(gardenSnapshot.debug.runtime.heroTitleText === '晨光小院', 'Garden page should show current theme name', gardenSnapshot.debug.runtime);
-      assertCondition(
-        gardenSnapshot.debug.runtime.rewardPreviewText.includes('已拥有 2 种花花'),
-        'Garden page should show owned flower summary',
-        gardenSnapshot.debug.runtime,
-      );
-
-      await clickCanvasPoint(page, gardenSnapshot, rectCenter(gardenSnapshot.rects.hint));
-      await sleep(300);
-      const backHomeSnapshot = await getHomeSnapshot(page);
-      assertCondition(backHomeSnapshot.debug.currentPage === 'home', 'Garden hint card should return to home page', backHomeSnapshot.debug);
-
-      await clickCanvasPoint(page, backHomeSnapshot, rectCenter(toCanvasRect(backHomeSnapshot.rects.tabs, codexTab.rect)));
-      await sleep(350);
+      await mutateHomeComponent(page, 'openPage', ['codex']);
+      await sleep(220);
       const codexSnapshot = await getHomeSnapshot(page);
-      assertCondition(codexSnapshot.debug.currentPage === 'codex', 'Codex tab should switch to codex page', codexSnapshot.debug);
-      assertCondition(codexSnapshot.debug.runtime.titleText === '图鉴', 'Codex page should update title', codexSnapshot.debug.runtime);
+      assertCondition(codexSnapshot.debug.currentPage === 'codex', 'Codex shortcut should switch to codex page', codexSnapshot.debug);
+      assertCondition(codexSnapshot.debug.runtime.titleText === '\u82b1\u79cd\u56fe\u9274', 'Codex page should update title', codexSnapshot.debug.runtime);
       assertCondition(
-        codexSnapshot.debug.runtime.heroProgressText.includes('已有花种 2 种'),
-        'Codex page should summarize owned flower count',
+        codexSnapshot.debug.runtime.codex?.activeTab === 'flower' &&
+          codexSnapshot.debug.runtime.levelRailText.includes('\u82b1\u79cd\u5217\u8868') &&
+          (codexSnapshot.debug.runtime.rewardPreviewText.includes('\u8bd5\u70bc\u5165\u53e3') ||
+            codexSnapshot.debug.runtime.rewardPreviewText.includes('\u82b1\u79cd\u793c\u76d2')) &&
+          codexSnapshot.debug.runtime.hintText.includes('\u8bd5\u70bc\u5165\u53e3'),
+        'Codex page should expose a complete flower-codex structure',
         codexSnapshot.debug.runtime,
       );
+
+      const gardenCodexTab = (codexSnapshot.debug.codexTabRects || []).find((tab) => tab.key === 'garden');
+      assertCondition(gardenCodexTab, 'Codex should expose a garden-codex tab', codexSnapshot.debug.codexTabRects);
+      await clickCanvasPoint(page, codexSnapshot, rectCenter(toCanvasRect(codexSnapshot.rects.hero, gardenCodexTab.rect)));
+      await sleep(260);
+
+      const gardenCodexSnapshot = await getHomeSnapshot(page);
+      assertCondition(gardenCodexSnapshot.debug.currentPage === 'codex', 'Garden codex tab should keep the codex shell open', gardenCodexSnapshot.debug);
+      assertCondition(
+        gardenCodexSnapshot.debug.runtime.titleText === '\u82b1\u56ed\u56fe\u9274' &&
+          gardenCodexSnapshot.debug.runtime.codex?.activeTab === 'garden' &&
+          gardenCodexSnapshot.debug.runtime.levelRailText.includes('\u4e3b\u9898\u5217\u8868') &&
+          gardenCodexSnapshot.debug.runtime.hintText.includes('\u770b\u5168\u666f'),
+        'Codex should expose a separate garden-codex structure with showcase access',
+        gardenCodexSnapshot.debug.runtime,
+      );
+
+      await clickCanvasPoint(page, gardenCodexSnapshot, rectCenter(gardenCodexSnapshot.rects.hint));
+      await sleep(300);
+      const showcaseSnapshot = await getHomeSnapshot(page);
+      assertCondition(showcaseSnapshot.debug.currentPage === 'showcase', 'Garden codex hint card should open showcase page', showcaseSnapshot.debug);
+      assertCondition(showcaseSnapshot.debug.showcaseReturnPage === 'codex', 'Showcase page should remember codex as return page', showcaseSnapshot.debug);
+
+      await clickCanvasPoint(page, showcaseSnapshot, rectCenter(showcaseSnapshot.rects.primary));
+      await sleep(300);
+      const backToCodex = await getHomeSnapshot(page);
+      assertCondition(backToCodex.debug.currentPage === 'codex', 'Showcase primary action should return to codex', backToCodex.debug);
+
+      await clickCanvasPoint(page, backToCodex, rectCenter(backToCodex.rects.primary));
+      await sleep(350);
+      const inventorySnapshot = await getHomeSnapshot(page);
+      assertCondition(inventorySnapshot.debug.currentPage === 'inventory', 'Garden codex primary action should route to inventory/planting flow', inventorySnapshot.debug);
+      assertCondition(
+        inventorySnapshot.debug.runtime.titleText === '\u79cd\u82b1',
+        'Garden codex primary action should enter the plant flow',
+        inventorySnapshot.debug.runtime,
+      );
+
+      await clickCanvasPoint(page, inventorySnapshot, rectCenter(inventorySnapshot.rects.hint));
+      await sleep(300);
+      const backToGardenCodex = await getHomeSnapshot(page);
+      assertCondition(backToGardenCodex.debug.currentPage === 'codex', 'Inventory hint action should return to the codex entry page', backToGardenCodex.debug);
 
       const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-page-mode-navigation.png');
       await saveCanvasScreenshot(page, screenshotPath);
 
       return {
         screenshotPath,
-        gardenPage: gardenSnapshot.debug.runtime,
         codexPage: codexSnapshot.debug.runtime,
+        gardenCodexPage: gardenCodexSnapshot.debug.runtime,
+        showcasePage: showcaseSnapshot.debug.runtime,
+        inventoryPage: inventorySnapshot.debug.runtime,
+      };
+    });
+
+    await runScenario(results, 'home_header_leaderboard_entry', async () => {
+      await openHome(page, {
+        stamina: 30,
+        coins: 28,
+        totalSunshine: 42,
+        lifetimeSunshine: 80,
+        levelIndex: 10,
+        unlockedLevelCount: 13,
+      });
+
+      const homeSnapshot = await getHomeSnapshot(page);
+      const leaderboardShortcut = findHeaderActionRect(homeSnapshot, 'leaderboard');
+      assertCondition(leaderboardShortcut, 'Leaderboard header shortcut should exist', homeSnapshot.headerActions);
+
+      await mutateHomeComponent(page, 'openPage', ['leaderboard']);
+      await sleep(220);
+      const leaderboardSnapshot = await getHomeSnapshot(page);
+      assertCondition(leaderboardSnapshot.debug.currentPage === 'leaderboard', 'Leaderboard shortcut should open leaderboard shell', leaderboardSnapshot.debug);
+      assertCondition(leaderboardSnapshot.debug.runtime.titleText === '\u597d\u53cb\u6392\u884c\u699c', 'Leaderboard page should update title', leaderboardSnapshot.debug.runtime);
+      assertCondition(
+        leaderboardSnapshot.debug.runtime.ctaText === '\u5237\u65b0\u597d\u53cb\u699c' &&
+          leaderboardSnapshot.debug.runtime.levelRailText.includes('1.') &&
+          leaderboardSnapshot.debug.runtime.rewardPreviewText.includes('\u6211\u7684\u6392\u4f4d\u5361') &&
+          leaderboardSnapshot.debug.runtime.hintText.includes('\u672c\u5468'),
+        'Leaderboard page should render a structured ranking page instead of placeholder copy',
+        leaderboardSnapshot.debug.runtime,
+      );
+
+      const leaderboardRow = (leaderboardSnapshot.debug.leaderboardEntryRects || [])[0] ?? null;
+      assertCondition(leaderboardRow, 'Leaderboard page should expose tappable ranking rows', leaderboardSnapshot.debug.leaderboardEntryRects);
+      await clickCanvasPoint(page, leaderboardSnapshot, rectCenter(toCanvasRect(leaderboardSnapshot.rects.levelRail, leaderboardRow.rect)));
+      await sleep(220);
+      const detailOverlaySnapshot = await getHomeSnapshot(page);
+      assertCondition(
+        detailOverlaySnapshot.debug.overlayKind === 'status' &&
+          detailOverlaySnapshot.debug.overlayText.includes('1.'),
+        'Tapping a leaderboard row should open a friend detail overlay',
+        detailOverlaySnapshot.debug,
+      );
+      await mutateHomeComponent(page, 'handleOverlayTap');
+      await sleep(180);
+
+      const refreshTextBefore = leaderboardSnapshot.debug.runtime.hintText;
+      await clickCanvasPoint(page, leaderboardSnapshot, rectCenter(leaderboardSnapshot.rects.primary));
+      await sleep(300);
+      const refreshedSnapshot = await getHomeSnapshot(page);
+      assertCondition(refreshedSnapshot.debug.currentPage === 'leaderboard', 'Leaderboard primary action should refresh in place', refreshedSnapshot.debug);
+      assertCondition(refreshedSnapshot.debug.overlayKind === 'status', 'Refreshing leaderboard should show a status overlay', refreshedSnapshot.debug);
+      assertCondition(
+        refreshedSnapshot.debug.runtime.leaderboard?.refreshCount === 1,
+        'Refreshing leaderboard should increment refresh count',
+        refreshedSnapshot.debug.runtime.leaderboard,
+      );
+      assertCondition(
+        refreshedSnapshot.debug.runtime.hintText !== refreshTextBefore || refreshedSnapshot.debug.overlayText.includes('\u699c\u5355\u5df2\u5237\u65b0'),
+        'Refreshing leaderboard should update the leaderboard state or confirmation copy',
+        refreshedSnapshot.debug,
+      );
+
+      await mutateHomeComponent(page, 'handleLevelRailTap');
+      await sleep(220);
+      const backHomeSnapshot = await getHomeSnapshot(page);
+      assertCondition(backHomeSnapshot.debug.currentPage === 'home', 'Leaderboard should still support returning home', backHomeSnapshot.debug);
+
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-header-leaderboard-entry.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      return {
+        screenshotPath,
+        leaderboardPage: leaderboardSnapshot.debug.runtime,
+        refreshedPage: refreshedSnapshot.debug.runtime,
+      };
+    });
+
+    await runScenario(results, 'garden_inventory_route_and_slot_placement', async () => {
+      await openHome(page, {
+        currentPage: 'garden',
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 36,
+        lifetimeSunshine: 60,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
+        gardenLevel: 3,
+        flowerhouseState: {
+          selectedIndex: 0,
+          progress: {
+            'dawn-yard': 4,
+          },
+          slotPlacements: {
+            'dawn-yard': {
+              'chapter-01-slot-01': '',
+            },
+          },
+        },
+        collectionState: {
+          ownedFlowers: {
+            'sunbloom-mini': 1,
+            'rose-sunrise': 1,
+          },
+        },
+      });
+
+      const gardenSnapshot = await getHomeSnapshot(page);
+      await clickCanvasPoint(page, gardenSnapshot, rectCenter(gardenSnapshot.rects.reward));
+      await sleep(300);
+      const inventorySnapshot = await getHomeSnapshot(page);
+      assertCondition(inventorySnapshot.debug.currentPage === 'inventory', 'Garden reward card should open inventory page', inventorySnapshot.debug);
+      assertCondition(inventorySnapshot.debug.runtime.titleText === '种花', 'Inventory page should update title', inventorySnapshot.debug.runtime);
+
+      await clickCanvasPoint(page, inventorySnapshot, rectCenter(inventorySnapshot.rects.primary));
+      await sleep(320);
+      const gardenAfterPlace = await getHomeSnapshot(page);
+      const progressionAfter = await readProgressionState(page);
+      assertCondition(gardenAfterPlace.debug.currentPage === 'garden', 'Placing flower should return to garden page', gardenAfterPlace.debug);
+      assertCondition(
+        progressionAfter.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'],
+        'Placing flower should persist into slot placements',
+        progressionAfter.flowerhouseState,
+      );
+
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'garden-inventory-route-and-slot-placement.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      return {
+        screenshotPath,
+        inventoryPage: inventorySnapshot.debug.runtime,
+        slotPlacements: progressionAfter.flowerhouseState.slotPlacements,
       };
     });
 
@@ -1014,8 +1373,11 @@ async function main() {
         challengeSnapshot.debug.runtime,
       );
       assertCondition(
-        challengeSnapshot.debug.runtime.rewardPreviewText.includes('27 星 稀有花种'),
-        'Challenge page should show chest reward ladder',
+        challengeSnapshot.debug.runtime.challengeChest?.chestId === 'seed-common-01' &&
+          challengeSnapshot.debug.runtime.challengeChest?.status === 'claimable' &&
+          challengeSnapshot.debug.runtime.challengeChest?.rewardSummary?.itemType === 'flower_seed' &&
+          challengeSnapshot.debug.runtime.rewardPreviewText.includes('x1'),
+        'Challenge page should show current claimable chest state',
         challengeSnapshot.debug.runtime,
       );
 
@@ -1026,6 +1388,222 @@ async function main() {
         screenshotPath,
         challengePage: challengeSnapshot.debug.runtime,
         lockedOverlay: lockedAfterTap.debug,
+      };
+    });
+
+    await runScenario(results, 'challenge_seed_claim_routes_to_codex', async () => {
+      await openHome(page, {
+        currentPage: 'challenge',
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 28,
+        lifetimeSunshine: 44,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
+        collectionState: {
+          challengeProgress: {
+            'challenge-ch01': {
+              stars: 10,
+              claimedChestIds: {},
+              levelResults: {
+                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
+              },
+            },
+          },
+          seedPouches: {
+            'seed-common-01': {
+              activatedAt: 1,
+              unlockAt: 1,
+            },
+          },
+        },
+      });
+
+      const challengeSnapshot = await getHomeSnapshot(page);
+      assertCondition(challengeSnapshot.debug.runtime.challengeChest?.status === 'ready', 'Challenge chest should be ready to claim', challengeSnapshot.debug.runtime);
+
+      await clickCanvasPoint(page, challengeSnapshot, rectCenter(challengeSnapshot.rects.reward));
+      await sleep(320);
+      const codexSnapshot = await getHomeSnapshot(page);
+      const progressionAfter = await readProgressionState(page);
+      assertCondition(codexSnapshot.debug.currentPage === 'codex', 'Claiming flower seed should route to codex page', codexSnapshot.debug);
+      assertCondition(
+        progressionAfter.collectionState.ownedFlowers['sunbloom-mini'] === 1,
+        'Claiming flower seed should grant the flower into collection state',
+        progressionAfter.collectionState,
+      );
+
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'challenge-seed-claim-routes-to-codex.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      return {
+        screenshotPath,
+        codexPage: codexSnapshot.debug.runtime,
+        ownedFlowers: progressionAfter.collectionState.ownedFlowers,
+      };
+    });
+
+    await runScenario(results, 'codex_seed_pouch_activation_and_claim', async () => {
+      await openHome(page, {
+        currentPage: 'challenge',
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 28,
+        lifetimeSunshine: 44,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
+        challengeMenuGroupId: 'challenge-ch01',
+        collectionState: {
+          challengeProgress: {
+            'challenge-ch01': {
+              stars: 10,
+              claimedChestIds: {},
+              levelResults: {
+                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
+                'challenge-ch01-02': { stars: 2, usedLamp: true, usedReveal: false, completedAt: 2 },
+                'challenge-ch01-03': { stars: 2, usedLamp: false, usedReveal: false, completedAt: 3 },
+                'challenge-ch01-04': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 4 },
+              },
+            },
+          },
+        },
+      });
+
+      await mutateHomeComponent(page, 'handleRewardTap');
+      await sleep(300);
+      const activatedState = await readProgressionState(page);
+      const activatedShot = path.resolve(OUTPUT_ROOT, 'codex-seed-pouch-activated.png');
+      await saveCanvasScreenshot(page, activatedShot);
+      const activatedRecord = activatedState.collectionState.seedPouches['seed-common-01'];
+      assertCondition(activatedRecord?.activatedAt > 0, 'Challenge reward tap should activate the featured seed pouch', activatedState.collectionState.seedPouches);
+      assertCondition(activatedRecord?.unlockAt > activatedRecord?.activatedAt, 'Seed pouch activation should set unlock countdown', activatedRecord);
+
+      await openHome(page, {
+        currentPage: 'codex',
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 28,
+        lifetimeSunshine: 44,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
+        challengeMenuGroupId: 'challenge-ch01',
+        collectionState: {
+          challengeProgress: {
+            'challenge-ch01': {
+              stars: 10,
+              claimedChestIds: {},
+              levelResults: {
+                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
+                'challenge-ch01-02': { stars: 2, usedLamp: true, usedReveal: false, completedAt: 2 },
+                'challenge-ch01-03': { stars: 2, usedLamp: false, usedReveal: false, completedAt: 3 },
+                'challenge-ch01-04': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 4 },
+              },
+            },
+          },
+          seedPouches: {
+            'seed-common-01': {
+              activatedAt: 1,
+              unlockAt: 2,
+            },
+          },
+        },
+      });
+
+      await mutateHomeComponent(page, 'handleRewardTap');
+      await sleep(300);
+      const claimedState = await readProgressionState(page);
+      const codexSnapshot = await getHomeSnapshot(page);
+      const claimedShot = path.resolve(OUTPUT_ROOT, 'codex-seed-pouch-claimed.png');
+      await saveCanvasScreenshot(page, claimedShot);
+
+      assertCondition(claimedState.collectionState.claimedChests['seed-common-01'] === true, 'Codex reward tap should mark seed chest claimed when ready', claimedState.collectionState);
+      assertCondition((claimedState.collectionState.ownedFlowers['sunbloom-mini'] ?? 0) >= 1, 'Claiming seed pouch should grant flower seed inventory', claimedState.collectionState.ownedFlowers);
+      assertCondition(codexSnapshot.debug.overlayKind === 'reward', 'Claiming seed pouch should show reward overlay', codexSnapshot.debug);
+
+      return {
+        activatedShot,
+        claimedShot,
+        activatedRecord,
+        claimed: {
+          claimedChest: claimedState.collectionState.claimedChests['seed-common-01'],
+          ownedFlower: claimedState.collectionState.ownedFlowers['sunbloom-mini'] ?? 0,
+        },
+      };
+    });
+
+    await runScenario(results, 'challenge_runtime_flow_updates_progress', async () => {
+      await openHome(page, {
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 28,
+        lifetimeSunshine: 44,
+        levelIndex: 14,
+        unlockedLevelCount: 16,
+        currentPage: 'challenge',
+        challengeMenuGroupId: 'challenge-ch01',
+        collectionState: {
+          challengeProgress: {
+            'challenge-ch01': {
+              stars: 10,
+              claimedChestIds: {},
+              levelResults: {
+                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
+                'challenge-ch01-02': { stars: 2, usedLamp: true, usedReveal: false, completedAt: 2 },
+                'challenge-ch01-03': { stars: 2, usedLamp: false, usedReveal: false, completedAt: 3 },
+                'challenge-ch01-04': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 4 },
+              },
+            },
+          },
+        },
+      });
+
+      const homeSnapshot = await getHomeSnapshot(page);
+      assertCondition(homeSnapshot.debug.currentPage === 'challenge', 'Expected challenge page before challenge runtime test', homeSnapshot.debug);
+
+      await mutateHomeComponent(page, 'handlePrimaryActionTap');
+      await page.waitForFunction(() => window.cc?.director?.getScene?.()?.name === 'Level', null, { timeout: 10000 });
+      await page.waitForFunction(() => typeof window.__huahuaLevelDebug !== 'undefined', null, { timeout: 10000 });
+      await sleep(350);
+
+      const levelStart = await getLevelSnapshot(page);
+      assertCondition(levelStart.debug.route?.source === 'challenge', 'Challenge CTA should enter Level scene in challenge route', levelStart.debug);
+      assertCondition(levelStart.debug.challenge?.summary?.groupId === 'challenge-ch01', 'Challenge route should keep selected group id', levelStart.debug);
+
+      await solveCurrentMainLevel(page);
+      await waitForChallengeWin(page);
+      const winSnapshot = await getLevelSnapshot(page);
+      const winShot = path.resolve(OUTPUT_ROOT, 'challenge-runtime-win-overlay.png');
+      await saveCanvasScreenshot(page, winShot);
+
+      assertCondition(winSnapshot.debug.overlay === 'challenge-win', 'Challenge clear should show challenge win overlay', winSnapshot.debug);
+      assertCondition(winSnapshot.debug.challenge?.settlement?.stars >= 1, 'Challenge settlement should compute stars', winSnapshot.debug.challenge);
+
+      await tapLevelOverlay(page);
+      await page.waitForFunction(() => window.cc?.director?.getScene?.()?.name === 'Home', null, { timeout: 10000 });
+      await page.waitForFunction(() => typeof window.__huahuaHomeDebug !== 'undefined', null, { timeout: 10000 });
+      await sleep(350);
+
+      const homeAfter = await getHomeSnapshot(page);
+      const progressionAfter = await readProgressionState(page);
+      const homeShot = path.resolve(OUTPUT_ROOT, 'challenge-runtime-return-home.png');
+      await saveCanvasScreenshot(page, homeShot);
+
+      const groupProgress = progressionAfter.collectionState.challengeProgress['challenge-ch01'];
+      const newResult = groupProgress?.levelResults?.['challenge-ch01-05'];
+      assertCondition(homeAfter.debug.currentPage === 'challenge', 'Challenge win should return to challenge page', homeAfter.debug);
+      assertCondition(progressionAfter.currentPage === 'challenge', 'Progression currentPage should stay challenge after challenge win', progressionAfter);
+      assertCondition(!!newResult, 'Challenge result should be written back for the cleared challenge level', groupProgress);
+      assertCondition(groupProgress.stars >= 11, 'Challenge total stars should increase after new clear', groupProgress);
+
+      return {
+        winShot,
+        homeShot,
+        challenge: winSnapshot.debug.challenge,
+        progressionAfter: {
+          currentPage: progressionAfter.currentPage,
+          challengeStars: groupProgress.stars,
+          levelResult: newResult,
+        },
       };
     });
 

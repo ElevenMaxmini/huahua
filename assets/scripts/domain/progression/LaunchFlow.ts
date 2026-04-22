@@ -3,6 +3,7 @@ import {
     ProgressionState,
     createDefaultProgressionState,
     getActiveLevelRoute,
+    isHomeShellPage,
     shouldEnterTutorialFlow,
 } from './ProgressionState';
 
@@ -29,14 +30,14 @@ export function getEntryScene(progress: PlayerProgressSnapshot): EntryScene {
 
 export function toPlayerProgressSnapshot(progress: ProgressionState = createDefaultProgressionState()): PlayerProgressSnapshot {
     return {
-        preferredScene: progress.currentPage === 'home' ? 'Home' : 'Level',
+        preferredScene: isHomeShellPage(progress.currentPage) ? 'Home' : 'Level',
         tutorialCompleted: progress.tutorialProgress.completed,
         tutorialSkipped: progress.tutorialProgress.skipped,
     };
 }
 
 export function getEntrySceneFromProgression(progress: ProgressionState = createDefaultProgressionState()): EntryScene {
-    if (progress.currentPage === 'home' && !shouldEnterTutorialFlow(progress)) {
+    if (isHomeShellPage(progress.currentPage) && !shouldEnterTutorialFlow(progress)) {
         return 'Home';
     }
     return 'Level';

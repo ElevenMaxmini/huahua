@@ -14,7 +14,8 @@ export interface LevelInputCellSnapshot {
 export interface LevelInputDelegate {
     hasBoard(): boolean;
     isOverlayActive(): boolean;
-    handleOverlayTap(): void;
+    handleOverlayTap(event?: EventTouch): void;
+    handleHudTap(event: EventTouch): boolean;
     isTutorialSkipHit(event: EventTouch): boolean;
     handleTutorialSkip(): void;
     isTutorialPrimaryButtonHit(event: EventTouch): boolean;
@@ -108,13 +109,18 @@ export class LevelInputController {
 
     public onTouchEnd(event: EventTouch): void {
         if (this.delegate.isOverlayActive()) {
-            this.delegate.handleOverlayTap();
+            this.delegate.handleOverlayTap(event);
             this.resetDrag();
             return;
         }
 
         if (this.delegate.isTutorialSkipHit(event)) {
             this.delegate.handleTutorialSkip();
+            this.resetDrag();
+            return;
+        }
+
+        if (this.delegate.handleHudTap(event)) {
             this.resetDrag();
             return;
         }

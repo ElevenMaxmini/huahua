@@ -1,6 +1,21 @@
 import { CHALLENGE_GROUPS } from './ChallengeConfig';
+import {
+    clearPersistedProgressionState,
+    loadPersistedProgressionState,
+    persistProgressionState,
+} from '../platform/ProgressionStorage';
 
-export type AppPage = 'tutorial' | 'level' | 'home' | 'garden' | 'challenge' | 'codex';
+export type AppPage =
+    | 'tutorial'
+    | 'level'
+    | 'home'
+    | 'garden'
+    | 'challenge'
+    | 'codex'
+    | 'showcase'
+    | 'leaderboard'
+    | 'inventory';
+export type CodexTabKey = 'flower' | 'garden';
 export type DailyTaskId = 'clear_levels' | 'collect_sun' | 'perfect_clear';
 
 export const PROTOTYPE_INITIAL_STAMINA = 60;
@@ -50,6 +65,7 @@ export interface CollectionState {
     ownedFlowers: Record<string, number>;
     flowerExp: Record<string, number>;
     fertilizerStock: Record<string, number>;
+    codexMilestoneClaims: Record<string, boolean>;
     claimedChests: Record<string, boolean>;
     challengeProgress: Record<string, ChallengeGroupProgressState>;
     seedPouches: Record<string, { activatedAt: number; unlockAt: number }>;
@@ -61,9 +77,23 @@ export interface TutorialProgressState {
     level2Seen: boolean;
 }
 
+export interface ActiveChallengeState {
+    groupId: string;
+    challengeLevelId: string;
+    challengeOrderIndex: number;
+    sourceLevelIndex: number;
+}
+
+export interface FlowerInventoryState {
+    slotId: string;
+    entryPage: AppPage;
+}
+
 export interface ProgressionState {
     currentPage: AppPage;
+    codexTab: CodexTabKey;
     levelIndex: number;
+    activeChallenge: ActiveChallengeState | null;
     challengeMenuGroupId: string;
     unlockedLevelCount: number;
     coins: number;
@@ -81,15 +111,23 @@ export interface ProgressionState {
     levelMistakes: number;
     dailyTasks: DailyTaskState;
     flowerhouseState: FlowerhouseState;
+    flowerInventory: FlowerInventoryState;
     collectionState: CollectionState;
     tutorialProgress: TutorialProgressState;
     gardenGuideLevel5Shown: boolean;
 }
 
 export interface ActiveLevelRoute {
-    source: 'tutorial' | 'main';
+    source: 'tutorial' | 'main' | 'challenge';
     levelIndex: number;
     tutorialLevelIndex?: number;
+    challengeGroupId?: string;
+    challengeLevelId?: string;
+    challengeOrderIndex?: number;
+}
+
+export function isHomeShellPage(page: AppPage): boolean {
+    return page !== 'tutorial' && page !== 'level';
 }
 
 export function getCurrentDateKey(now: Date = new Date()): string {
@@ -123,11 +161,19 @@ export function createFlowerhouseState(): FlowerhouseState {
     };
 }
 
+export function createFlowerInventoryState(): FlowerInventoryState {
+    return {
+        slotId: '',
+        entryPage: 'garden',
+    };
+}
+
 export function createCollectionState(): CollectionState {
     return {
         ownedFlowers: {},
         flowerExp: {},
         fertilizerStock: {},
+        codexMilestoneClaims: {},
         claimedChests: {},
         challengeProgress: Object.fromEntries(
             CHALLENGE_GROUPS.map((group) => [
@@ -146,7 +192,9 @@ export function createCollectionState(): CollectionState {
 export function createDefaultProgressionState(): ProgressionState {
     return {
         currentPage: 'level',
+        codexTab: 'flower',
         levelIndex: 0,
+        activeChallenge: null,
         challengeMenuGroupId: CHALLENGE_GROUPS[0]?.id ?? '',
         unlockedLevelCount: 1,
         coins: 0,
@@ -164,6 +212,7 @@ export function createDefaultProgressionState(): ProgressionState {
         levelMistakes: 0,
         dailyTasks: createDailyTaskState(),
         flowerhouseState: createFlowerhouseState(),
+        flowerInventory: createFlowerInventoryState(),
         collectionState: createCollectionState(),
         tutorialProgress: {
             completed: false,
@@ -174,7 +223,7 @@ export function createDefaultProgressionState(): ProgressionState {
     };
 }
 
-let sessionProgressionState: ProgressionState = createDefaultProgressionState();
+let sessionProgressionState: ProgressionState = loadPersistedProgressionState(createDefaultProgressionState());
 
 export function getProgressionState(): ProgressionState {
     return sessionProgressionState;
@@ -182,11 +231,14 @@ export function getProgressionState(): ProgressionState {
 
 export function resetProgressionState(): ProgressionState {
     sessionProgressionState = createDefaultProgressionState();
+    clearPersistedProgressionState();
+    persistProgressionState(sessionProgressionState);
     return sessionProgressionState;
 }
 
 export function setProgressionState(nextState: ProgressionState): ProgressionState {
     sessionProgressionState = nextState;
+    persistProgressionState(sessionProgressionState);
     return sessionProgressionState;
 }
 
@@ -199,6 +251,7 @@ export function patchProgressionState(patch: Partial<ProgressionState>): Progres
             ...patch.tutorialProgress,
         },
     };
+    persistProgressionState(sessionProgressionState);
     return sessionProgressionState;
 }
 
@@ -234,6 +287,16 @@ export function getActiveLevelRoute(progress: ProgressionState): ActiveLevelRout
             source: 'tutorial',
             levelIndex: progress.levelIndex,
             tutorialLevelIndex: progress.tutorialProgress.level2Seen ? 1 : 0,
+        };
+    }
+
+    if (progress.activeChallenge) {
+        return {
+            source: 'challenge',
+            levelIndex: progress.activeChallenge.sourceLevelIndex,
+            challengeGroupId: progress.activeChallenge.groupId || CHALLENGE_GROUPS[0]?.id || '',
+            challengeLevelId: progress.activeChallenge.challengeLevelId,
+            challengeOrderIndex: progress.activeChallenge.challengeOrderIndex,
         };
     }
 

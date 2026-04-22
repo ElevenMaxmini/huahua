@@ -330,6 +330,23 @@ export function getMainLevelDefinition(index = 0): LevelDefinition {
     return buildLevelFromTemplate(CHAPTER_ONE_PLAN[safeIndex], safeIndex);
 }
 
+export function getMainLevelDefinitionById(levelId: string): LevelDefinition | null {
+    const index = findMainLevelIndexById(levelId);
+    if (index < 0) {
+        return null;
+    }
+    return getMainLevelDefinition(index);
+}
+
+export function findMainLevelIndexById(levelId: string): number {
+    for (let index = 0; index < CHAPTER_ONE_PLAN.length; index += 1) {
+        if (buildLevelId(index) === levelId) {
+            return index;
+        }
+    }
+    return -1;
+}
+
 export function getTutorialLevelDefinition(index = 0): LevelDefinition {
     const safeIndex = Math.max(0, Math.min(TUTORIAL_LEVELS.length - 1, index));
     return cloneLevelDefinition(TUTORIAL_LEVELS[safeIndex]);
@@ -358,7 +375,7 @@ function buildLevelFromTemplate(plan: ChapterPlan, index: number): LevelDefiniti
     const cols = regionGrid[0].length;
 
     return {
-        levelId: `CH01-L${String(index + 1).padStart(3, '0')}`,
+        levelId: buildLevelId(index),
         name: `\u7b2c ${index + 1} \u5173`,
         chapterName: CHAPTER_NAME,
         chapterIndex: 1,
@@ -382,6 +399,10 @@ function buildLevelFromTemplate(plan: ChapterPlan, index: number): LevelDefiniti
             flowers: template.solution.map((point) => transformPoint(point, rows, cols, plan.transform)),
         },
     };
+}
+
+function buildLevelId(index: number): string {
+    return `CH01-L${String(index + 1).padStart(3, '0')}`;
 }
 
 function transformPoint(point: { row: number; col: number }, rows: number, cols: number, transform: BoardTransform): { row: number; col: number } {

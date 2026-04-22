@@ -6,62 +6,243 @@ import {
     EventTouch,
     Graphics,
     Label,
+    Mask,
     Node,
+    resources,
+    Sprite,
+    SpriteFrame,
+    UIOpacity,
     UITransform,
-    Vec3,
 } from 'cc';
 import { openLevelScene } from '../../app/SceneFlow';
 import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../../domain/chapter/ChapterDefinition';
 import { getMainLevelCount } from '../../domain/level/LevelDefinition';
 import { LIVEOPS_CONFIG } from '../../domain/progression/CommercialConfig';
-import { AppPage, getProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../../domain/progression/ProgressionState';
+import { AppPage, CodexTabKey, getProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../../domain/progression/ProgressionState';
+import { ensurePlatformIdentity, runRewardedPlacement, runSharePlacement, syncLeaderboardScore, trackPlatformEvent } from '../../domain/platform/PlatformServices';
 import {
     ChallengeHomeSummary,
+    ChallengeChestSummary,
+    CodexMilestoneRewardSummary,
+    CodexPageSummary,
     DailyTaskSummary,
+    FlowerInventorySummary,
     GardenPageSummary,
     GardenUpgradeSummary,
     MAIN_LEVEL_STAMINA_COST,
+    activateSeedPouch,
+    assignFlowerToInventorySlot,
     applyGardenUpgrade,
     buildChallengeHomeSummary,
+    buildCodexPageSummary,
     buildDailyTaskSummary,
+    buildFlowerInventorySummary,
     buildGardenPageSummary,
     buildGardenUpgradeSummary,
     canUpgradeGarden,
+    claimCodexMilestoneReward,
+    clearFlowerInventorySlot,
+    claimChallengeChestReward,
     claimDailyTaskRewards,
+    getChallengeCurrentGroup,
+    getClaimableChallengeChest,
+    getChallengeRoute,
     getGardenBonuses,
+    getPreferredFlowerInventorySlotId,
+    getClaimableCodexMilestone,
+    getNextCodexMilestone,
+    lightNextFlowerhouseNode,
     normalizeProgressionState,
+    useFertilizerOnFlower,
 } from '../../domain/progression/ProgressionSystems';
 import { drawSunflowerFaceArt } from '../board/SunflowerArt';
+import { findHitInNodeRects, isTouchInsideNodeRect, RectLike } from '../shared/TouchHitTest';
 
 const { ccclass } = _decorator;
 
 const COLORS = {
-    bg: new Color(247, 239, 223, 255),
-    card: new Color(255, 252, 246, 248),
-    cardSoft: new Color(255, 246, 234, 238),
-    border: new Color(231, 217, 197, 218),
+    bg: new Color(250, 245, 238, 255),
+    card: new Color(255, 252, 247, 250),
+    cardSoft: new Color(255, 247, 240, 240),
+    border: new Color(231, 219, 203, 218),
     text: new Color(72, 59, 46, 255),
-    subText: new Color(138, 123, 101, 255),
-    primary: new Color(255, 214, 96, 255),
-    primaryStroke: new Color(236, 186, 62, 220),
-    success: new Color(139, 204, 122, 255),
-    warning: new Color(255, 233, 182, 255),
-    accentPink: new Color(251, 221, 232, 255),
-    accentBlue: new Color(220, 239, 252, 255),
-    accentGreen: new Color(231, 245, 220, 255),
+    subText: new Color(141, 127, 109, 255),
+    primary: new Color(255, 214, 110, 255),
+    primaryStroke: new Color(236, 188, 72, 220),
+    success: new Color(136, 194, 128, 255),
+    warning: new Color(255, 236, 194, 255),
+    accentPink: new Color(252, 232, 238, 255),
+    accentBlue: new Color(229, 241, 248, 255),
+    accentGreen: new Color(234, 245, 229, 255),
     overlay: new Color(46, 33, 24, 126),
 };
 
+const HOME_UI = {
+    prototypeViewportWidth: 393,
+    prototypeViewportHeight: 852,
+    shellSideInset: 18,
+    shellTopInset: 18,
+    shellBottomInset: 18,
+    sectionGap: 12,
+    compactGap: 10,
+    cardRadius: 28,
+    cardRadiusLarge: 32,
+    chipRadius: 12,
+    headerButtonRadius: 18,
+    primaryCtaHeight: 44,
+    softShadow: new Color(131, 97, 67, 22),
+    softGhost: new Color(255, 255, 255, 206),
+    warmChip: new Color(255, 248, 231, 255),
+    blushChip: new Color(255, 236, 235, 255),
+    mintChip: new Color(239, 248, 235, 255),
+};
+
+const SHOWCASE_GROW_MS = 1360;
+const DAWN_YARD_SOURCE_ART_WIDTH = 768;
+const DAWN_YARD_SOURCE_ART_HEIGHT = 1365;
+const DAWN_YARD_PORTRAIT_CROP_LEFT_PERCENT = (120 / 640) * 100;
+const DAWN_YARD_PORTRAIT_CROP_BOTTOM_PERCENT = ((1138 - (380 + 520)) / 1138) * 100;
+const DAWN_YARD_PORTRAIT_CROP_WIDTH_SCALE = 400 / 640;
+const DAWN_YARD_PORTRAIT_CROP_HEIGHT_SCALE = 520 / 1138;
+const DAWN_YARD_SHOWCASE_ELEMENT_ORDER = ['grass', 'arch', 'bench', 'path', 'flowerbed', 'bloom'] as const;
+const DAWN_YARD_SHOWCASE_ELEMENT_LAYOUT = {
+    grass: { anchorX: 0.373, anchorY: 0.5304, anchorSize: 0.7461 },
+    arch: { anchorX: 0.2389, anchorY: 0.3648, anchorSize: 0.4779 },
+    bench: { anchorX: 0.3945, anchorY: 0.5462, anchorSize: 0.3906 },
+    path: { anchorX: 0.6309, anchorY: 0.7524, anchorSize: 0.7383 },
+    flowerbed: { anchorX: 0.7897, anchorY: 0.5883, anchorSize: 0.5451 },
+    bloom: { anchorX: 0.2689, anchorY: 0.7912, anchorSize: 0.5378 },
+} as const;
+const DAWN_YARD_SHOWCASE_MASK_BOUNDS = {
+    grass: { left: 0.0, top: 0.4388, right: 0.7461, bottom: 0.622 },
+    bench: { left: 0.1992, top: 0.3875, right: 0.5898, bottom: 0.7048 },
+    path: { left: 0.2617, top: 0.5048, right: 1.0, bottom: 1.0 },
+    bloom: { left: 0.0, top: 0.5824, right: 0.5378, bottom: 1.0 },
+    arch: { left: 0.0, top: 0.1487, right: 0.4779, bottom: 0.581 },
+    flowerbed: { left: 0.5794, top: 0.3158, right: 1.0, bottom: 0.8608 },
+} as const;
+const DAWN_YARD_SHOWCASE_NODE_COPY = [
+    { title: '\u5ead\u524d\u8349\u4e1b', cost: 8 },
+    { title: '\u85e4\u8513\u5c0f\u5c4b', cost: 10 },
+    { title: '\u6668\u5149\u753b\u67b6', cost: 12 },
+    { title: '\u77f3\u677f\u82b1\u5f84', cost: 14 },
+    { title: '\u53f3\u4fa7\u82b1\u5883', cost: 17 },
+    { title: '\u5de6\u4fa7\u82b1\u5883', cost: 20 },
+] as const;
+const DAWN_YARD_SHOWCASE_LAYER_KEYS = [
+    'portraitGrassLayer',
+    'portraitArchLayer',
+    'portraitBenchLayer',
+    'portraitPathLayer',
+    'portraitFlowerbedLayer',
+    'portraitBloomLayer',
+] as const;
+
+const DAWN_YARD_ART_RESOURCES = {
+    // Use prototype art directly, but crop a dedicated hero-window version so the narrow home card
+    // shows the meaningful part of the scene instead of the portrait illustration's blank top area.
+    houseLine: 'garden/dawn-yard/hero-scene-line',
+    houseComplete: 'garden/dawn-yard/hero-scene',
+    portraitLine: 'garden/dawn-yard/house-line',
+    portraitComplete: 'garden/dawn-yard/house-complete',
+    grass: 'garden/dawn-yard/grass',
+    path: 'garden/dawn-yard/path',
+    pots: 'garden/dawn-yard/pots',
+    arch: 'garden/dawn-yard/arch',
+    bench: 'garden/dawn-yard/bench',
+    flowerbed: 'garden/dawn-yard/flowerbed',
+    bloom: 'garden/dawn-yard/bloom',
+    portraitGrassLayer: 'garden/dawn-yard/portrait-grass',
+    portraitArchLayer: 'garden/dawn-yard/portrait-arch',
+    portraitBenchLayer: 'garden/dawn-yard/portrait-bench',
+    portraitPathLayer: 'garden/dawn-yard/portrait-path',
+    portraitFlowerbedLayer: 'garden/dawn-yard/portrait-flowerbed',
+    portraitBloomLayer: 'garden/dawn-yard/portrait-bloom',
+} as const;
+
 type OverlayKind = 'none' | 'garden' | 'challenge' | 'codex' | 'commercial' | 'currency' | 'reward' | 'status';
+type HeaderActionKey = 'codex' | 'leaderboard' | 'home' | 'back' | 'system';
 type HomeTabKey = 'codex' | 'challenge' | 'garden';
-type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex';
-type TextAlign = 0 | 1;
+type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex' | 'showcase' | 'leaderboard' | 'inventory';
+type CodexHeroTabKey = CodexTabKey;
+type GardenHeroActionKey = 'replay' | 'showcase';
+type CodexGardenHeroActionKey = 'inventory' | 'showcase';
+type CodexFlowerActionKey = 'seedPouch' | 'challenge';
+type ShowcaseActionKey = 'complete' | 'replay' | 'return';
+type LeaderboardActionKey = 'refresh' | 'invite';
+type ShowcaseViewMode = 'current' | 'complete' | 'replay';
+type ShowcaseReplayTargetMode = 'current' | 'complete';
+type TextAlign = 0 | 1 | 2;
+type DawnYardArtKey = keyof typeof DAWN_YARD_ART_RESOURCES;
+type DawnYardShowcaseElementKey = (typeof DAWN_YARD_SHOWCASE_ELEMENT_ORDER)[number];
 
 interface RectLayout {
     x: number;
     y: number;
     width: number;
     height: number;
+}
+
+interface DawnYardSlotAnchorLayout {
+    anchorX: number;
+    anchorY: number;
+    slotSize: number;
+    markerY: number;
+    ringWidth: number;
+    ringHeight: number;
+    haloRadius: number;
+    labelRect: RectLayout;
+    ctaRect: RectLayout;
+    unlocked: boolean;
+    empty: boolean;
+    titleColor: Color;
+    ctaFill: Color;
+    ctaStroke: Color;
+    ctaTextColor: Color;
+}
+
+type GardenHeroAnimMode = 'garden' | 'showcase' | 'codex';
+
+interface GardenHeroAnimationState {
+    key: string;
+    mode: GardenHeroAnimMode;
+    fromNodeCount: number;
+    toNodeCount: number;
+    startedAt: number;
+    durationMs: number;
+}
+
+interface DawnYardLayerLayout {
+    xPercent: number;
+    yPercent: number;
+    widthPercent: number;
+    pulseAmount?: number;
+    hiddenOpacity?: number;
+}
+
+interface GardenThemeRect {
+    index: number;
+    rect: RectLayout;
+    unlocked: boolean;
+}
+
+interface GardenSupportActionRect {
+    kind: 'slot' | 'challenge';
+    rect: RectLayout;
+    slotId?: string;
+}
+
+interface InventoryItemRect {
+    root: 'levelRail' | 'reward' | 'hint';
+    rect: RectLayout;
+    flowerId: string;
+}
+
+interface RuntimeInteractiveNode extends Node {
+    __huahuaHeaderActionKey?: HeaderActionKey;
+    __huahuaHomeTabKey?: HomeTabKey;
+    __huahuaHomeTabLocked?: boolean;
+    __huahuaCodexTabKey?: CodexHeroTabKey;
 }
 
 interface HomeRuntimeData {
@@ -81,6 +262,10 @@ interface HomeRuntimeData {
     gardenUpgrade: GardenUpgradeSummary;
     gardenPage: GardenPageSummary;
     challenge: ChallengeHomeSummary;
+    challengeChest: ChallengeChestSummary | null;
+    codex: CodexPageSummary;
+    inventory: FlowerInventorySummary | null;
+    leaderboard: LeaderboardSummary | null;
     titleText: string;
     subTitleText: string;
     rewardPreviewText: string;
@@ -93,8 +278,40 @@ interface HomeRuntimeData {
     progressValue: number;
 }
 
+interface HomeHeaderActionRect {
+    key: HeaderActionKey;
+    rect: RectLayout;
+}
+
 interface HomeDebugGlobal {
     __huahuaHomeDebug?: unknown;
+}
+
+interface LeaderboardEntrySummary {
+    rank: number;
+    name: string;
+    level: number;
+    stars: number;
+    gardenLit: number;
+    gardenTotal: number;
+    flowers: number;
+    isPlayer: boolean;
+    score: number;
+    chapterName: string;
+    statusLabel: string;
+    streakLabel: string;
+}
+
+interface LeaderboardSummary {
+    entries: LeaderboardEntrySummary[];
+    playerRank: number;
+    refreshCount: number;
+    refreshedAtText: string;
+    nextRivalName: string | null;
+    nextRivalGap: number;
+    friendCount: number;
+    weeklyRewardLabel: string;
+    playerBeatCount: number;
 }
 
 @ccclass('HomeSceneRoot')
@@ -105,6 +322,9 @@ export class HomeSceneRoot extends Component {
     private headerRoot: Node | null = null;
     private currencyRoot: Node | null = null;
     private gardenHeroRoot: Node | null = null;
+    private gardenHeroArtworkRoot: Node | null = null;
+    private gardenHeroArtworkContentRoot: Node | null = null;
+    private gardenHeroArtworkOverlayRoot: Node | null = null;
     private chapterTabsRoot: Node | null = null;
     private levelRailRoot: Node | null = null;
     private rewardPreviewRoot: Node | null = null;
@@ -129,10 +349,42 @@ export class HomeSceneRoot extends Component {
     private overlayKind: OverlayKind = 'none';
     private overlayText = '';
     private runtime: HomeRuntimeData | null = null;
+    private headerActionRects: HomeHeaderActionRect[] = [];
+    private homeResourceActionRects: HomeHeaderActionRect[] = [];
+    private homeHeroShortcutRects: HomeHeaderActionRect[] = [];
+    private gardenHeroActionRects: Array<{ key: GardenHeroActionKey; rect: RectLayout }> = [];
+    private codexGardenHeroActionRects: Array<{ key: CodexGardenHeroActionKey; rect: RectLayout }> = [];
+    private gardenSupportRects: GardenSupportActionRect[] = [];
+    private showcaseActionRects: Array<{ key: ShowcaseActionKey; rect: RectLayout }> = [];
+    private codexFlowerActionRects: Array<{ key: CodexFlowerActionKey; root: 'reward' | 'hint'; rect: RectLayout }> = [];
     private tabRects: Array<{ key: HomeTabKey; rect: RectLayout; locked: boolean }> = [];
+    private gardenThemeRects: GardenThemeRect[] = [];
+    private codexGardenThemeRects: GardenThemeRect[] = [];
+    private codexTabRects: Array<{ key: CodexHeroTabKey; rect: RectLayout }> = [];
+    private leaderboardEntryRects: Array<{ rank: number; rect: RectLayout }> = [];
+    private leaderboardActionRects: Array<{ key: LeaderboardActionKey; rect: RectLayout }> = [];
+    private inventoryItemRects: InventoryItemRect[] = [];
+    private inventoryClearRect: RectLayout | null = null;
+    private showcaseReturnPage: HomePageMode = 'garden';
+    private showcaseViewMode: ShowcaseViewMode = 'complete';
+    private showcaseReplayTarget: ShowcaseReplayTargetMode = 'complete';
+    private showcaseReplayStartedAt = 0;
+    private inventorySelectionIndex = 0;
+    private leaderboardRefreshCount = 0;
+    private leaderboardLastRefreshAt = Date.now();
     private lastDecorRenderAt = 0;
+    private gardenHeroAnimation: GardenHeroAnimationState | null = null;
+    private gardenSunBottleRect: RectLayout | null = null;
+    private dawnYardFramesRequested = false;
+    private dawnYardFramesReady = false;
+    private dawnYardSpriteFrames: Partial<Record<DawnYardArtKey, SpriteFrame | null>> = {};
+    private dawnYardSpriteNodes: Partial<Record<DawnYardArtKey, Node>> = {};
+    private dawnYardThumbnailNodes: Partial<Record<DawnYardShowcaseElementKey, Node>> = {};
+    private gardenThemePreviewNodes: Record<string, Node | null> = {};
+    private isTornDown = false;
 
     onLoad(): void {
+        this.isTornDown = false;
         const progress = normalizeProgressionState(getProgressionState());
         if (shouldEnterTutorialFlow(progress)) {
             openLevelScene();
@@ -145,13 +397,16 @@ export class HomeSceneRoot extends Component {
     }
 
     onDestroy(): void {
+        this.isTornDown = true;
         this.unbindInput();
     }
 
     update(): void {
-        if (!this.runtime) {
+        if (!this.isComponentAlive() || !this.runtime) {
             return;
         }
+
+        this.syncShowcaseReplayState();
 
         const now = Date.now();
         if (now - this.lastDecorRenderAt < 48) {
@@ -194,6 +449,7 @@ export class HomeSceneRoot extends Component {
     }
 
     private bindInput(): void {
+        this.headerRoot?.on(Node.EventType.TOUCH_END, this.handleHeaderTap, this);
         this.currencyRoot?.on(Node.EventType.TOUCH_END, this.handleCurrencyTap, this);
         this.gardenHeroRoot?.on(Node.EventType.TOUCH_END, this.handleGardenHeroTap, this);
         this.chapterTabsRoot?.on(Node.EventType.TOUCH_END, this.handleTabsTap, this);
@@ -205,6 +461,7 @@ export class HomeSceneRoot extends Component {
     }
 
     private unbindInput(): void {
+        this.safeOff(this.headerRoot, this.handleHeaderTap);
         this.safeOff(this.currencyRoot, this.handleCurrencyTap);
         this.safeOff(this.gardenHeroRoot, this.handleGardenHeroTap);
         this.safeOff(this.chapterTabsRoot, this.handleTabsTap);
@@ -216,7 +473,9 @@ export class HomeSceneRoot extends Component {
     }
 
     private refreshHome(resetOverlay = false): void {
+        const previousRuntime = this.runtime;
         this.runtime = this.buildRuntimeData();
+        this.syncGardenHeroAnimation(previousRuntime, this.runtime);
         if (resetOverlay) {
             this.overlayKind = 'none';
             this.overlayText = '';
@@ -239,57 +498,42 @@ export class HomeSceneRoot extends Component {
         const gardenUpgrade = buildGardenUpgradeSummary(progress);
         const gardenPage = buildGardenPageSummary(progress);
         const challenge = buildChallengeHomeSummary(progress);
+        const challengeGroup = getChallengeCurrentGroup(progress);
+        const challengeChest = challengeGroup ? getClaimableChallengeChest(progress, challengeGroup) : null;
+        const codex = buildCodexPageSummary(progress);
+        const inventory = buildFlowerInventorySummary(progress);
+        const leaderboard = this.buildLeaderboardSummary(progress, challenge, gardenPage, codex);
         const liveOps = LIVEOPS_CONFIG.placements.filter((placement) => placement.enabled);
         const bonuses = getGardenBonuses(progress.gardenLevel);
 
-        let titleText = '\u9633\u5149\u82b1\u623f';
-        let subTitleText = `${chapter?.name ?? '\u6668\u5149\u5c0f\u9662'}  \u4e3b\u7ebf ${Math.min(chapterLevelIndex, 15)}/15  \u82b1\u623f Lv.${gardenUpgrade.currentLevel}`;
-        let rewardPreviewText = `\u6bcf\u65e5\u4efb\u52a1 ${dailyTask.headline}\n${dailyTask.detail}`;
-        if (dailyTask.claimableReward.count > 0) {
-            rewardPreviewText = `\u53ef\u70b9\u51fb\u9886\u5956\n+\u9633\u5149 ${dailyTask.claimableReward.rewardSun}  +\u91d1\u5e01 ${dailyTask.claimableReward.rewardCoin}  +\u4f53\u529b ${dailyTask.claimableReward.rewardStamina}`;
-        } else if (liveOps.length > 0) {
-            rewardPreviewText = `\u5546\u4e1a\u5316\u5165\u53e3\n${liveOps.map((placement) => placement.label).join(' / ')}`;
-        }
-
-        let heroTitleText = gardenUpgrade.currentName;
-        let heroDesc = `\u82b1\u623f\u52a0\u6210\uff1a\u63d0\u793a +${bonuses.hintBonus}\uff0c\u76f4\u663e +${bonuses.revealBonus}\uff0c\u91d1\u5e01 +${bonuses.coinBonus}`;
-        if (gardenUpgrade.nextLevel && gardenUpgrade.nextName) {
-            heroDesc = `\u4e0b\u4e00\u7ea7 ${gardenUpgrade.nextName}  \u9700 ${gardenUpgrade.cost} \u70b9\u9633\u5149`;
-        }
-
-        let heroProgressText = `\u82b1\u623f Lv.${gardenUpgrade.currentLevel}  ${gardenUpgrade.currentName}\n\u5f53\u524d\u9633\u5149 ${progress.totalSunshine}  \u7ec8\u8eab\u9633\u5149 ${progress.lifetimeSunshine}`;
-        if (gardenUpgrade.nextLevel) {
-            heroProgressText = `\u5347\u7ea7\u8fdb\u5ea6 ${progress.totalSunshine}/${gardenUpgrade.cost}\n${gardenUpgrade.affordable ? '\u70b9\u51fb\u53ef\u76f4\u63a5\u5347\u7ea7' : `\u8fd8\u5dee ${gardenUpgrade.remainingSunshine} \u70b9\u9633\u5149`}`;
-        }
-
-        let hintText = challenge.hint;
-        if (gardenUpgrade.nextLevel) {
-            hintText = gardenUpgrade.affordable
-                ? `\u82b1\u623f\u53ef\u5347\u7ea7\uff0c\u70b9\u51fb\u6d88\u8017 ${gardenUpgrade.cost} \u9633\u5149\u5347\u81f3 Lv.${gardenUpgrade.nextLevel}`
-                : `\u82b1\u623f\u8fd8\u5dee ${gardenUpgrade.remainingSunshine} \u9633\u5149\u624d\u80fd\u5347\u7ea7`;
-        }
-
-        let levelRailText = `\u4e3b\u7ebf\u63a8\u8fdb\n\u7b2c ${progress.levelIndex + 1} \u5173  ${chapter?.name ?? '\u6668\u5149\u5c0f\u9662'}  ${Math.min(chapterLevelIndex, 15)}/15\n\u5df2\u89e3\u9501 ${progress.unlockedLevelCount}/${getMainLevelCount()} \u5173`;
-        let ctaText = `\u5f00\u59cb\u95ef\u5173  \u7b2c ${progress.levelIndex + 1} \u5173`;
-        let progressValue = gardenUpgrade.progress;
+        let titleText = '\u9996\u9875';
+        let subTitleText = '';
+        let rewardPreviewText = dailyTask.headline;
+        let heroTitleText = gardenPage.themeName;
+        let heroDesc = `\u70b9\u4eae ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}`;
+        let heroProgressText = `${Math.round(gardenPage.litProgress * 100)}%`;
+        let hintText = '';
+        let levelRailText = '\u53bb\u82b1\u623f';
+        let ctaText = '\u53bb\u627e\u82b1\u82b1';
+        let progressValue = gardenPage.litProgress;
 
         if (currentPage === 'garden') {
-            titleText = '\u82b1\u623f';
-            subTitleText = `\u4e3b\u9898 ${gardenPage.selectedIndex + 1}/${gardenPage.totalThemeCount}  \u5df2\u89e3\u9501 ${gardenPage.unlockedThemeCount} \u5ea7  \u82b1\u623f Lv.${gardenUpgrade.currentLevel}`;
-            heroTitleText = gardenPage.themeName;
-            heroDesc = gardenPage.themeSubtitle;
-            heroProgressText = `\u8282\u70b9 ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}  \u82b1\u4f4d ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}\n${gardenPage.nextNodeTitle ? `\u4e0b\u4e00\u4e2a ${gardenPage.nextNodeTitle}  \u9700 ${gardenPage.nextNodeCost} \u9633\u5149` : '\u5f53\u524d\u4e3b\u9898\u5df2\u5168\u90e8\u70b9\u4eae'}`;
-            levelRailText = `\u82b1\u623f\u8fdb\u5ea6\n${gardenPage.themeName}  \u8282\u70b9 ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}\n\u82b1\u4f4d ${gardenPage.unlockedSlotCount}/${gardenPage.totalSlotCount}  \u5df2\u79cd ${gardenPage.placedSlotCount}`;
-            rewardPreviewText = `\u82b1\u79cd\u5e93\u5b58\n\u5df2\u62e5\u6709 ${gardenPage.ownedFlowerCount} \u79cd\u82b1\u82b1\n${gardenPage.ownedFlowerPreview.length > 0 ? gardenPage.ownedFlowerPreview.join(' / ') : '\u8fd8\u6ca1\u6709\u82b1\u79cd\uff0c\u540e\u7eed\u4ece\u8bd5\u70bc\u793c\u76d2\u83b7\u5f97'}`;
-            hintText =
+            const slotPreview =
                 gardenPage.slotSummaries.length > 0
                     ? gardenPage.slotSummaries
+                          .slice(0, 2)
                           .map((slot) => `${slot.title}\uff1a${slot.unlocked ? slot.placedFlowerName ?? '\u53ef\u79cd\u690d' : '\u672a\u89e3\u9501'}`)
-                          .join('\n')
+                          .join(' / ')
                     : '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u82b1\u4f4d';
-            ctaText = gardenUpgrade.affordable
-                ? `\u5347\u7ea7\u82b1\u623f  Lv.${gardenUpgrade.nextLevel ?? gardenUpgrade.currentLevel}`
-                : `\u7ee7\u7eed\u95ef\u5173  \u6536\u96c6\u9633\u5149`;
+            titleText = '\u9633\u5149\u82b1\u623f';
+            subTitleText = '';
+            heroTitleText = gardenPage.themeName;
+            heroDesc = gardenPage.themeSubtitle;
+            heroProgressText = '';
+            levelRailText = `\u7b2c ${progress.levelIndex + 1} \u5173`;
+            rewardPreviewText = `\u82b1\u4f4d / \u82b1\u79cd\n${slotPreview}\n${gardenPage.ownedFlowerPreview.length > 0 ? `\u70b9\u6309\u53bb\u56fe\u9274\u770b ${gardenPage.ownedFlowerPreview.join(' / ')}` : '\u8fd8\u6ca1\u6709\u82b1\u79cd\uff0c\u53ef\u4ece\u8bd5\u70bc\u793c\u76d2\u83b7\u5f97'}`;
+            hintText = this.buildGardenSideLoopText(challenge, challengeChest);
+            ctaText = gardenUpgrade.affordable ? '\u70b9\u4eae\u8fd9\u4e00\u5904' : '\u53bb\u6536\u9633\u5149';
             progressValue = gardenPage.litProgress;
         } else if (currentPage === 'challenge') {
             titleText = '\u8bd5\u70bc';
@@ -300,21 +544,79 @@ export class HomeSceneRoot extends Component {
                 ? `\u5df2\u901a\u8fc7 ${challenge.completedCount}/${challenge.totalCount} \u5173\n\u8ddd\u4e0b\u4e00\u4e2a\u793c\u76d2\u8fd8\u5dee ${challenge.remainingStarsToNextChest} \u661f`
                 : challenge.hint;
             levelRailText = `\u8bd5\u70bc\u8282\u594f\n\u5f53\u524d\u8bd5\u70bc ${challenge.completedCount}/${challenge.totalCount}\n\u661f\u7ea7 ${challenge.stars}/${challenge.totalStars}`;
-            rewardPreviewText = `\u793c\u76d2\u5956\u52b1\n9 \u661f \u82b1\u79cd\u5305\n18 \u661f \u80a5\u6599\u76d2\n27 \u661f \u7a00\u6709\u82b1\u79cd`;
-            hintText = challenge.hint;
-            ctaText = challenge.unlocked ? '\u7ee7\u7eed\u8bd5\u70bc' : '\u56de\u4e3b\u9875\u95ef\u5173\u89e3\u9501';
+            rewardPreviewText = this.buildChallengeRewardPreviewText(challengeChest);
+            hintText = this.buildChallengeHintText(challenge, challengeChest);
+            ctaText = this.buildChallengeCtaText(challenge, challengeChest);
             progressValue = challenge.totalStars > 0 ? challenge.stars / challenge.totalStars : 0;
         } else if (currentPage === 'codex') {
-            titleText = '\u56fe\u9274';
-            subTitleText = `${gardenPage.ownedFlowerCount} \u79cd\u82b1\u79cd  /  ${gardenPage.unlockedThemeCount} \u4e2a\u4e3b\u9898`;
-            heroTitleText = '\u82b1\u56ed\u6536\u96c6\u518c';
-            heroDesc = '\u82b1\u79cd\u6765\u81ea\u8bd5\u70bc\u793c\u76d2\uff0c\u82b1\u623f\u4e3b\u9898\u968f\u4e3b\u7ebf\u548c\u82b1\u623f\u7b49\u7ea7\u63a8\u8fdb\u89e3\u9501';
-            heroProgressText = `\u5df2\u6709\u82b1\u79cd ${gardenPage.ownedFlowerCount} \u79cd\n${gardenPage.ownedFlowerPreview.length > 0 ? gardenPage.ownedFlowerPreview.join(' / ') : '\u8fd8\u6ca1\u6709\u65b0\u82b1\u79cd'}`;
-            levelRailText = `\u4e3b\u9898\u56fe\u9274\n\u5f53\u524d\u82b1\u623f ${gardenPage.themeName}\n\u89e3\u9501 ${gardenPage.unlockedThemeCount}/${gardenPage.totalThemeCount} \u4e2a\u4e3b\u9898`;
-            rewardPreviewText = `\u82b1\u79cd\u4e00\u89c8\n${gardenPage.ownedFlowerPreview.length > 0 ? gardenPage.ownedFlowerPreview.join(' / ') : '\u53ef\u901a\u8fc7\u8bd5\u70bc\u793c\u76d2\u89e3\u9501\u82b1\u79cd'}`;
-            hintText = '\u672c\u8f6e\u5148\u8fc1\u79fb\u56fe\u9274\u5bfc\u822a\u548c\u6458\u8981\u5c55\u793a\uff0c\u540e\u7eed\u518d\u63a5\u5165\u72ec\u7acb\u56fe\u9274\u8be6\u9875';
-            ctaText = '\u53bb\u82b1\u623f\u770b\u79cd\u690d';
-            progressValue = gardenPage.totalThemeCount > 0 ? gardenPage.unlockedThemeCount / gardenPage.totalThemeCount : 0;
+            if (codex.activeTab === 'garden') {
+                titleText = '\u82b1\u56ed\u56fe\u9274';
+                subTitleText = '\u82b1\u56ed\u56fe\u9274';
+                heroTitleText = `${gardenPage.themeName}  \u82b1\u56ed\u56fe\u9274`;
+                heroDesc = '\u4e3b\u7ebf\u70b9\u4eae\u63d2\u753b\uff0c\u518d\u628a\u5df2\u62e5\u6709\u82b1\u79cd\u653e\u8fdb\u82b1\u4f4d\u3002';
+                heroProgressText = `\u4e3b\u9898 ${codex.unlockedThemeCount}/${codex.totalThemeCount}  \u5df2\u70b9\u4eae ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}\n\u82b1\u4f4d ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}  \u80a5\u6599 ${codex.fertilizerCount}`;
+                levelRailText = this.buildCodexGardenLevelRailText(codex, gardenPage);
+                rewardPreviewText = this.buildCodexGardenRewardPreviewText(codex, gardenPage);
+                hintText = this.buildCodexGardenHintText(codex, gardenPage);
+                ctaText = this.buildCodexGardenCtaText(codex, gardenPage);
+                progressValue = Math.max(gardenPage.litProgress, codex.unlockedThemeCount / Math.max(1, codex.totalThemeCount));
+            } else {
+                titleText = '\u82b1\u79cd\u56fe\u9274';
+                subTitleText = '\u82b1\u79cd\u56fe\u9274';
+                heroTitleText = codex.featuredSeedPouch?.title ?? '\u82b1\u79cd\u793c\u76d2';
+                heroDesc = '\u82b1\u79cd\u6765\u81ea\u8bd5\u70bc\u793c\u76d2\uff0c\u5728\u8fd9\u91cc\u67e5\u770b\u6bcf\u6735\u82b1\u7684\u6536\u85cf\u8fdb\u5ea6\u3002';
+                heroProgressText = `\u5df2\u6536\u85cf ${codex.ownedFlowerCount}/${codex.totalFlowerCount}  \u82b1\u79cd\n${codex.highlightedFlowers.length > 0 ? codex.highlightedFlowers.join(' / ') : '\u8fd8\u6ca1\u6709\u82b1\u79cd'}`;
+                levelRailText = this.buildCodexFlowerLevelRailText(codex);
+                rewardPreviewText = this.buildCodexFlowerRewardPreviewText(codex);
+                hintText = this.buildCodexFlowerHintText(codex);
+                ctaText = this.buildCodexFlowerCtaText(codex);
+                progressValue = codex.totalFlowerCount > 0 ? codex.ownedFlowerCount / codex.totalFlowerCount : 0;
+            }
+        } else if (currentPage === 'showcase') {
+            const showcaseLitCount = this.getShowcaseLitCount(gardenPage);
+            const showcaseProgress = this.getShowcaseVisualProgress(gardenPage);
+            const showcaseFocusNode = this.getShowcaseFocusNode(gardenPage);
+            titleText = gardenPage.themeName;
+            subTitleText = '';
+            heroTitleText = `${gardenPage.themeName}  ${this.getShowcaseStageChipLabel()}`;
+            heroDesc = this.getShowcasePanelTitle(gardenPage);
+            heroProgressText = `\u63d2\u753b\u5143\u7d20 ${showcaseLitCount}/${gardenPage.totalNodeCount}\n\u82b1\u4f4d ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}  \u5df2\u79cd`;
+            levelRailText = `${this.getShowcasePanelTitle(gardenPage)}\n${showcaseFocusNode ? `${showcaseFocusNode.title}  ${showcaseFocusNode.cost}\u9633\u5149` : '\u82b1\u56ed\u5df2\u7ecf\u5b8c\u6574\u70b9\u4eae'}`;
+            rewardPreviewText = `\u5f53\u524d\u82b1\u4f4d\n${gardenPage.slotSummaries.length > 0 ? gardenPage.slotSummaries.map((slot) => `${slot.title}\uff1a${slot.placedFlowerName ?? (slot.unlocked ? '\u5f85\u79cd\u690d' : '\u672a\u89e3\u9501')}`).join('\n') : '\u6682\u65e0\u82b1\u4f4d'}`;
+            hintText = `\u6536\u85cf\u6982\u89c8\n\u82b1\u79cd ${codex.ownedFlowerCount}/${codex.totalFlowerCount}  \u80a5\u6599 ${codex.fertilizerCount}\n${codex.highlightedFlowers.length > 0 ? codex.highlightedFlowers.join(' / ') : '\u8fd8\u6ca1\u6709\u65b0\u82b1\u79cd'}`;
+            ctaText = this.showcaseReturnPage === 'codex' ? '\u8fd4\u56de\u56fe\u9274' : '\u8fd4\u56de\u82b1\u623f';
+            progressValue = Math.max(showcaseProgress, gardenPage.placedSlotCount > 0 ? 1 : 0);
+        } else if (currentPage === 'leaderboard') {
+            const leader = leaderboard?.entries[0] ?? null;
+            titleText = '\u597d\u53cb\u6392\u884c\u699c';
+            subTitleText = '\u597d\u53cb\u699c';
+            heroTitleText = `\u4f60\u73b0\u5728\u6392\u7b2c ${leaderboard?.playerRank ?? 1}`;
+            heroDesc = leader
+                ? `\u699c\u9996 ${leader.name}  ${leader.chapterName}\n${leader.statusLabel}`
+                : '\u548c\u597d\u53cb\u6bd4\u4e00\u6bd4\u4e3b\u7ebf\u3001\u8bd5\u70bc\u548c\u82b1\u56ed\u8fdb\u5ea6';
+            heroProgressText = `\u4f60\u5df2\u8d85\u8fc7 ${leaderboard?.playerBeatCount ?? 0} \u4f4d\u597d\u53cb\n\u4e3b\u7ebf ${progress.levelIndex + 1}  \u8bd5\u70bc ${challenge.stars}/${challenge.totalStars}  \u82b1\u56ed ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}`;
+            levelRailText = this.buildLeaderboardLevelRailText(leaderboard);
+            rewardPreviewText = this.buildLeaderboardRewardPreviewText(leaderboard);
+            hintText = this.buildLeaderboardHintText(leaderboard);
+            ctaText = '\u770b\u770b\u65b0\u6392\u540d';
+            progressValue = chapterProgress;
+        } else if (currentPage === 'inventory') {
+            titleText = '\u79cd\u82b1';
+            subTitleText = inventory ? `${inventory.themeName}  ${inventory.slotTitle}` : '\u82b1\u4f4d\u7f16\u8f91';
+            heroTitleText = inventory?.slotTitle ?? '\u82b1\u4f4d';
+            heroDesc = inventory
+                ? inventory.currentFlowerName
+                    ? `\u5f53\u524d\uff1a${inventory.currentFlowerName}`
+                    : '\u5f53\u524d\uff1a\u7a7a\u82b1\u4f4d'
+                : '\u6682\u65f6\u6ca1\u6709\u53ef\u7f16\u8f91\u7684\u82b1\u4f4d';
+            heroProgressText = inventory
+                ? `\u6240\u5c5e\u82b1\u56ed ${inventory.themeName}\n${inventory.ownedFlowerCount > 0 ? `\u5df2\u6709\u82b1\u79cd ${inventory.ownedFlowerCount} \u6735` : '\u8fd8\u6ca1\u6709\u82b1\u79cd'}` 
+                : '\u8fd4\u56de\u82b1\u623f\u540e\u518d\u91cd\u8bd5';
+            levelRailText = this.buildInventoryLevelRailText(inventory);
+            rewardPreviewText = this.buildInventoryRewardPreviewText(inventory);
+            hintText = this.buildInventoryHintText(inventory);
+            ctaText = this.buildInventoryCtaText(inventory);
+            progressValue = inventory ? Math.min(1, Math.max(0.16, inventory.ownedFlowerCount / Math.max(1, inventory.items.length || 1))) : 0;
         }
 
         return {
@@ -334,6 +636,10 @@ export class HomeSceneRoot extends Component {
             gardenUpgrade,
             gardenPage,
             challenge,
+            challengeChest,
+            codex,
+            inventory,
+            leaderboard,
             titleText,
             subTitleText,
             rewardPreviewText,
@@ -347,6 +653,188 @@ export class HomeSceneRoot extends Component {
         };
     }
 
+    private isGardenPageLayout(): boolean {
+        return this.runtime?.currentPage === 'garden';
+    }
+
+    private isShowcasePageLayout(): boolean {
+        return this.runtime?.currentPage === 'showcase';
+    }
+
+    private isInventoryPageLayout(): boolean {
+        return this.runtime?.currentPage === 'inventory';
+    }
+
+    private isCodexPageLayout(): boolean {
+        return this.runtime?.currentPage === 'codex';
+    }
+
+    private isLeaderboardPageLayout(): boolean {
+        return this.runtime?.currentPage === 'leaderboard';
+    }
+
+    private isCodexGardenLayout(): boolean {
+        return this.runtime?.currentPage === 'codex' && this.runtime?.codex.activeTab === 'garden';
+    }
+
+    private buildGardenMainProgressText(): string {
+        if (!this.runtime) {
+            return '';
+        }
+        return `\u7b2c ${this.runtime.currentLevelNumber} \u5173`;
+    }
+
+    private getShowcasePlaybackState(gardenPage: GardenPageSummary) {
+        const total = Math.max(1, gardenPage.totalNodeCount);
+        const targetNodeCount = this.showcaseReplayTarget === 'complete' ? gardenPage.totalNodeCount : gardenPage.litNodeCount;
+        const targetHead = Math.max(0, Math.min(total, targetNodeCount));
+        if (this.showcaseViewMode !== 'replay') {
+            return {
+                targetHead,
+                currentHead: targetHead,
+                progress: targetHead / total,
+                activeIndex: -1,
+                duration: targetHead * SHOWCASE_GROW_MS,
+            };
+        }
+
+        let elapsed = Math.max(0, Date.now() - this.showcaseReplayStartedAt);
+        let remaining = targetHead;
+        let currentHead = 0;
+        let duration = 0;
+
+        for (let index = 0; index < targetHead; index += 1) {
+            duration += SHOWCASE_GROW_MS;
+        }
+
+        for (let index = 0; index < total && remaining > 0.0001; index += 1) {
+            const segmentDuration = SHOWCASE_GROW_MS;
+            if (elapsed >= segmentDuration) {
+                currentHead += 1;
+                elapsed -= segmentDuration;
+                remaining -= 1;
+                continue;
+            }
+            const holdDuration = segmentDuration * 0.28;
+            const growProgress =
+                elapsed <= holdDuration
+                    ? 0
+                    : this.clamp01(this.easeOutBack(this.clamp01((elapsed - holdDuration) / Math.max(1, segmentDuration - holdDuration))));
+            currentHead += growProgress;
+            return {
+                targetHead,
+                currentHead,
+                progress: currentHead / total,
+                activeIndex: index,
+                duration,
+            };
+        }
+
+        return {
+            targetHead,
+            currentHead: targetHead,
+            progress: targetHead / total,
+            activeIndex: -1,
+            duration,
+        };
+    }
+
+    private getShowcaseVisualProgress(gardenPage: GardenPageSummary): number {
+        if (this.showcaseViewMode === 'complete') {
+            return 1;
+        }
+        if (this.showcaseViewMode === 'replay') {
+            return this.getShowcasePlaybackState(gardenPage).progress;
+        }
+        return gardenPage.litProgress;
+    }
+
+    private getShowcaseLitCount(gardenPage: GardenPageSummary): number {
+        if (this.showcaseViewMode === 'complete') {
+            return gardenPage.totalNodeCount;
+        }
+        if (this.showcaseViewMode === 'replay') {
+            return Math.min(gardenPage.totalNodeCount, Math.floor(this.getShowcasePlaybackState(gardenPage).currentHead + 0.0001));
+        }
+        return gardenPage.litNodeCount;
+    }
+
+    private getShowcaseFocusNode(gardenPage: GardenPageSummary) {
+        const mapNodeCopy = (index: number) => {
+            const sourceNode = gardenPage.nodeSummaries[index] ?? null;
+            if (!sourceNode) {
+                return null;
+            }
+            const copy = DAWN_YARD_SHOWCASE_NODE_COPY[index] ?? null;
+            return copy ? { ...sourceNode, title: copy.title, cost: copy.cost } : sourceNode;
+        };
+        if (this.showcaseViewMode === 'complete') {
+            return null;
+        }
+        if (this.showcaseViewMode === 'replay') {
+            const playback = this.getShowcasePlaybackState(gardenPage);
+            if (playback.activeIndex >= 0 && playback.activeIndex < gardenPage.nodeSummaries.length) {
+                return mapNodeCopy(playback.activeIndex);
+            }
+            const litCount = Math.min(gardenPage.nodeSummaries.length, Math.floor(playback.currentHead + 0.0001));
+            return mapNodeCopy(litCount);
+        }
+        return mapNodeCopy(gardenPage.litNodeCount);
+    }
+
+    private getShowcasePanelTitle(gardenPage: GardenPageSummary): string {
+        const focusNode = this.getShowcaseFocusNode(gardenPage);
+        if (this.showcaseViewMode === 'replay') {
+            return focusNode ? `\u6b63\u5728\u751f\u957f\u00b7${focusNode.title}` : '\u82b1\u56ed\u6210\u957f\u5b8c\u6210';
+        }
+        if (this.showcaseViewMode === 'complete') {
+            return '\u5b8c\u6210\u540e\u7684\u82b1\u56ed\u6548\u679c';
+        }
+        return focusNode ? '\u5f53\u524d\u82b1\u56ed\u8fdb\u5ea6' : '\u82b1\u56ed\u5df2\u5168\u90e8\u70b9\u4eae';
+    }
+
+    private getShowcaseBadgeLabel(): string {
+        if (this.showcaseViewMode === 'replay') {
+            return '\u56de\u653e\u4e2d';
+        }
+        if (this.showcaseViewMode === 'complete') {
+            return '\u89c2\u8d4f\u6001';
+        }
+        return '\u5f53\u524d';
+    }
+
+    private getShowcaseStageChipLabel(): string {
+        if (this.showcaseViewMode === 'replay') {
+            return '\u751f\u957f\u56de\u653e';
+        }
+        if (this.showcaseViewMode === 'complete') {
+            return '\u5b8c\u6574\u89c2\u8d4f';
+        }
+        return '\u5f53\u524d\u82b1\u56ed';
+    }
+
+    private getShowcaseActionLabel(key: ShowcaseActionKey): string {
+        if (key === 'complete') {
+            return this.showcaseViewMode === 'current' ? '\u770b\u5b8c\u6210' : '\u770b\u5f53\u524d';
+        }
+        if (key === 'replay') {
+            return '\u751f\u957f\u56de\u653e';
+        }
+        return this.showcaseReturnPage === 'codex' ? '\u56de\u56fe\u9274' : '\u56de\u82b1\u623f';
+    }
+
+    private syncShowcaseReplayState(): void {
+        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
+            return;
+        }
+        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
+        if (Date.now() - this.showcaseReplayStartedAt < playback.duration) {
+            return;
+        }
+        this.showcaseViewMode = this.showcaseReplayTarget === 'complete' ? 'complete' : 'current';
+        this.showcaseReplayStartedAt = 0;
+    }
+
     private applyLayout(): void {
         const canvasTransform = this.canvasNode?.getComponent(UITransform);
         const canvasWidth = canvasTransform?.contentSize.width ?? 720;
@@ -354,26 +842,366 @@ export class HomeSceneRoot extends Component {
         const scale = Math.min(canvasWidth / 720, canvasHeight / 1280);
         const top = canvasHeight / 2;
         const bottom = -canvasHeight / 2;
-        const panelWidth = Math.min(canvasWidth - 40 * scale, 648 * scale);
+        const panelWidth = Math.min(canvasWidth - HOME_UI.shellSideInset * 2 * scale, 648 * scale);
+        const prototypeViewportWidth = HOME_UI.prototypeViewportWidth;
+        const prototypeViewportHeight = HOME_UI.prototypeViewportHeight;
+        const prototypeScale = Math.min(canvasWidth / prototypeViewportWidth, canvasHeight / prototypeViewportHeight);
+        const isGardenPage = this.isGardenPageLayout();
+        const isShowcasePage = this.isShowcasePageLayout();
+        const isInventoryPage = this.isInventoryPageLayout();
+        const isCodexPage = this.isCodexPageLayout();
+        const isLeaderboardPage = this.isLeaderboardPageLayout();
+        const isHomePage = this.runtime?.currentPage === 'home';
+        const codexGardenActive = this.runtime?.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden';
+
+        this.currencyRoot && (this.currencyRoot.active = !isGardenPage && !isShowcasePage && !isInventoryPage && !isCodexPage && !isLeaderboardPage);
+        this.chapterTabsRoot && (this.chapterTabsRoot.active = !isHomePage && !isShowcasePage && !isInventoryPage && !isLeaderboardPage);
+        this.rewardPreviewRoot && (this.rewardPreviewRoot.active = !isShowcasePage);
+        this.lockedHintRoot && (this.lockedHintRoot.active = !isGardenPage && !isShowcasePage && !isLeaderboardPage && !codexGardenActive);
+        this.primaryActionRoot && (this.primaryActionRoot.active = !isGardenPage && !isCodexPage && !isLeaderboardPage);
+
+        if (isHomePage) {
+            const prototypeUnit = prototypeScale;
+            const safeTopOffset = this.getPrototypeSafeTopOffset(canvasWidth, canvasHeight, prototypeUnit);
+            const contentWidth = 357 * prototypeUnit;
+            const topY = 18 * prototypeUnit + safeTopOffset;
+            const bottomInset = 54 * prototypeUnit;
+            const titleBandHeight = 40 * prototypeUnit;
+            const resourceBandHeight = 92 * prototypeUnit;
+            const titleGap = -5 * prototypeUnit;
+            const heroTopGap = 24 * prototypeUnit;
+            const heroBottomGap = 8 * prototypeUnit;
+            const heroWidth = 322 * prototypeUnit;
+            const nextCardWidth = 154 * prototypeUnit;
+            const nextCardHeight = 52 * prototypeUnit;
+            const taskCardWidth = 96 * prototypeUnit;
+            const taskCardHeight = 52 * prototypeUnit;
+            const actionGap = 11 * prototypeUnit;
+            const ctaWidth = 224 * prototypeUnit;
+            const ctaHeight = 48 * prototypeUnit;
+            const dotsHeight = 16 * prototypeUnit;
+            const footerGap = 10 * prototypeUnit;
+            const footerTop = canvasHeight - bottomInset - ctaHeight - footerGap - dotsHeight - footerGap - nextCardHeight;
+            const heroTop = topY + titleBandHeight + titleGap + resourceBandHeight + heroTopGap;
+            const heroHeight = Math.min(476 * prototypeUnit, footerTop - heroBottomGap - heroTop);
+            const headerHeight = titleBandHeight;
+            const statsWidth = contentWidth;
+            const statsHeight = resourceBandHeight;
+            const statsTop = topY + titleBandHeight + titleGap + statsHeight / 2;
+            const headerCenterY = top - topY - headerHeight / 2;
+            const heroCenterY = top - heroTop - heroHeight / 2;
+            const actionCardTop = footerTop;
+            const dotsTop = footerTop + nextCardHeight + footerGap;
+            const ctaTop = dotsTop + dotsHeight + footerGap;
+            this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
+            this.setNodeRect(this.headerRoot, 0, headerCenterY, contentWidth, headerHeight);
+            this.setNodeRect(this.currencyRoot, 0, top - statsTop - statsHeight / 2, statsWidth, statsHeight);
+            this.setNodeRect(this.gardenHeroRoot, 0, heroCenterY, heroWidth, heroHeight);
+            this.setNodeRect(this.chapterTabsRoot, 0, bottom - 120 * prototypeUnit, 1, 1);
+            this.setNodeRect(this.levelRailRoot, -(taskCardWidth + actionGap) / 2, top - actionCardTop - nextCardHeight / 2, nextCardWidth, nextCardHeight);
+            this.setNodeRect(this.rewardPreviewRoot, (nextCardWidth + actionGap) / 2, top - actionCardTop - taskCardHeight / 2, taskCardWidth, taskCardHeight);
+            this.setNodeRect(this.lockedHintRoot, 0, top - dotsTop - dotsHeight / 2, 80 * prototypeUnit, dotsHeight);
+            this.setNodeRect(this.primaryActionRoot, 0, top - ctaTop - ctaHeight / 2, ctaWidth, ctaHeight);
+            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
+
+            this.placeHeaderLabels(contentWidth, headerHeight);
+            this.placeHeroLabels(contentWidth, heroHeight, prototypeUnit);
+            this.placeSimpleLabel(this.actionLabel, ctaWidth, ctaHeight, { x: 0, y: 0, width: ctaWidth, height: ctaHeight }, 24 * scale, 32 * scale, true, 1, COLORS.text);
+            this.applyPageLayerOrder();
+            return;
+        }
+
+        if (isShowcasePage) {
+            const safeTopOffset = this.getPrototypeSafeTopOffset(canvasWidth, canvasHeight, prototypeScale);
+            const headerHeight = 56 * prototypeScale;
+            const pageWidth = (prototypeViewportWidth - 20) * prototypeScale;
+            const topY = 18 * prototypeScale + safeTopOffset;
+            const artY = topY + 42 * prototypeScale;
+            const panelHeight = 126 * prototypeScale;
+            const panelGap = 10 * prototypeScale;
+            const bottomInset = 18 * prototypeScale;
+            const heroMinHeight = 328 * prototypeScale;
+            const heroHeight = Math.max(heroMinHeight, canvasHeight - artY - panelHeight - panelGap - bottomInset);
+            const headerCenterY = top - topY - headerHeight / 2;
+            const heroCenterY = top - artY - heroHeight / 2;
+            const panelTop = artY + heroHeight + panelGap;
+            const panelCenterY = top - panelTop - panelHeight / 2;
+            this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
+            this.setNodeRect(this.headerRoot, 0, headerCenterY, pageWidth, headerHeight);
+            this.setNodeRect(this.currencyRoot, 0, top + 300 * scale, panelWidth, 1);
+            this.setNodeRect(this.gardenHeroRoot, 0, heroCenterY, pageWidth, heroHeight);
+            this.setNodeRect(this.chapterTabsRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.rewardPreviewRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.lockedHintRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.levelRailRoot, 0, panelCenterY, (prototypeViewportWidth - 36) * prototypeScale, panelHeight);
+            this.setNodeRect(this.primaryActionRoot, 194 * scale, bottom + 109 * scale, 188 * scale, 42 * scale);
+            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
+
+            this.placeHeaderLabels(pageWidth, headerHeight);
+            this.placeHeroLabels(pageWidth, heroHeight, prototypeScale);
+            this.placeSimpleLabel(
+                this.levelRailLabel,
+                (prototypeViewportWidth - 36) * prototypeScale,
+                panelHeight,
+                {
+                    x: 16 * prototypeScale,
+                    y: 34 * prototypeScale,
+                    width: 220 * prototypeScale,
+                    height: 24 * prototypeScale,
+                },
+                17 * prototypeScale,
+                22 * prototypeScale,
+                true,
+                0,
+                COLORS.text,
+            );
+            this.applyPageLayerOrder();
+            return;
+        }
+
+        if (isInventoryPage) {
+            const headerHeight = 96 * scale;
+            const heroHeight = 104 * scale;
+            const rowHeight = 116 * scale;
+            const gap = HOME_UI.sectionGap * scale;
+            const headerCenterY = top - HOME_UI.shellTopInset * scale - headerHeight / 2;
+            const heroTop = top - HOME_UI.shellTopInset * scale - headerHeight - gap;
+            const heroCenterY = heroTop - heroHeight / 2;
+            const row1Top = heroTop - heroHeight - gap;
+            const row2Top = row1Top - rowHeight - gap;
+            const row3Top = row2Top - rowHeight - gap;
+            this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
+            this.setNodeRect(this.headerRoot, 0, headerCenterY, panelWidth, headerHeight);
+            this.setNodeRect(this.currencyRoot, 0, top + 300 * scale, panelWidth, 1);
+            this.setNodeRect(this.gardenHeroRoot, 0, heroCenterY, panelWidth, heroHeight);
+            this.setNodeRect(this.chapterTabsRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.levelRailRoot, 0, row1Top - rowHeight / 2, panelWidth, rowHeight);
+            this.setNodeRect(this.rewardPreviewRoot, 0, row2Top - rowHeight / 2, panelWidth, rowHeight);
+            this.setNodeRect(this.lockedHintRoot, 0, row3Top - rowHeight / 2, panelWidth, rowHeight);
+            this.setNodeRect(this.primaryActionRoot, 0, bottom + 34 * scale, panelWidth, 84 * scale);
+            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
+
+            this.placeHeaderLabels(panelWidth, headerHeight);
+            this.placeHeroLabels(panelWidth, heroHeight, scale);
+            this.placeSimpleLabel(this.levelRailLabel, panelWidth, rowHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.rewardLabel, panelWidth, rowHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.lockedHintLabel, panelWidth, rowHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.actionLabel, panelWidth, 84 * scale, { x: 0, y: 0, width: panelWidth, height: 84 * scale }, 24 * scale, 32 * scale, true, 1, COLORS.text);
+            this.applyPageLayerOrder();
+            return;
+        }
+
+        if (isCodexPage) {
+            const safeTopOffset = this.getPrototypeSafeTopOffset(canvasWidth, canvasHeight, prototypeScale);
+            const contentWidth = (prototypeViewportWidth - HOME_UI.shellSideInset * 2) * prototypeScale;
+            const headerHeight = 56 * prototypeScale;
+            const summaryHeight = 108 * prototypeScale;
+            const tabHeight = 38 * prototypeScale;
+            const gap = HOME_UI.sectionGap * prototypeScale;
+            const headerTop = HOME_UI.shellTopInset * prototypeScale + safeTopOffset;
+            const summaryTop = headerTop + 50 * prototypeScale;
+            const tabTop = summaryTop + summaryHeight + gap;
+            const contentTop = tabTop + tabHeight + gap;
+            const bottomInset = HOME_UI.shellBottomInset * prototypeScale;
+            const heroHeight = codexGardenActive ? 326 * prototypeScale : 136 * prototypeScale;
+            const supportHeight = codexGardenActive ? 1 * prototypeScale : 82 * prototypeScale;
+            const levelHeight = codexGardenActive
+                ? 124 * prototypeScale
+                : Math.max(92 * prototypeScale, canvasHeight - contentTop - heroHeight - gap - supportHeight - bottomInset);
+            this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
+            this.setNodeRect(this.headerRoot, 0, top - headerTop - headerHeight / 2, contentWidth, headerHeight);
+            this.setNodeRect(this.currencyRoot, 0, top + 300 * scale, panelWidth, 1);
+            this.setNodeRect(this.gardenHeroRoot, 0, top - summaryTop - summaryHeight / 2, contentWidth, summaryHeight);
+            this.setNodeRect(this.chapterTabsRoot, 0, top - tabTop - tabHeight / 2, contentWidth, tabHeight);
+            this.setNodeRect(this.rewardPreviewRoot, 0, top - contentTop - heroHeight / 2, contentWidth, heroHeight);
+            this.setNodeRect(this.lockedHintRoot, 0, codexGardenActive ? bottom - 200 * scale : top - (contentTop + heroHeight + gap) - supportHeight / 2, contentWidth, supportHeight);
+            this.setNodeRect(this.levelRailRoot, 0, top - (contentTop + heroHeight + gap + (codexGardenActive ? 0 : supportHeight + gap)) - levelHeight / 2, contentWidth, levelHeight);
+            this.setNodeRect(this.primaryActionRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
+            this.lockedHintRoot && (this.lockedHintRoot.active = !codexGardenActive);
+            this.placeHeaderLabels(contentWidth, headerHeight);
+            this.placeHeroLabels(contentWidth, summaryHeight, prototypeScale);
+            this.placeSimpleLabel(this.levelRailLabel, contentWidth, levelHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.rewardLabel, contentWidth, heroHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.lockedHintLabel, contentWidth, supportHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.applyPageLayerOrder();
+            return;
+        }
+
+        if (isLeaderboardPage) {
+            const safeTopOffset = this.getPrototypeSafeTopOffset(canvasWidth, canvasHeight, prototypeScale);
+            const contentWidth = (prototypeViewportWidth - HOME_UI.shellSideInset * 2) * prototypeScale;
+            const headerHeight = 56 * prototypeScale;
+            const summaryHeight = 118 * prototypeScale;
+            const gap = HOME_UI.sectionGap * prototypeScale;
+            const headerTop = HOME_UI.shellTopInset * prototypeScale + safeTopOffset;
+            const summaryTop = headerTop + 66 * prototypeScale;
+            const panelTop = summaryTop + summaryHeight + gap;
+            const ctaHeight = HOME_UI.primaryCtaHeight * prototypeScale;
+            const ctaBottom = HOME_UI.shellBottomInset * prototypeScale;
+            const bottomInset = ctaBottom + ctaHeight + gap;
+            const panelHeight = Math.max(240 * prototypeScale, canvasHeight - panelTop - bottomInset);
+            this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
+            this.setNodeRect(this.headerRoot, 0, top - headerTop - headerHeight / 2, contentWidth, headerHeight);
+            this.setNodeRect(this.currencyRoot, 0, top + 300 * scale, panelWidth, 1);
+            this.setNodeRect(this.gardenHeroRoot, 0, top - summaryTop - summaryHeight / 2, contentWidth, summaryHeight);
+            this.setNodeRect(this.chapterTabsRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.levelRailRoot, 0, top - panelTop - panelHeight / 2, contentWidth, panelHeight);
+            this.setNodeRect(this.rewardPreviewRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.lockedHintRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.primaryActionRoot, 0, bottom + ctaBottom + ctaHeight / 2, contentWidth, ctaHeight);
+            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
+
+            this.placeHeaderLabels(contentWidth, headerHeight);
+            this.placeHeroLabels(contentWidth, summaryHeight, prototypeScale);
+            this.placeSimpleLabel(this.levelRailLabel, contentWidth, panelHeight, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.actionLabel, contentWidth, ctaHeight, { x: 0, y: 0, width: contentWidth, height: ctaHeight }, 18 * prototypeScale, 24 * prototypeScale, true, 1, COLORS.text);
+            this.applyPageLayerOrder();
+            return;
+        }
+
+        if (isGardenPage) {
+            const safeTopOffset = this.getPrototypeSafeTopOffset(canvasWidth, canvasHeight, prototypeScale);
+            const contentWidth = (prototypeViewportWidth - HOME_UI.shellSideInset * 2) * prototypeScale;
+            const headerHeight = 102 * prototypeScale;
+            const themesHeight = 80 * prototypeScale;
+            const supportHeight = 96 * prototypeScale;
+            const progressHeight = 84 * prototypeScale;
+            const sectionGap = HOME_UI.compactGap * prototypeScale;
+            const bottomInset = HOME_UI.shellBottomInset * prototypeScale;
+            const headerTop = HOME_UI.shellTopInset * prototypeScale + safeTopOffset;
+            const heroTop = 66 * prototypeScale + safeTopOffset;
+            const heroMinHeight = 376 * prototypeScale;
+            const heroMaxHeight = 376 * prototypeScale;
+            const heroHeight = Math.max(
+                heroMinHeight,
+                Math.min(heroMaxHeight, canvasHeight - heroTop - themesHeight - supportHeight - progressHeight - sectionGap * 2 - bottomInset),
+            );
+            const tabsTop = heroTop + heroHeight + sectionGap;
+            const supportTop = tabsTop + themesHeight + sectionGap;
+            const progressTop = supportTop + supportHeight + sectionGap;
+            const headerCenterY = top - headerTop - headerHeight / 2;
+            const heroCenterY = top - heroTop - heroHeight / 2;
+            const tabsCenterY = top - tabsTop - themesHeight / 2;
+            const supportCenterY = top - supportTop - supportHeight / 2;
+            const progressCenterY = top - progressTop - progressHeight / 2;
+            this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
+            this.setNodeRect(this.headerRoot, 0, headerCenterY, contentWidth, headerHeight);
+            this.setNodeRect(this.currencyRoot, 0, top + 300 * scale, panelWidth, 1);
+            this.setNodeRect(this.gardenHeroRoot, 0, heroCenterY, contentWidth, heroHeight);
+            this.setNodeRect(this.chapterTabsRoot, 0, tabsCenterY, contentWidth, themesHeight);
+            this.setNodeRect(this.rewardPreviewRoot, 0, supportCenterY, contentWidth, supportHeight);
+            this.setNodeRect(this.lockedHintRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.levelRailRoot, 0, progressCenterY, contentWidth, progressHeight);
+            this.setNodeRect(this.primaryActionRoot, 0, bottom - 200 * scale, panelWidth, 1);
+            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
+
+            this.placeHeaderLabels(contentWidth, headerHeight);
+            this.placeHeroLabels(contentWidth, heroHeight, prototypeScale);
+            this.placeSimpleLabel(
+                this.levelRailLabel,
+                contentWidth,
+                progressHeight,
+                { x: 16 * prototypeScale, y: 36 * prototypeScale, width: 120 * prototypeScale, height: 20 * prototypeScale },
+                17 * prototypeScale,
+                22 * prototypeScale,
+                true,
+                0,
+                COLORS.text,
+            );
+            this.placeSimpleLabel(
+                this.rewardLabel,
+                contentWidth,
+                supportHeight,
+                { x: 90 * prototypeScale, y: 15 * prototypeScale, width: 140 * prototypeScale, height: 18 * prototypeScale },
+                12 * prototypeScale,
+                18 * prototypeScale,
+                true,
+                0,
+                COLORS.text,
+            );
+            this.applyPageLayerOrder();
+            return;
+        }
 
         this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
         this.setNodeRect(this.headerRoot, 0, top - 86 * scale, panelWidth, 96 * scale);
         this.setNodeRect(this.currencyRoot, 0, top - 182 * scale, panelWidth, 82 * scale);
         this.setNodeRect(this.gardenHeroRoot, 0, top - 398 * scale, panelWidth, 304 * scale);
-        this.setNodeRect(this.chapterTabsRoot, 0, top - 592 * scale, panelWidth, 62 * scale);
-        this.setNodeRect(this.levelRailRoot, 0, bottom + 354 * scale, panelWidth, 122 * scale);
-        this.setNodeRect(this.rewardPreviewRoot, 0, bottom + 228 * scale, panelWidth, 92 * scale);
-        this.setNodeRect(this.lockedHintRoot, 0, bottom + 136 * scale, panelWidth, 82 * scale);
-        this.setNodeRect(this.primaryActionRoot, 0, bottom + 34 * scale, panelWidth, 84 * scale);
+        this.setNodeRect(this.chapterTabsRoot, 0, top - (isGardenPage ? 672 : 592) * scale, panelWidth, (isGardenPage ? 80 : 62) * scale);
+        this.setNodeRect(this.levelRailRoot, 0, isGardenPage ? top - 972 * scale : bottom + 354 * scale, panelWidth, (isGardenPage ? 84 : 122) * scale);
+        this.setNodeRect(this.rewardPreviewRoot, 0, isGardenPage ? top - 768 * scale : bottom + 228 * scale, panelWidth, 92 * scale);
+        this.setNodeRect(this.lockedHintRoot, 0, isGardenPage ? top - 872 * scale : bottom + 136 * scale, panelWidth, (isGardenPage ? 96 : 82) * scale);
+        this.setNodeRect(this.primaryActionRoot, 0, isGardenPage ? bottom - 220 * scale : bottom + 34 * scale, panelWidth, isGardenPage ? 1 : 84 * scale);
         this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
 
+        this.lockedHintRoot && (this.lockedHintRoot.active = true);
+        this.primaryActionRoot && (this.primaryActionRoot.active = true);
+
         this.placeHeaderLabels(panelWidth, 96 * scale);
-        this.placeHeroLabels(panelWidth, 304 * scale, scale);
-        this.placeSimpleLabel(this.levelRailLabel, panelWidth, 122 * scale, { x: 22 * scale, y: 18 * scale, width: panelWidth - 44 * scale, height: 84 * scale }, 19 * scale, 28 * scale, true, 0, COLORS.text);
-        this.placeSimpleLabel(this.rewardLabel, panelWidth, 92 * scale, { x: 24 * scale, y: 18 * scale, width: panelWidth - 48 * scale, height: 56 * scale }, 17 * scale, 26 * scale, true, 0, COLORS.text);
-        this.placeSimpleLabel(this.lockedHintLabel, panelWidth, 82 * scale, { x: 24 * scale, y: 16 * scale, width: panelWidth - 48 * scale, height: 50 * scale }, 15 * scale, 24 * scale, true, 0, COLORS.subText);
+        this.placeHeroLabels(panelWidth, (isGardenPage ? 376 : 304) * scale, scale);
+        this.placeSimpleLabel(
+            this.levelRailLabel,
+            panelWidth,
+            (isGardenPage ? 84 : 122) * scale,
+            isGardenPage
+                ? { x: 20 * scale, y: 14 * scale, width: panelWidth - 184 * scale, height: 56 * scale }
+                : { x: 22 * scale, y: 18 * scale, width: panelWidth - 44 * scale, height: 84 * scale },
+            isGardenPage ? 15 * scale : 19 * scale,
+            isGardenPage ? 22 * scale : 28 * scale,
+            true,
+            0,
+            COLORS.text,
+        );
+        this.placeSimpleLabel(
+            this.rewardLabel,
+            panelWidth,
+            (isGardenPage ? 96 : 92) * scale,
+            isGardenPage
+                ? { x: 22 * scale, y: 18 * scale, width: panelWidth - 44 * scale, height: 60 * scale }
+                : { x: 24 * scale, y: 18 * scale, width: panelWidth - 48 * scale, height: 56 * scale },
+            isGardenPage ? 14 * scale : 17 * scale,
+            isGardenPage ? 20 * scale : 26 * scale,
+            true,
+            0,
+            COLORS.text,
+        );
+        this.placeSimpleLabel(
+            this.lockedHintLabel,
+            panelWidth,
+            (isGardenPage ? 96 : 82) * scale,
+            isGardenPage
+                ? { x: 22 * scale, y: 18 * scale, width: panelWidth - 44 * scale, height: 60 * scale }
+                : { x: 24 * scale, y: 16 * scale, width: panelWidth - 48 * scale, height: 50 * scale },
+            isGardenPage ? 14 * scale : 15 * scale,
+            isGardenPage ? 20 * scale : 24 * scale,
+            true,
+            0,
+            COLORS.subText,
+        );
         this.placeSimpleLabel(this.actionLabel, panelWidth, 84 * scale, { x: 0, y: 0, width: panelWidth, height: 84 * scale }, 24 * scale, 32 * scale, true, 1, COLORS.text);
         this.placeSimpleLabel(this.statusLabel, canvasWidth, canvasHeight, { x: canvasWidth * 0.18, y: canvasHeight * 0.29, width: canvasWidth * 0.64, height: canvasHeight * 0.32 }, 22 * scale, 32 * scale, true, 1, COLORS.text);
+        this.applyPageLayerOrder();
+    }
+
+    private applyPageLayerOrder(): void {
+        const nodes = [
+            this.bgRoot,
+            this.gardenHeroRoot,
+            this.chapterTabsRoot,
+            this.rewardPreviewRoot,
+            this.levelRailRoot,
+            this.primaryActionRoot,
+            this.currencyRoot,
+            this.headerRoot,
+            this.lockedHintRoot,
+            this.overlayRoot,
+        ];
+        nodes.forEach((node, index) => {
+            if (node?.parent) {
+                node.setSiblingIndex(index);
+            }
+        });
     }
 
     private renderLabels(): void {
@@ -403,12 +1231,192 @@ export class HomeSceneRoot extends Component {
         this.lockedHintLabel && (this.lockedHintLabel.string = this.runtime.hintText);
         this.actionLabel && (this.actionLabel.string = this.runtime.ctaText);
         this.statusLabel && (this.statusLabel.string = this.overlayText);
+        if (this.runtime.currentPage === 'home') {
+            this.subTitleLabel && (this.subTitleLabel.node.active = false);
+            this.titleLabel && (this.titleLabel.node.active = true);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = true);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = true);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = true);
+            this.levelRailLabel && (this.levelRailLabel.node.active = false);
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = false);
+            this.actionLabel && (this.actionLabel.node.active = true);
+        } else if (this.runtime.currentPage === 'garden') {
+            this.subTitleLabel && (this.subTitleLabel.node.active = true);
+            this.titleLabel && (this.titleLabel.node.active = true);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = true);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = true);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            this.levelRailLabel && (this.levelRailLabel.string = this.buildGardenMainProgressText());
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            if (this.lockedHintLabel) {
+                this.lockedHintLabel.string = this.runtime.hintText;
+                this.lockedHintLabel.node.active = false;
+            }
+            if (this.actionLabel) {
+                this.actionLabel.string = '';
+                this.actionLabel.node.active = false;
+            }
+        } else if (this.runtime.currentPage === 'showcase') {
+            this.subTitleLabel && (this.subTitleLabel.node.active = false);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            this.levelRailLabel && (this.levelRailLabel.string = this.getShowcasePanelTitle(this.runtime.gardenPage));
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = false);
+            this.actionLabel && (this.actionLabel.node.active = false);
+        } else if (this.runtime.currentPage === 'inventory') {
+            this.levelRailLabel && (this.levelRailLabel.node.active = false);
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = false);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+        } else if (this.runtime.currentPage === 'codex') {
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            this.levelRailLabel && (this.levelRailLabel.node.active = false);
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = false);
+            this.actionLabel && (this.actionLabel.node.active = false);
+        } else if (this.runtime.currentPage === 'leaderboard') {
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            this.levelRailLabel && (this.levelRailLabel.node.active = false);
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = false);
+            this.actionLabel && (this.actionLabel.node.active = true);
+        } else if (this.isCodexGardenLayout()) {
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            this.levelRailLabel && (this.levelRailLabel.node.active = false);
+        } else {
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = true);
+            this.actionLabel && (this.actionLabel.node.active = true);
+        }
+        if (this.levelRailLabel) {
+            const compact = this.runtime.currentPage === 'leaderboard' || this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'inventory';
+            this.levelRailLabel.fontSize = compact ? 13 : 19;
+            this.levelRailLabel.lineHeight = compact ? 18 : 28;
+            if (this.runtime.currentPage === 'garden') {
+                this.levelRailLabel.fontSize = 15;
+                this.levelRailLabel.lineHeight = 22;
+            } else if (this.runtime.currentPage === 'showcase') {
+                this.levelRailLabel.fontSize = 17;
+                this.levelRailLabel.lineHeight = 22;
+            }
+        }
+        if (this.rewardLabel) {
+            const compact = this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' || this.runtime.currentPage === 'inventory';
+            this.rewardLabel.fontSize = compact ? 14 : 17;
+            this.rewardLabel.lineHeight = compact ? 20 : 26;
+            if (this.runtime.currentPage === 'garden') {
+                this.rewardLabel.fontSize = 14;
+                this.rewardLabel.lineHeight = 20;
+            }
+        }
+        if (this.lockedHintLabel) {
+            const compact = this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' || this.runtime.currentPage === 'inventory';
+            this.lockedHintLabel.fontSize = compact ? 13 : 15;
+            this.lockedHintLabel.lineHeight = compact ? 18 : 24;
+            if (this.runtime.currentPage === 'garden') {
+                this.lockedHintLabel.fontSize = 14;
+                this.lockedHintLabel.lineHeight = 20;
+            }
+        }
         this.renderStatLabels();
+        this.renderHeaderActionLabels();
+        this.renderGardenHeroActionLabels();
         this.renderTabLabels();
+        this.renderGardenThemeLabels();
+        this.renderCodexTabLabels();
+        this.renderCodexGardenLabels();
+        this.renderHomeCardLabels();
+        this.renderGardenSupportLabels();
+        this.renderShowcaseActionLabels();
+        this.renderInventoryLabels();
+        this.renderCodexPageLabels();
+        this.renderLeaderboardLabels();
+    }
+
+    private renderHomeCardLabels(): void {
+        const isHomePage = !!this.runtime && this.runtime.currentPage === 'home';
+        const names: Array<{ parent: Node | null; name: string }> = [
+            { parent: this.levelRailRoot, name: 'HomeNextCardTitle' },
+            { parent: this.levelRailRoot, name: 'HomeNextCardAction' },
+            { parent: this.rewardPreviewRoot, name: 'HomeTaskCardTitle' },
+            { parent: this.rewardPreviewRoot, name: 'HomeTaskCardProgress' },
+            { parent: this.rewardPreviewRoot, name: 'HomeTaskCardStatus' },
+        ];
+        names.forEach(({ parent, name }) => {
+            const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
+            if (existing) {
+                existing.node.active = isHomePage;
+            }
+        });
+        if (!isHomePage || !this.runtime || !this.levelRailRoot || !this.rewardPreviewRoot) {
+            return;
+        }
+
+        const levelSize = this.getNodeSize(this.levelRailRoot);
+        const levelUnit = levelSize.width / 154;
+        const nextTitle = this.ensureRuntimeLabel(this.levelRailRoot, 'HomeNextCardTitle');
+        this.placeSimpleLabel(
+            nextTitle,
+            levelSize.width,
+            levelSize.height,
+            { x: 18 * levelUnit, y: 16 * levelUnit, width: 88 * levelUnit, height: 20 * levelUnit },
+            14 * levelUnit,
+            18 * levelUnit,
+            true,
+            0,
+            new Color(113, 85, 42, 255),
+        );
+        nextTitle.string = '\u53bb\u82b1\u623f';
+        const nextAction = this.ensureRuntimeLabel(this.levelRailRoot, 'HomeNextCardAction');
+        nextAction.node.active = false;
+        nextAction.string = '';
+
+        const taskSize = this.getNodeSize(this.rewardPreviewRoot);
+        const taskUnit = taskSize.width / 96;
+        const claimable = this.runtime.dailyTask.claimableReward.count > 0;
+        const taskTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'HomeTaskCardTitle');
+        this.placeSimpleLabel(
+            taskTitle,
+            taskSize.width,
+            taskSize.height,
+            { x: 14 * taskUnit, y: 16 * taskUnit, width: 34 * taskUnit, height: 18 * taskUnit },
+            12 * taskUnit,
+            16 * taskUnit,
+            true,
+            0,
+            COLORS.text,
+        );
+        taskTitle.string = '\u4efb\u52a1';
+        const taskProgress = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'HomeTaskCardProgress');
+        this.placeSimpleLabel(
+            taskProgress,
+            taskSize.width,
+            taskSize.height,
+            { x: taskSize.width - 28 * taskUnit, y: 13 * taskUnit, width: 14 * taskUnit, height: 22 * taskUnit },
+            18 * taskUnit,
+            18 * taskUnit,
+            true,
+            1,
+            claimable ? new Color(236, 176, 46, 255) : new Color(158, 203, 127, 255),
+        );
+        taskProgress.string = claimable ? '\u25cf' : '\u2022';
+        const taskStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'HomeTaskCardStatus');
+        taskStatus.node.active = false;
+        taskStatus.string = '';
     }
 
     private renderDecorations(): void {
-        if (!this.runtime) {
+        if (!this.isComponentAlive() || !this.runtime) {
             return;
         }
 
@@ -437,13 +1445,241 @@ export class HomeSceneRoot extends Component {
     }
 
     private drawHeaderCard(): void {
-        if (!this.headerRoot) {
+        if (!this.headerRoot || !this.runtime) {
             return;
         }
         const graphics = this.headerRoot.getComponent(Graphics) ?? this.headerRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.headerRoot);
         graphics.clear();
+
+        if (this.runtime.currentPage === 'home') {
+            const unit = size.width / 357;
+            const systemSize = 32 * unit;
+            const systemX = -size.width / 2 + 2 * unit;
+            const systemY = size.height / 2 - 18 * unit - systemSize;
+            this.fillRoundRect(
+                graphics,
+                systemX,
+                systemY,
+                systemSize,
+                systemSize,
+                systemSize / 2,
+                new Color(255, 255, 255, 228),
+                new Color(231, 219, 203, 210),
+            );
+            this.drawHomeSettingsIcon(graphics, systemX + systemSize / 2, systemY + systemSize / 2, unit);
+            this.headerActionRects = [
+                {
+                    key: 'system',
+                    rect: {
+                        x: systemX + size.width / 2,
+                        y: size.height / 2 - systemY - systemSize,
+                        width: systemSize,
+                        height: systemSize,
+                    },
+                },
+            ];
+            return;
+        }
+
+        if (
+            this.runtime.currentPage === 'garden' ||
+            this.runtime.currentPage === 'showcase' ||
+            this.runtime.currentPage === 'inventory' ||
+            this.runtime.currentPage === 'codex' ||
+            this.runtime.currentPage === 'leaderboard'
+        ) {
+            const headerScale =
+                this.runtime.currentPage === 'showcase'
+                    ? Math.min(size.width / 373, size.height / 58)
+                    : this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard'
+                      ? Math.min(size.width / 357, size.height / 56)
+                    : this.runtime.currentPage === 'garden'
+                      ? Math.min(size.width / 357, size.height / 108)
+                      : Math.min(size.width / 648, size.height / 96);
+            const leftKey: HeaderActionKey = this.runtime.currentPage === 'garden' || this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' ? 'home' : 'back';
+            const leftRect = {
+                x: this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' ? 0 : 6 * headerScale,
+                y: this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' ? 0 : 18 * headerScale,
+                width: this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' ? 46 * headerScale : 56 * headerScale,
+                height: this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' ? 46 * headerScale : 56 * headerScale,
+            };
+            const systemRect = {
+                x: size.width - 124 * headerScale,
+                y: this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard' ? 6 * headerScale : 18 * headerScale,
+                width: 110 * headerScale,
+                height: 34 * headerScale,
+            };
+            if (this.runtime.currentPage === 'showcase') {
+                const titleWidth = 220 * headerScale;
+                const titleX = (size.width - titleWidth) / 2;
+                const chipWidth = 104 * headerScale;
+                const chipX = titleX + 58 * headerScale;
+                const showcaseLeftRect = {
+                    x: 2 * headerScale,
+                    y: 2 * headerScale,
+                    width: 42 * headerScale,
+                    height: 42 * headerScale,
+                };
+                this.fillRoundRect(
+                    graphics,
+                    titleX - size.width / 2,
+                    size.height / 2 - 2 * headerScale - 30 * headerScale,
+                    titleWidth,
+                    30 * headerScale,
+                    15 * headerScale,
+                    HOME_UI.softGhost,
+                    new Color(233, 222, 206, 180),
+                );
+                this.fillRoundRect(
+                    graphics,
+                    chipX - size.width / 2,
+                    size.height / 2 - 36 * headerScale - 22 * headerScale,
+                    chipWidth,
+                    22 * headerScale,
+                    11 * headerScale,
+                    HOME_UI.warmChip,
+                    new Color(233, 222, 206, 180),
+                );
+                this.fillRoundRect(
+                    graphics,
+                    -size.width / 2 + showcaseLeftRect.x,
+                    size.height / 2 - showcaseLeftRect.y - showcaseLeftRect.height,
+                    showcaseLeftRect.width,
+                    showcaseLeftRect.height,
+                    21 * headerScale,
+                    COLORS.card,
+                    COLORS.border,
+                );
+                this.fillRoundRect(
+                    graphics,
+                    -size.width / 2 + systemRect.x,
+                    size.height / 2 - systemRect.y - systemRect.height,
+                    systemRect.width,
+                    systemRect.height,
+                    17 * headerScale,
+                    new Color(244, 240, 233, 255),
+                    new Color(227, 216, 198, 218),
+                );
+                const bubbleX = -size.width / 2 + systemRect.x;
+                const bubbleY = size.height / 2 - systemRect.y - systemRect.height;
+                graphics.fillColor = new Color(255, 255, 255, 210);
+                graphics.circle(bubbleX + 24 * headerScale, bubbleY + 17 * headerScale, 3 * headerScale);
+                graphics.circle(bubbleX + 36 * headerScale, bubbleY + 17 * headerScale, 3 * headerScale);
+                graphics.circle(bubbleX + 48 * headerScale, bubbleY + 17 * headerScale, 3 * headerScale);
+                graphics.fill();
+                graphics.strokeColor = new Color(255, 255, 255, 220);
+                graphics.lineWidth = Math.max(1.2, 2 * headerScale);
+                graphics.circle(bubbleX + 86 * headerScale, bubbleY + 17 * headerScale, 10 * headerScale);
+                graphics.stroke();
+                this.drawHeaderCircleGlyph(
+                    graphics,
+                    'back',
+                    -size.width / 2 + showcaseLeftRect.x + showcaseLeftRect.width / 2,
+                    size.height / 2 - showcaseLeftRect.y - showcaseLeftRect.height / 2,
+                    headerScale,
+                );
+                this.headerActionRects = [
+                    { key: 'back', rect: showcaseLeftRect },
+                    { key: 'system', rect: systemRect },
+                ];
+                return;
+            }
+            const isCollectionHeader = this.runtime.currentPage === 'codex' || this.runtime.currentPage === 'leaderboard';
+            const pillWidth = isCollectionHeader ? 116 * headerScale : this.runtime.currentPage === 'garden' ? 110 * headerScale : this.runtime.currentPage === 'inventory' ? 92 * headerScale : 0;
+            if (pillWidth > 0) {
+                this.fillRoundRect(
+                    graphics,
+                    -pillWidth / 2,
+                    size.height / 2 - (isCollectionHeader ? 30 : 52) * headerScale,
+                    pillWidth,
+                    22 * headerScale,
+                    11 * headerScale,
+                    isCollectionHeader ? HOME_UI.blushChip : new Color(242, 236, 226, 228),
+                    new Color(223, 212, 194, 188),
+                );
+            }
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2 + leftRect.x,
+                size.height / 2 - leftRect.y - leftRect.height,
+                leftRect.width,
+                leftRect.height,
+                28 * headerScale,
+                COLORS.card,
+                COLORS.border,
+            );
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2 + systemRect.x,
+                size.height / 2 - systemRect.y - systemRect.height,
+                systemRect.width,
+                systemRect.height,
+                17 * headerScale,
+                new Color(244, 240, 233, 255),
+                new Color(227, 216, 198, 218),
+            );
+            const bubbleX = -size.width / 2 + systemRect.x;
+            const bubbleY = size.height / 2 - systemRect.y - systemRect.height;
+            graphics.fillColor = new Color(255, 255, 255, 210);
+            graphics.circle(bubbleX + 24 * headerScale, bubbleY + 17 * headerScale, 3 * headerScale);
+            graphics.circle(bubbleX + 36 * headerScale, bubbleY + 17 * headerScale, 3 * headerScale);
+            graphics.circle(bubbleX + 48 * headerScale, bubbleY + 17 * headerScale, 3 * headerScale);
+            graphics.fill();
+            graphics.strokeColor = new Color(255, 255, 255, 220);
+            graphics.lineWidth = Math.max(1.2, 2 * headerScale);
+            graphics.circle(bubbleX + 86 * headerScale, bubbleY + 17 * headerScale, 10 * headerScale);
+            graphics.stroke();
+            this.drawHeaderCircleGlyph(
+                graphics,
+                leftKey,
+                -size.width / 2 + leftRect.x + leftRect.width / 2,
+                size.height / 2 - leftRect.y - leftRect.height / 2,
+                headerScale,
+            );
+
+            this.headerActionRects = [
+                { key: leftKey, rect: leftRect },
+                { key: 'system', rect: systemRect },
+            ];
+            return;
+        }
         this.fillRoundRect(graphics, -78, size.height / 2 - 40, 156, 30, 15, new Color(255, 250, 242, 214), COLORS.border);
+
+        const actionWidth = 76;
+        const actionHeight = 26;
+        const gap = 8;
+        const startX = size.width / 2 - 26 - actionWidth * 2 - gap;
+        const y = size.height / 2 - 38;
+        const actions: Array<{ key: HeaderActionKey; label: string; fill: Color; stroke: Color }> = [
+            {
+                key: 'codex',
+                label: '\u56fe\u9274',
+                fill: new Color(255, 247, 241, 255),
+                stroke: COLORS.border,
+            },
+            {
+                key: 'leaderboard',
+                label: '\u6392\u884c\u699c',
+                fill: new Color(247, 243, 234, 255),
+                stroke: COLORS.border,
+            },
+        ];
+
+        this.headerActionRects = [];
+        actions.forEach((action, index) => {
+            const x = startX + index * (actionWidth + gap);
+            this.fillRoundRect(graphics, x, y, actionWidth, actionHeight, 13, action.fill, action.stroke);
+            this.headerActionRects.push({
+                key: action.key,
+                rect: {
+                    x: x + size.width / 2,
+                    y: size.height / 2 - y,
+                    width: actionWidth,
+                    height: actionHeight,
+                },
+            });
+        });
     }
 
     private drawStatsCard(): void {
@@ -454,6 +1690,76 @@ export class HomeSceneRoot extends Component {
         const graphics = this.currencyRoot.getComponent(Graphics) ?? this.currencyRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.currencyRoot);
         graphics.clear();
+
+        if (this.runtime.currentPage === 'home') {
+            const unit = size.width / 357;
+            const sideInset = 16 * unit;
+            const gap = 8 * unit;
+            const pillHeight = 24 * unit;
+            const staminaWidth = 84 * unit;
+            const pillWidth = (size.width - sideInset * 2 - gap * 3 - staminaWidth) / 3;
+            const widths = [staminaWidth, pillWidth, pillWidth, pillWidth];
+            let cursor = -size.width / 2 + sideInset;
+            const pillsCenterY = size.height / 2 - 4 * unit - pillHeight / 2;
+            const shortcutWidth = 112 * unit;
+            const shortcutHeight = 34 * unit;
+            const shortcutTop = 38 * unit;
+            const shortcutGap = 16 * unit;
+            const shortcutStartX = -(shortcutWidth * 2 + shortcutGap) / 2;
+            const shortcutY = size.height / 2 - shortcutTop - shortcutHeight;
+
+            widths.forEach((width, index) => {
+                this.fillRoundRect(
+                    graphics,
+                    cursor,
+                    pillsCenterY - pillHeight / 2,
+                    width,
+                    pillHeight,
+                    pillHeight / 2,
+                    new Color(255, 255, 255, 235),
+                    new Color(225, 219, 207, 230),
+                );
+                const centerX = cursor + 13 * unit;
+                this.drawHomeStatIcon(graphics, index, centerX, pillsCenterY, unit);
+                cursor += width + gap;
+            });
+            this.homeResourceActionRects = [];
+            [
+                { key: 'codex' as HeaderActionKey, x: shortcutStartX },
+                { key: 'leaderboard' as HeaderActionKey, x: shortcutStartX + shortcutWidth + shortcutGap },
+            ].forEach((action) => {
+                const fill = action.key === 'codex' ? new Color(255, 246, 232, 236) : new Color(246, 249, 239, 236);
+                const stroke = action.key === 'codex' ? new Color(232, 210, 178, 226) : new Color(208, 223, 198, 226);
+                this.fillRoundRect(
+                    graphics,
+                    action.x,
+                    shortcutY,
+                    shortcutWidth,
+                    shortcutHeight,
+                    16 * unit,
+                    fill,
+                    stroke,
+                );
+                this.drawHomeHeaderShortcutIcon(
+                    graphics,
+                    action.key === 'codex' ? 'codex' : 'leaderboard',
+                    action.x + 22 * unit,
+                    shortcutY + shortcutHeight / 2,
+                    unit * 1.06,
+                );
+                this.homeResourceActionRects.push({
+                    key: action.key,
+                    rect: {
+                        x: action.x + size.width / 2,
+                        y: shortcutTop,
+                        width: shortcutWidth,
+                        height: shortcutHeight,
+                    },
+                });
+            });
+            return;
+        }
+
         this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 30, COLORS.card, COLORS.border);
 
         const gap = 10;
@@ -461,7 +1767,7 @@ export class HomeSceneRoot extends Component {
         const staminaWidth = (size.width - 44 - gap * 3) * 0.29;
         const pillWidth = (size.width - 44 - staminaWidth - gap * 3) / 3;
         const widths = [staminaWidth, pillWidth, pillWidth, pillWidth];
-        const fills = [COLORS.warning, COLORS.cardSoft, COLORS.cardSoft, COLORS.cardSoft];
+        const fills = [COLORS.warning, HOME_UI.blushChip, HOME_UI.warmChip, HOME_UI.mintChip];
         let cursor = -size.width / 2 + 22;
 
         widths.forEach((width, index) => {
@@ -481,31 +1787,249 @@ export class HomeSceneRoot extends Component {
         const graphics = this.gardenHeroRoot.getComponent(Graphics) ?? this.gardenHeroRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.gardenHeroRoot);
         graphics.clear();
-        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 32, COLORS.card, COLORS.border);
-        const pageFill =
-            this.runtime.currentPage === 'garden'
-                ? COLORS.accentGreen
-                : this.runtime.currentPage === 'challenge'
-                  ? COLORS.warning
-                  : this.runtime.currentPage === 'codex'
-                    ? COLORS.accentPink
-                    : COLORS.cardSoft;
-        this.fillRoundRect(graphics, -size.width / 2 + 20, -size.height / 2 + 110, size.width - 40, 146, 28, pageFill, COLORS.border);
-        const chipLabel =
-            this.runtime.currentPage === 'garden'
-                ? '\u82b1\u623f'
-                : this.runtime.currentPage === 'challenge'
-                  ? '\u8bd5\u70bc'
-                  : this.runtime.currentPage === 'codex'
-                    ? '\u56fe\u9274'
-                    : '\u4e3b\u9875';
-        this.fillRoundRect(graphics, -size.width / 2 + 24, size.height / 2 - 38, 96, 22, 11, COLORS.warning, new Color(236, 205, 135, 228));
+        if (this.runtime.currentPage !== 'garden') {
+            this.hideGardenElementThumbnails();
+        }
+        this.codexTabRects = [];
+        this.gardenHeroActionRects = [];
+        this.homeResourceActionRects = [];
+        this.homeHeroShortcutRects = [];
+        this.codexGardenHeroActionRects = [];
+        this.showcaseActionRects = [];
+        this.gardenSunBottleRect = null;
+        this.inventoryClearRect = null;
 
-        graphics.fillColor = new Color(193, 170, 135, 36);
-        graphics.ellipse(size.width / 2 - 126, -12, 88, 18);
-        graphics.fill();
-        drawSunflowerFaceArt(graphics, size.width / 2 - 126, 8, 120, false, 0.4);
-        drawSunflowerFaceArt(graphics, size.width / 2 - 168, -14, 84, true, 0.9);
+        if (this.runtime.currentPage === 'home') {
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 30, new Color(252, 247, 240, 255), new Color(236, 228, 213, 255));
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2 + 6 * (size.width / 281),
+                -size.height / 2 + 6 * (size.width / 281),
+                size.width - 12 * (size.width / 281),
+                size.height - 12 * (size.width / 281),
+                26,
+                new Color(255, 250, 244, 182),
+                new Color(246, 239, 226, 210),
+            );
+            this.drawGardenHeroScene(graphics, size, COLORS.cardSoft);
+            const unit = size.width / 309;
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2 + 10 * unit,
+                size.height / 2 - 10 * unit - 22 * unit,
+                82 * unit,
+                22 * unit,
+                11 * unit,
+                new Color(255, 255, 255, 184),
+                new Color(0, 0, 0, 0),
+            );
+            this.fillRoundRect(
+                graphics,
+                size.width / 2 - 66 * unit,
+                size.height / 2 - 10 * unit - 22 * unit,
+                56 * unit,
+                22 * unit,
+                11 * unit,
+                new Color(255, 255, 255, 184),
+                new Color(0, 0, 0, 0),
+            );
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2 + 14 * unit,
+                -size.height / 2 + 16 * unit,
+                108 * unit,
+                26 * unit,
+                13 * unit,
+                new Color(255, 255, 255, 198),
+                new Color(0, 0, 0, 0),
+            );
+            const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+            chip.node.active = false;
+            return;
+        }
+
+        if (this.runtime.currentPage === 'garden') {
+            const layout = this.getGardenHeroPrototypeLayout(size);
+            const { unit, artRect, actionX, replayY, showcaseY, progressRowY, progressRowHeight, progressBarWidth, bottleX, bottleY, bottleWidth, bottleHeight } = layout;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 32, COLORS.card, COLORS.border);
+            this.drawSecondaryActionButton(
+                graphics,
+                actionX,
+                replayY,
+                78 * unit,
+                24 * unit,
+                12 * unit,
+                new Color(249, 244, 231, 255),
+                new Color(232, 221, 198, 220),
+                false,
+            );
+            this.drawSecondaryActionButton(
+                graphics,
+                actionX,
+                showcaseY,
+                78 * unit,
+                22 * unit,
+                12 * unit,
+                new Color(245, 241, 233, 255),
+                COLORS.border,
+                false,
+            );
+            this.gardenHeroActionRects = [
+                {
+                    key: 'replay',
+                    rect: {
+                        x: actionX + size.width / 2,
+                        y: size.height / 2 - replayY,
+                        width: 78 * unit,
+                        height: 24 * unit,
+                    },
+                },
+                {
+                    key: 'showcase',
+                    rect: {
+                        x: actionX + size.width / 2,
+                        y: size.height / 2 - showcaseY,
+                        width: 78 * unit,
+                        height: 22 * unit,
+                    },
+                },
+            ];
+            this.drawGardenHeroScene(graphics, size, COLORS.accentGreen);
+            this.fillRoundRect(graphics, -size.width / 2 + 24 * unit, size.height / 2 - 100 * unit - 20 * unit, 84 * unit, 20 * unit, 10 * unit, new Color(255, 255, 255, 190), new Color(237, 226, 204, 180));
+            this.fillRoundRect(graphics, artRect.x, progressRowY, progressBarWidth, progressRowHeight, 18 * unit, new Color(255, 249, 240, 255), new Color(231, 214, 188, 220));
+            this.drawGardenPrototypeElementStrip(graphics, layout);
+            this.drawGardenPrototypeSunshineBottle(graphics, layout);
+            this.drawGardenPrototypeProgressBar(graphics, layout);
+            this.gardenSunBottleRect = {
+                x: bottleX + size.width / 2,
+                y: size.height / 2 - bottleY,
+                width: bottleWidth,
+                height: bottleHeight,
+            };
+            const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+            chip.node.active = false;
+            return;
+        }
+
+        if (this.runtime.currentPage === 'inventory') {
+            const unit = size.width / 648;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 26 * unit, COLORS.card, COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 18 * unit, 54 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            if (this.runtime.inventory?.currentFlowerId) {
+                const clearX = size.width / 2 - 86 * unit;
+                const clearY = size.height / 2 - 16 * unit - 26 * unit;
+                this.fillRoundRect(graphics, clearX, clearY, 70 * unit, 26 * unit, 13 * unit, new Color(244, 240, 232, 255), COLORS.border);
+                this.inventoryClearRect = {
+                    x: clearX + size.width / 2,
+                    y: size.height / 2 - clearY,
+                    width: 70 * unit,
+                    height: 26 * unit,
+                };
+            }
+            const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+            chip.node.active = false;
+            return;
+        }
+
+        if (this.runtime.currentPage === 'codex') {
+            const unit = Math.min(size.width / 357, size.height / 108);
+            const flowerRareCount = this.runtime.codex.flowerEntries.filter((entry) => entry.rarity === 'rare' && entry.owned).length;
+            this.hideGardenHeroArtwork();
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 26 * unit, COLORS.card, COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 18 * unit, 52 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, -size.height / 2 + 12 * unit, 106 * unit, 18 * unit, 9 * unit, new Color(255, 230, 222, 255), new Color(229, 180, 162, 220));
+            this.fillRoundRect(graphics, -size.width / 2 + 130 * unit, -size.height / 2 + 12 * unit, 116 * unit, 18 * unit, 9 * unit, new Color(255, 240, 201, 255), new Color(236, 205, 135, 228));
+            this.fillRoundRect(graphics, size.width / 2 - 76 * unit, size.height / 2 - 76 * unit, 42 * unit, 42 * unit, 18 * unit, this.runtime.codex.activeTab === 'flower' ? new Color(255, 245, 248, 255) : new Color(255, 249, 237, 255), new Color(234, 219, 198, 210));
+            if (this.runtime.codex.activeTab === 'flower') {
+                drawSunflowerFaceArt(graphics, size.width / 2 - 55 * unit, size.height / 2 - 54 * unit, 28 * unit, flowerRareCount > 0, 0.08);
+            } else {
+                this.drawGardenThemePreview(graphics, this.runtime.gardenPage.themeId, size.width / 2 - 69 * unit, size.height / 2 - 69 * unit, 28 * unit, 28 * unit, 12 * unit, true);
+            }
+            const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+            chip.node.active = false;
+            return;
+        }
+
+        if (this.runtime.currentPage === 'leaderboard') {
+            const unit = Math.min(size.width / 357, size.height / 118);
+            const statGap = 8 * unit;
+            const statWidth = (size.width - 32 * unit - statGap * 2) / 3;
+            const statY = -size.height / 2 + 12 * unit;
+            let statX = -size.width / 2 + 16 * unit;
+            this.leaderboardActionRects = [];
+            this.hideGardenHeroArtwork();
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28 * unit, COLORS.card, COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 20 * unit, 62 * unit, 20 * unit, 10 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            const refreshRect = { x: size.width - 148 * unit, y: 16 * unit, width: 60 * unit, height: 28 * unit };
+            const inviteRect = { x: size.width - 80 * unit, y: 16 * unit, width: 64 * unit, height: 28 * unit };
+            this.fillRoundRect(graphics, refreshRect.x - size.width / 2, size.height / 2 - refreshRect.y - refreshRect.height, refreshRect.width, refreshRect.height, 14 * unit, new Color(244, 240, 232, 255), COLORS.border);
+            this.fillRoundRect(graphics, inviteRect.x - size.width / 2, size.height / 2 - inviteRect.y - inviteRect.height, inviteRect.width, inviteRect.height, 14 * unit, COLORS.primary, COLORS.primaryStroke);
+            this.leaderboardActionRects.push({ key: 'refresh', rect: refreshRect }, { key: 'invite', rect: inviteRect });
+            [
+                { fill: new Color(255, 249, 232, 255), stroke: new Color(238, 211, 148, 220) },
+                { fill: new Color(245, 250, 255, 255), stroke: new Color(190, 215, 235, 220) },
+                { fill: new Color(243, 251, 241, 255), stroke: new Color(195, 224, 176, 220) },
+            ].forEach((style) => {
+                this.fillRoundRect(graphics, statX, statY, statWidth, 28 * unit, 14 * unit, style.fill, style.stroke);
+                statX += statWidth + statGap;
+            });
+            const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+            chip.node.active = false;
+            return;
+        }
+
+        if (this.runtime.currentPage === 'showcase') {
+            const unit = size.width / 373;
+            const showcaseProgress = this.getShowcaseVisualProgress(this.runtime.gardenPage);
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 34, COLORS.card, COLORS.border);
+            const artRect: RectLayout = {
+                x: -size.width / 2,
+                y: -size.height / 2,
+                width: size.width,
+                height: size.height,
+            };
+            this.fillRoundRect(graphics, artRect.x, artRect.y, artRect.width, artRect.height, 34 * unit, new Color(255, 249, 241, 255), new Color(225, 216, 198, 216));
+            this.drawGardenHeroScene(graphics, size, COLORS.accentBlue);
+            const chipTop = 14 * unit;
+            const chipHeight = 24 * unit;
+            this.fillRoundRect(
+                graphics,
+                artRect.x + 14 * unit,
+                artRect.y + artRect.height - chipTop - chipHeight,
+                78 * unit,
+                chipHeight,
+                12 * unit,
+                new Color(255, 255, 255, 228),
+                new Color(237, 226, 204, 218),
+            );
+            this.fillRoundRect(
+                graphics,
+                artRect.x + artRect.width - 112 * unit,
+                artRect.y + artRect.height - chipTop - chipHeight,
+                98 * unit,
+                chipHeight,
+                12 * unit,
+                new Color(255, 255, 255, 228),
+                new Color(237, 226, 204, 218),
+            );
+            const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
+            chip.node.active = false;
+            return;
+        }
+
+        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 32, COLORS.card, COLORS.border);
+        const pageFill = this.runtime.currentPage === 'challenge' ? COLORS.warning : COLORS.cardSoft;
+        this.fillRoundRect(graphics, -size.width / 2 + 20, -size.height / 2 + 110, size.width - 40, 146, 28, pageFill, COLORS.border);
+        const chipLabel = this.runtime.currentPage === 'challenge' ? '\u8bd5\u70bc' : '\u4e3b\u9875';
+        this.fillRoundRect(graphics, -size.width / 2 + 24, size.height / 2 - 38, 96, 22, 11, COLORS.warning, new Color(236, 205, 135, 228));
+        const drewGardenScene = this.drawGardenHeroScene(graphics, size, pageFill);
+        if (!drewGardenScene) {
+            graphics.fillColor = new Color(193, 170, 135, 36);
+            graphics.ellipse(size.width / 2 - 126, -12, 88, 18);
+            graphics.fill();
+            drawSunflowerFaceArt(graphics, size.width / 2 - 126, 8, 120, false, 0.4);
+            drawSunflowerFaceArt(graphics, size.width / 2 - 168, -14, 84, true, 0.9);
+        }
         const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HeroPageChipLabel');
         this.placeSimpleLabel(chip, size.width, size.height, { x: 32, y: 18, width: 84, height: 22 }, 13, 18, true, 1, COLORS.text);
         chip.string = chipLabel;
@@ -521,6 +2045,1480 @@ export class HomeSceneRoot extends Component {
         graphics.fill();
     }
 
+    private drawGardenHeroScene(graphics: Graphics, size: { width: number; height: number }, pageFill: Color): boolean {
+        if (!this.runtime) {
+            this.hideGardenHeroArtwork();
+            return false;
+        }
+
+        const mode = this.resolveGardenHeroAnimMode(this.runtime);
+        if (!mode || this.runtime.gardenPage.themeId !== 'dawn-yard') {
+            this.hideGardenHeroArtwork();
+            return false;
+        }
+
+        const isHomePage = this.runtime.currentPage === 'home';
+        const isCodexGardenPage = this.runtime.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden';
+        const gardenLayout = this.runtime.currentPage === 'garden' ? this.getGardenHeroPrototypeLayout(size) : null;
+        const previewRect: RectLayout =
+            isHomePage
+                ? {
+                      x: -size.width / 2,
+                      y: -size.height / 2,
+                      width: size.width,
+                      height: size.height,
+                  }
+                : gardenLayout
+                ? gardenLayout.artRect
+                : isCodexGardenPage
+                  ? {
+                        x: -size.width / 2 + 16,
+                        y: -size.height / 2 + 76,
+                        width: size.width - 32,
+                        height: Math.max(132, size.height - 150),
+                    }
+                : this.runtime.currentPage === 'showcase'
+                  ? {
+                        x: -size.width / 2,
+                        y: -size.height / 2,
+                        width: size.width,
+                        height: size.height,
+                    }
+                  : {
+                        x: size.width / 2 - Math.min(224, size.width * 0.37) - 24,
+                        y: -size.height / 2 + 118,
+                        width: Math.min(224, size.width * 0.37),
+                        height: 132,
+                  }
+                ;
+        const frameFill = new Color(pageFill.r, pageFill.g, pageFill.b, 166);
+        const frameStroke = new Color(255, 255, 255, 156);
+        const sceneRect: RectLayout =
+            isHomePage
+                ? previewRect
+                : this.runtime.currentPage === 'garden'
+                ? previewRect
+                : isCodexGardenPage
+                  ? previewRect
+                : this.runtime.currentPage === 'showcase'
+                  ? previewRect
+                  : {
+                      x: previewRect.x + 10,
+                      y: previewRect.y + 10,
+                      width: previewRect.width - 20,
+                      height: previewRect.height - 20,
+                  };
+
+        if (this.runtime.currentPage !== 'showcase' && !isHomePage) {
+            this.fillRoundRect(graphics, previewRect.x, previewRect.y, previewRect.width, previewRect.height, 26, frameFill, frameStroke);
+            graphics.fillColor = new Color(255, 255, 255, 38);
+            graphics.ellipse(previewRect.x + previewRect.width * 0.58, previewRect.y + previewRect.height * 0.82, previewRect.width * 0.28, previewRect.height * 0.08);
+            graphics.fill();
+        }
+
+        this.ensureDawnYardFramesLoaded();
+        if (!this.dawnYardFramesReady) {
+            this.hideGardenHeroArtwork();
+            return false;
+        }
+
+        if (this.runtime.currentPage === 'showcase') {
+            this.syncDawnYardShowcaseArtwork(sceneRect, this.resolveGardenRevealProgress(mode), this.runtime.gardenPage.slotSummaries);
+            return true;
+        }
+
+        this.syncDawnYardArtwork(sceneRect, this.resolveGardenRevealProgress(mode), this.runtime.gardenPage.slotSummaries);
+        return true;
+    }
+
+    private drawGardenPrototypeElementStrip(
+        graphics: Graphics,
+        layout: ReturnType<HomeSceneRoot['getGardenHeroPrototypeLayout']>,
+    ): void {
+        if (!this.runtime) {
+            return;
+        }
+
+        const { unit, artRect, progressRowY, progressRowHeight, progressBarWidth } = layout;
+        const stripX = artRect.x;
+        const stripY = progressRowY;
+        const stripWidth = progressBarWidth;
+        const stripHeight = progressRowHeight;
+        const entries = this.getGardenPrototypeElementEntries();
+        const total = Math.max(1, entries.length);
+        const gap = 8 * unit;
+        const chipSize = Math.min(40 * unit, (stripWidth - gap * (total - 1)) / total);
+        const rowWidth = chipSize * total + gap * (total - 1);
+        const startX = stripX + (stripWidth - rowWidth) / 2;
+
+        this.fillRoundRect(graphics, stripX, stripY, stripWidth, stripHeight, 18 * unit, new Color(255, 249, 240, 255), new Color(231, 214, 188, 220));
+        for (let index = 0; index < total; index += 1) {
+            const entry = entries[index];
+            const state = entry?.lit ? 'done' : entry?.next ? 'next' : 'locked';
+            const fill =
+                state === 'done'
+                    ? new Color(255, 248, 216, 255)
+                    : state === 'next'
+                      ? new Color(255, 252, 238, 255)
+                      : new Color(240, 234, 228, 255);
+            const stroke =
+                state === 'done'
+                    ? new Color(223, 188, 84, 228)
+                    : state === 'next'
+                      ? new Color(223, 188, 84, 200)
+                      : new Color(221, 213, 202, 220);
+            const chipX = startX + index * (chipSize + gap);
+            const chipY = stripY + (stripHeight - chipSize) / 2;
+            this.fillRoundRect(graphics, chipX, chipY, chipSize, chipSize, 14 * unit, fill, stroke);
+            const drewSprite = entry ? this.syncGardenElementThumbnailSprite(entry.key, chipX, chipY, chipSize, state) : false;
+            if (!drewSprite) {
+                this.drawPrototypeNodeThumbnail(graphics, chipX + chipSize / 2, chipY + chipSize / 2, chipSize - 12 * unit, entry?.key ?? 'grass', state);
+            }
+            if (state === 'done') {
+                this.fillRoundRect(graphics, chipX + chipSize - 14 * unit, chipY - 3 * unit, 16 * unit, 12 * unit, 6 * unit, new Color(139, 207, 103, 255), new Color(0, 0, 0, 0));
+                this.drawPrototypeCheckGlyph(graphics, chipX + chipSize - 6 * unit, chipY + 3 * unit, unit);
+            } else if (state === 'next') {
+                this.fillRoundRect(graphics, chipX + chipSize - 20 * unit, chipY - 3 * unit, 20 * unit, 12 * unit, 6 * unit, new Color(255, 216, 106, 255), new Color(233, 188, 98, 228));
+                this.drawPrototypeNextGlyph(graphics, chipX + chipSize - 10 * unit, chipY + 3 * unit, unit);
+            }
+        }
+    }
+
+    private getGardenPrototypeElementEntries(): Array<{ key: DawnYardShowcaseElementKey; lit: boolean; next: boolean }> {
+        if (!this.runtime || this.runtime.gardenPage.themeId !== 'dawn-yard') {
+            return [];
+        }
+
+        return DAWN_YARD_SHOWCASE_ELEMENT_ORDER.map((key, index) => {
+            const summary = this.runtime!.gardenPage.nodeSummaries[index] ?? null;
+            return {
+                key,
+                lit: summary?.lit ?? index < this.runtime!.gardenPage.litNodeCount,
+                next: summary?.next ?? index === this.runtime!.gardenPage.litNodeCount,
+            };
+        });
+    }
+
+    private syncGardenElementThumbnailSprite(
+        key: DawnYardShowcaseElementKey,
+        chipX: number,
+        chipY: number,
+        chipSize: number,
+        state: 'done' | 'next' | 'locked',
+    ): boolean {
+        if (!this.gardenHeroRoot || !this.dawnYardFramesReady) {
+            return false;
+        }
+
+        const frameKey: DawnYardArtKey = key;
+        const frame = this.dawnYardSpriteFrames[frameKey];
+        if (!frame) {
+            return false;
+        }
+
+        let node = this.dawnYardThumbnailNodes[key] ?? null;
+        if (!this.isNodeAvailable(node)) {
+            node = new Node(`GardenElementThumb${key}`);
+            node.layer = this.gardenHeroRoot.layer;
+            node.parent = this.gardenHeroRoot;
+            node.addComponent(UITransform);
+            node.addComponent(UIOpacity);
+            const sprite = node.addComponent(Sprite);
+            sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            this.dawnYardThumbnailNodes[key] = node;
+        }
+
+        const sprite = node.getComponent(Sprite) ?? node.addComponent(Sprite);
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        const opacity = node.getComponent(UIOpacity) ?? node.addComponent(UIOpacity);
+        const runtimeRect = frame.rect as unknown as { width: number; height: number };
+        const aspect = Math.max(0.2, runtimeRect.width / Math.max(1, runtimeRect.height));
+        const inner = chipSize * (state === 'next' ? 0.84 : 0.78);
+        let drawWidth = inner;
+        let drawHeight = inner / aspect;
+        if (drawHeight > inner) {
+            drawHeight = inner;
+            drawWidth = inner * aspect;
+        }
+
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.spriteFrame = frame;
+        transform.setContentSize(drawWidth, drawHeight);
+        node.setPosition(chipX + chipSize / 2, chipY + chipSize / 2, 0);
+        node.setScale(1, 1, 1);
+        node.setSiblingIndex(300);
+        node.active = true;
+        opacity.opacity = state === 'done' ? 255 : state === 'next' ? 230 : 116;
+        return true;
+    }
+
+    private hideGardenElementThumbnails(): void {
+        (Object.values(this.dawnYardThumbnailNodes) as Array<Node | undefined>).forEach((node) => {
+            this.isNodeAvailable(node ?? null) && (node!.active = false);
+        });
+    }
+
+    private drawPrototypeNodeThumbnail(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        size: number,
+        key: DawnYardShowcaseElementKey,
+        state: 'done' | 'next' | 'locked',
+    ): void {
+        const color =
+            state === 'locked'
+                ? new Color(210, 203, 194, 180)
+                : state === 'next'
+                  ? new Color(174, 135, 72, 255)
+                  : new Color(118, 145, 84, 255);
+        graphics.strokeColor = color;
+        graphics.fillColor = this.withAlpha(color, state === 'locked' ? 0.2 : 0.12);
+        graphics.lineWidth = 2;
+
+        if (key === 'grass') {
+            graphics.circle(centerX - 8, centerY + 2, size * 0.12);
+            graphics.fill();
+            graphics.circle(centerX + 10, centerY - 4, size * 0.08);
+            graphics.fill();
+            graphics.moveTo(centerX - 4, centerY - 12);
+            graphics.bezierCurveTo(centerX - 12, centerY + 6, centerX + 8, centerY + 12, centerX + 18, centerY + 20);
+            graphics.stroke();
+            return;
+        }
+        if (key === 'arch') {
+            graphics.arc(centerX, centerY + size * 0.14, size * 0.28, Math.PI, 0, false);
+            graphics.stroke();
+            graphics.moveTo(centerX - size * 0.28, centerY + size * 0.14);
+            graphics.lineTo(centerX - size * 0.28, centerY - size * 0.18);
+            graphics.moveTo(centerX + size * 0.28, centerY + size * 0.14);
+            graphics.lineTo(centerX + size * 0.28, centerY - size * 0.18);
+            graphics.stroke();
+            return;
+        }
+        if (key === 'bench') {
+            graphics.rect(centerX - size * 0.18, centerY - size * 0.18, size * 0.28, size * 0.34);
+            graphics.stroke();
+            graphics.moveTo(centerX - size * 0.02, centerY - size * 0.18);
+            graphics.lineTo(centerX - size * 0.02, centerY + size * 0.16);
+            graphics.moveTo(centerX - size * 0.18, centerY - size * 0.02);
+            graphics.lineTo(centerX + size * 0.1, centerY - size * 0.02);
+            graphics.stroke();
+            return;
+        }
+        if (key === 'path') {
+            graphics.moveTo(centerX, centerY + size * 0.2);
+            graphics.lineTo(centerX - size * 0.14, centerY - size * 0.18);
+            graphics.lineTo(centerX + size * 0.14, centerY - size * 0.18);
+            graphics.close();
+            graphics.stroke();
+            graphics.moveTo(centerX - size * 0.09, centerY - size * 0.05);
+            graphics.lineTo(centerX + size * 0.09, centerY - size * 0.05);
+            graphics.stroke();
+            return;
+        }
+        if (key === 'flowerbed') {
+            graphics.rect(centerX - size * 0.16, centerY - size * 0.14, size * 0.32, size * 0.26);
+            graphics.stroke();
+            graphics.moveTo(centerX - size * 0.16, centerY - size * 0.02);
+            graphics.lineTo(centerX + size * 0.16, centerY - size * 0.02);
+            graphics.stroke();
+            return;
+        }
+
+        graphics.moveTo(centerX - size * 0.22, centerY);
+        graphics.lineTo(centerX - size * 0.06, centerY + size * 0.18);
+        graphics.lineTo(centerX + size * 0.08, centerY + size * 0.02);
+        graphics.lineTo(centerX + size * 0.22, centerY + size * 0.18);
+        graphics.stroke();
+    }
+
+    private drawPrototypeCheckGlyph(graphics: Graphics, centerX: number, centerY: number, unit: number): void {
+        graphics.strokeColor = new Color(255, 255, 255, 255);
+        graphics.lineWidth = Math.max(1.1, 1.5 * unit);
+        graphics.moveTo(centerX - 4 * unit, centerY);
+        graphics.lineTo(centerX - 1 * unit, centerY - 3 * unit);
+        graphics.lineTo(centerX + 5 * unit, centerY + 4 * unit);
+        graphics.stroke();
+    }
+
+    private drawPrototypeNextGlyph(graphics: Graphics, centerX: number, centerY: number, unit: number): void {
+        graphics.strokeColor = new Color(140, 97, 18, 255);
+        graphics.lineWidth = Math.max(1, 1.2 * unit);
+        graphics.moveTo(centerX - 4 * unit, centerY - 3 * unit);
+        graphics.lineTo(centerX + 2 * unit, centerY);
+        graphics.lineTo(centerX - 4 * unit, centerY + 3 * unit);
+        graphics.stroke();
+    }
+
+    private drawMiniSunshineGlyph(graphics: Graphics, centerX: number, centerY: number, radius: number, rotation: number): void {
+        graphics.fillColor = new Color(255, 223, 120, 38);
+        graphics.circle(centerX, centerY, radius * 2.26);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 232, 132, 48);
+        graphics.circle(centerX, centerY, radius * 1.82);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 238, 143, 56);
+        graphics.circle(centerX, centerY, radius * 1.64);
+        graphics.fill();
+        for (let index = 0; index < 10; index += 1) {
+            const angle = (Math.PI * 2 * index) / 10 + rotation;
+            const px = centerX + Math.cos(angle) * radius;
+            const py = centerY + Math.sin(angle) * radius;
+            this.drawMiniSunRayGlyph(
+                graphics,
+                px,
+                py,
+                radius * 0.58,
+                radius * 0.24,
+                angle,
+                index % 2 ? new Color(255, 197, 61, 255) : new Color(255, 224, 107, 255),
+                new Color(234, 165, 42, 76),
+                Math.max(0.7, radius * 0.08),
+            );
+        }
+        graphics.fillColor = new Color(255, 213, 83, 255);
+        graphics.circle(centerX, centerY, radius * 0.94);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 231, 122, 210);
+        graphics.circle(centerX, centerY, radius * 0.68);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, 88);
+        graphics.circle(centerX - radius * 0.22, centerY + radius * 0.22, radius * 0.17);
+        graphics.fill();
+    }
+
+    private drawMiniSunRayGlyph(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        length: number,
+        width: number,
+        angle: number,
+        fillColor: Color,
+        strokeColor: Color,
+        lineWidth: number,
+    ): void {
+        const dirX = Math.cos(angle + Math.PI / 2);
+        const dirY = Math.sin(angle + Math.PI / 2);
+        const perpX = -dirY;
+        const perpY = dirX;
+        const point = (along: number, across: number): { x: number; y: number } => ({
+            x: centerX + dirX * along + perpX * across,
+            y: centerY + dirY * along + perpY * across,
+        });
+        const start = point(length * 0.2, 0);
+        const leftCp1 = point(-length * 0.08, -width * 1.18);
+        const leftCp2 = point(-length * 0.62, -width);
+        const tip = point(-length * 0.86, 0);
+        const rightCp1 = point(-length * 0.62, width);
+        const rightCp2 = point(-length * 0.08, width * 1.18);
+        graphics.fillColor = fillColor;
+        graphics.moveTo(start.x, start.y);
+        graphics.bezierCurveTo(leftCp1.x, leftCp1.y, leftCp2.x, leftCp2.y, tip.x, tip.y);
+        graphics.bezierCurveTo(rightCp1.x, rightCp1.y, rightCp2.x, rightCp2.y, start.x, start.y);
+        graphics.close();
+        graphics.fill();
+        graphics.lineWidth = lineWidth;
+        graphics.strokeColor = strokeColor;
+        graphics.moveTo(start.x, start.y);
+        graphics.bezierCurveTo(leftCp1.x, leftCp1.y, leftCp2.x, leftCp2.y, tip.x, tip.y);
+        graphics.bezierCurveTo(rightCp1.x, rightCp1.y, rightCp2.x, rightCp2.y, start.x, start.y);
+        graphics.close();
+        graphics.stroke();
+    }
+
+    private drawGardenPrototypeSunshineBottle(
+        graphics: Graphics,
+        layout: ReturnType<HomeSceneRoot['getGardenHeroPrototypeLayout']>,
+    ): void {
+        if (!this.runtime) {
+            return;
+        }
+
+        const { unit, bottleX: cardX, bottleY: cardY, bottleWidth, bottleHeight } = layout;
+        this.fillRoundRect(graphics, cardX, cardY, bottleWidth, bottleHeight, 18 * unit, new Color(255, 249, 239, 255), new Color(226, 212, 185, 220));
+        const bottleX = cardX + 2 * unit;
+        const bottleY = cardY + bottleHeight - 5 * unit - 50 * unit;
+        const bottleWidthInner = 38 * unit;
+        const bottleHeightInner = 50 * unit;
+        const capHeight = bottleHeightInner * 0.18;
+        const neckWidth = bottleWidthInner * 0.5;
+        const mouthWidth = bottleWidthInner * 0.72;
+        const bodyX = bottleX + bottleWidthInner * 0.08;
+        const bodyY = bottleY;
+        const bodyWidth = bottleWidthInner * 0.84;
+        const bodyHeight = bottleHeightInner * 0.73;
+        const innerX = bodyX + bodyWidth * 0.1;
+        const innerY = bodyY + bodyHeight * 0.08;
+        const innerWidth = bodyWidth * 0.8;
+        const innerHeight = bodyHeight * 0.84;
+        const sunSpots = [
+            { x: 0.28, y: 0.78 },
+            { x: 0.63, y: 0.8 },
+            { x: 0.47, y: 0.6 },
+            { x: 0.24, y: 0.47 },
+            { x: 0.69, y: 0.48 },
+            { x: 0.48, y: 0.33 },
+        ];
+
+        graphics.fillColor = new Color(0, 0, 0, 16);
+        graphics.ellipse(bodyX + bodyWidth / 2, bodyY - bodyHeight * 0.08, bodyWidth * 0.34, bodyHeight * 0.07);
+        graphics.fill();
+
+        graphics.fillColor = new Color(153, 198, 162, 224);
+        graphics.roundRect(
+            bottleX + (bottleWidthInner - neckWidth) / 2,
+            bottleY + bottleHeightInner - capHeight * 0.45,
+            neckWidth,
+            capHeight * 0.45,
+            capHeight * 0.22,
+        );
+        graphics.fill();
+        graphics.fillColor = new Color(236, 247, 239, 230);
+        graphics.roundRect(
+            bottleX + (bottleWidthInner - mouthWidth) / 2,
+            bottleY + bottleHeightInner - capHeight * 0.38 - capHeight * 0.5,
+            mouthWidth,
+            capHeight * 0.5,
+            capHeight * 0.24,
+        );
+        graphics.fill();
+        graphics.strokeColor = new Color(117, 170, 140, 184);
+        graphics.lineWidth = 1.2 * unit;
+        graphics.roundRect(
+            bottleX + (bottleWidthInner - neckWidth) / 2,
+            bottleY + bottleHeightInner - capHeight * 0.45,
+            neckWidth,
+            capHeight * 0.45,
+            capHeight * 0.22,
+        );
+        graphics.stroke();
+        graphics.strokeColor = new Color(181, 214, 189, 190);
+        graphics.roundRect(
+            bottleX + (bottleWidthInner - mouthWidth) / 2,
+            bottleY + bottleHeightInner - capHeight * 0.38 - capHeight * 0.5,
+            mouthWidth,
+            capHeight * 0.5,
+            capHeight * 0.24,
+        );
+        graphics.stroke();
+
+        const connectorWidth = bottleWidthInner * 0.58;
+        const connectorX = bottleX + (bottleWidthInner - connectorWidth) / 2;
+        const connectorY = bodyY + bodyHeight * 0.86;
+        const connectorHeight = Math.max(3 * unit, bottleY + bottleHeightInner - capHeight * 0.72 - connectorY);
+        graphics.fillColor = new Color(240, 251, 245, 26);
+        graphics.roundRect(connectorX, connectorY, connectorWidth, connectorHeight, capHeight * 0.24);
+        graphics.fill();
+        graphics.strokeColor = new Color(152, 199, 170, 144);
+        graphics.lineWidth = 1.1 * unit;
+        graphics.roundRect(connectorX, connectorY, connectorWidth, connectorHeight, capHeight * 0.24);
+        graphics.stroke();
+
+        graphics.fillColor = new Color(248, 255, 252, 26);
+        graphics.roundRect(bodyX, bodyY, bodyWidth, bodyHeight, Math.min(14 * unit, bodyWidth * 0.42));
+        graphics.fill();
+        graphics.fillColor = new Color(216, 244, 229, 18);
+        graphics.roundRect(bodyX + bodyWidth * 0.06, bodyY + bodyHeight * 0.06, bodyWidth * 0.88, bodyHeight * 0.88, Math.min(12 * unit, bodyWidth * 0.36));
+        graphics.fill();
+        graphics.strokeColor = new Color(124, 178, 147, 190);
+        graphics.lineWidth = 2.1 * unit;
+        graphics.roundRect(bodyX, bodyY, bodyWidth, bodyHeight, Math.min(14 * unit, bodyWidth * 0.42));
+        graphics.stroke();
+        graphics.strokeColor = new Color(255, 255, 255, 70);
+        graphics.lineWidth = 1 * unit;
+        graphics.roundRect(bodyX + 1.5 * unit, bodyY + 1.5 * unit, bodyWidth - 3 * unit, bodyHeight - 3 * unit, Math.min(13 * unit, bodyWidth * 0.4));
+        graphics.stroke();
+
+        graphics.fillColor = new Color(255, 255, 255, 72);
+        graphics.roundRect(bodyX + bodyWidth * 0.1, bodyY + bodyHeight * 0.1, Math.max(2 * unit, bodyWidth * 0.12), bodyHeight * 0.7, 2 * unit);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, 24);
+        graphics.roundRect(bodyX + bodyWidth * 0.3, bodyY + bodyHeight * 0.16, Math.max(1.2 * unit, bodyWidth * 0.055), bodyHeight * 0.56, 1 * unit);
+        graphics.fill();
+
+        sunSpots.slice(0, Math.min(6, Math.max(0, this.runtime.totalSunshine))).forEach((spot, index) => {
+            const pulse = 0.96 + Math.sin(Date.now() / 520 + index * 1.27) * 0.045;
+            this.drawMiniSunshineGlyph(
+                graphics,
+                innerX + innerWidth * spot.x,
+                innerY + innerHeight * spot.y,
+                Math.max(3.2 * unit, bottleWidthInner * 0.098) * pulse,
+                Date.now() / 2200 + index * 0.72,
+            );
+        });
+
+        graphics.strokeColor = new Color(255, 255, 255, 32);
+        graphics.lineWidth = 1 * unit;
+        graphics.roundRect(innerX + 1 * unit, innerY + 1 * unit, innerWidth - 2 * unit, innerHeight - 2 * unit, Math.min(12 * unit, innerWidth * 0.38));
+        graphics.stroke();
+    }
+
+    private drawGardenPrototypeProgressBar(
+        graphics: Graphics,
+        layout: ReturnType<HomeSceneRoot['getGardenHeroPrototypeLayout']>,
+    ): void {
+        if (!this.runtime) {
+            return;
+        }
+
+        const { unit, artRect, progressBarWidth, progressBarY } = layout;
+        const barX = artRect.x;
+        const barWidth = progressBarWidth;
+        const barY = progressBarY;
+        this.fillRoundRect(graphics, barX, barY, barWidth, 10 * unit, 5 * unit, new Color(239, 228, 201, 255), new Color(0, 0, 0, 0));
+        graphics.fillColor = COLORS.success;
+        graphics.roundRect(barX, barY, Math.max(18 * unit, barWidth * this.runtime.gardenPage.litProgress), 10 * unit, 5 * unit);
+        graphics.fill();
+    }
+
+    private ensureDawnYardFramesLoaded(): void {
+        if (this.dawnYardFramesRequested) {
+            return;
+        }
+
+        this.dawnYardFramesRequested = true;
+        const entries = Object.entries(DAWN_YARD_ART_RESOURCES) as Array<[DawnYardArtKey, string]>;
+        let remaining = entries.length;
+
+        entries.forEach(([key, path]) => {
+            resources.load(`${path}/spriteFrame`, SpriteFrame, (error, frame) => {
+                if (!this.isComponentAlive()) {
+                    return;
+                }
+                this.dawnYardSpriteFrames[key] = error ? null : frame;
+                remaining -= 1;
+                if (remaining > 0) {
+                    return;
+                }
+                this.dawnYardFramesReady = entries.every(([entryKey]) => !!this.dawnYardSpriteFrames[entryKey]);
+                if (this.runtime) {
+                    this.renderDecorations();
+                }
+            });
+        });
+    }
+
+    private syncDawnYardArtwork(
+        rect: RectLayout,
+        revealProgress: number,
+        slotSummaries: GardenPageSummary['slotSummaries'],
+    ): void {
+        const roots = this.ensureGardenHeroArtworkRoots();
+        if (!roots) {
+            return;
+        }
+
+        const localRect: RectLayout = {
+            x: -rect.width / 2,
+            y: -rect.height / 2,
+            width: rect.width,
+            height: rect.height,
+        };
+        const artworkRect: RectLayout =
+            this.runtime?.currentPage === 'home'
+                ? {
+                      x: localRect.x - rect.width * 0.03,
+                      y: localRect.y - rect.height * 0.015,
+                      width: rect.width * 1.06,
+                      height: rect.height * 1.06,
+                  }
+                : localRect;
+        this.setNodeRect(roots.root, rect.x + rect.width / 2, rect.y + rect.height / 2, rect.width, rect.height);
+        this.setNodeRect(roots.content, 0, 0, rect.width, rect.height);
+        this.setNodeRect(roots.overlay, 0, 0, rect.width, rect.height);
+        roots.root.active = true;
+        roots.content.active = true;
+        roots.overlay.active = true;
+
+        const latestNodeIndex = revealProgress > 0 ? Math.max(0, Math.min(5, Math.ceil(revealProgress) - 1)) : -1;
+        (
+            [
+                'portraitComplete',
+                'portraitLine',
+                'houseComplete',
+                'houseLine',
+                'grass',
+                'path',
+                'pots',
+                'arch',
+                'bench',
+                'flowerbed',
+                'bloom',
+                ...DAWN_YARD_SHOWCASE_LAYER_KEYS,
+            ] as DawnYardArtKey[]
+        ).forEach((key) => {
+            const node = this.dawnYardSpriteNodes[key];
+            node && (node.active = false);
+        });
+
+        this.applyDawnYardCoverAlignedLayerStyle('portraitLine', artworkRect, 0.96, latestNodeIndex >= 0);
+        DAWN_YARD_SHOWCASE_ELEMENT_ORDER.forEach((key, index) => {
+            this.applyDawnYardCoverAlignedLayerStyle(
+                this.getDawnYardShowcaseLayerKey(key),
+                artworkRect,
+                this.resolveNodePresence(revealProgress, index),
+                latestNodeIndex === index,
+            );
+        });
+
+        this.drawDawnYardArtworkOverlay(artworkRect, revealProgress, slotSummaries, latestNodeIndex, true);
+    }
+
+    private syncDawnYardShowcaseArtwork(
+        rect: RectLayout,
+        revealProgress: number,
+        slotSummaries: GardenPageSummary['slotSummaries'],
+    ): void {
+        const roots = this.ensureGardenHeroArtworkRoots();
+        if (!roots) {
+            return;
+        }
+
+        const localRect: RectLayout = {
+            x: -rect.width / 2,
+            y: -rect.height / 2,
+            width: rect.width,
+            height: rect.height,
+        };
+        const portraitRect = this.getDawnYardPortraitRect(localRect);
+        this.setNodeRect(roots.root, rect.x + rect.width / 2, rect.y + rect.height / 2, rect.width, rect.height);
+        this.setNodeRect(roots.content, 0, 0, rect.width, rect.height);
+        this.setNodeRect(roots.overlay, 0, 0, rect.width, rect.height);
+        roots.root.active = true;
+        roots.content.active = true;
+        roots.overlay.active = true;
+
+        const latestNodeIndex = revealProgress > 0 ? Math.max(0, Math.min(5, Math.ceil(revealProgress) - 1)) : -1;
+        (
+            [
+                'portraitComplete',
+                'portraitLine',
+                'houseComplete',
+                'houseLine',
+                'grass',
+                'path',
+                'pots',
+                'arch',
+                'bench',
+                'flowerbed',
+                'bloom',
+                ...DAWN_YARD_SHOWCASE_LAYER_KEYS,
+            ] as DawnYardArtKey[]
+        ).forEach((key) => {
+            const node = this.dawnYardSpriteNodes[key];
+            node && (node.active = false);
+        });
+
+        if (this.showcaseViewMode === 'complete') {
+            this.applyDawnYardShowcaseAlignedLayerStyle('portraitComplete', portraitRect, 1, false);
+            this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, latestNodeIndex, false);
+            return;
+        }
+
+        this.applyDawnYardShowcaseAlignedLayerStyle('portraitLine', portraitRect, 0.92, latestNodeIndex >= 0);
+        DAWN_YARD_SHOWCASE_ELEMENT_ORDER.forEach((key, index) => {
+            this.applyDawnYardShowcaseAlignedLayerStyle(
+                this.getDawnYardShowcaseLayerKey(key),
+                portraitRect,
+                this.resolveNodePresence(revealProgress, index),
+                latestNodeIndex === index,
+            );
+        });
+        this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, latestNodeIndex, false);
+    }
+
+    private applyDawnYardLayerStyle(
+        key: DawnYardArtKey,
+        rect: RectLayout,
+        presence: number,
+        highlight: boolean,
+        variant: 'card' | 'portrait' = 'card',
+    ): void {
+        const frame = this.dawnYardSpriteFrames[key];
+        if (!frame) {
+            return;
+        }
+
+        const node = this.ensureDawnYardSpriteNode(key, frame);
+        if (!node) {
+            return;
+        }
+        const layoutRect = variant === 'portrait' ? this.getDawnYardPortraitRect(rect) : rect;
+        const layout = this.getDawnYardLayerLayout(key, variant);
+        const point = this.getGardenPoint(layoutRect, layout.xPercent, layout.yPercent);
+        const aspect = Math.max(0.1, frame.rect.width / Math.max(1, frame.rect.height));
+        const eased = key === 'houseLine' ? this.clamp01(presence) : this.easeOutBack(this.clamp01(presence));
+        const pulse = highlight ? this.getGardenPulse(0, layout.pulseAmount ?? 0.06) : 0;
+        const width = layoutRect.width * layout.widthPercent * (0.76 + eased * 0.24 + pulse * 0.08);
+        const height = width / aspect;
+        const opacityComponent = node.getComponent(UIOpacity) ?? node.addComponent(UIOpacity);
+        const visibleOpacity =
+            key === 'houseLine'
+                ? 32 + Math.round(188 * this.clamp01(presence))
+                : Math.round(255 * this.clamp01((layout.hiddenOpacity ?? 0) + presence * (1 - (layout.hiddenOpacity ?? 0))));
+
+        node.active = visibleOpacity > 4;
+        node.setPosition(point.x, point.y, 0);
+        node.setScale(0.9 + eased * 0.1 + pulse * 0.05, 0.9 + eased * 0.1 + pulse * 0.05, 1);
+        node.setSiblingIndex(this.getDawnYardLayerOrder(key));
+        opacityComponent.opacity = visibleOpacity;
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        transform.setContentSize(width, height);
+    }
+
+    private getDawnYardPortraitRect(rect: RectLayout): RectLayout {
+        const portraitAspect = 640 / 1138;
+        const widthByHeight = rect.height * portraitAspect;
+        const useHeightFit = widthByHeight >= rect.width;
+        const width = useHeightFit ? widthByHeight : rect.width;
+        const height = useHeightFit ? rect.height : rect.width / portraitAspect;
+        return {
+            x: rect.x + (rect.width - width) / 2,
+            y: rect.y + (rect.height - height) / 2,
+            width,
+            height,
+        };
+    }
+
+    private applyDawnYardShowcaseAlignedLayerStyle(
+        key: DawnYardArtKey,
+        rect: RectLayout,
+        presence: number,
+        highlight: boolean,
+    ): void {
+        const frame = this.dawnYardSpriteFrames[key];
+        if (!frame) {
+            return;
+        }
+
+        const node = this.ensureDawnYardSpriteNode(key, frame);
+        if (!node) {
+            return;
+        }
+        const sprite = node.getComponent(Sprite) ?? node.addComponent(Sprite);
+        const opacity = this.clamp01(presence);
+        node.active = opacity > 0.01;
+        if (!node.active) {
+            return;
+        }
+
+        const eased = this.easeOutBack(opacity);
+        const pulse = highlight ? this.getGardenPulse(0.01, 0.03) : 0;
+        const scale = 0.985 + eased * 0.015 + pulse * 0.01;
+        const opacityComponent = node.getComponent(UIOpacity) ?? node.addComponent(UIOpacity);
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        const runtimeFrame = frame as SpriteFrame & { originalSize?: { width: number; height: number } };
+        const runtimeRect = frame.rect as unknown as { x: number; y: number; width: number; height: number };
+        const runtimeSprite = sprite as Sprite & { sizeMode: number };
+        const rawSize = runtimeFrame.originalSize ?? { width: runtimeRect.width, height: runtimeRect.height };
+        const originalWidth = Math.max(1, rawSize.width);
+        const originalHeight = Math.max(1, rawSize.height);
+        const drawWidth = rect.width * (runtimeRect.width / originalWidth);
+        const drawHeight = rect.height * (runtimeRect.height / originalHeight);
+        const centerX = rect.x + rect.width * ((runtimeRect.x + runtimeRect.width / 2) / originalWidth);
+        const centerY = rect.y + rect.height * (1 - (runtimeRect.y + runtimeRect.height / 2) / originalHeight);
+        runtimeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        opacityComponent.opacity = Math.round(255 * opacity);
+        transform.setContentSize(drawWidth, drawHeight);
+        node.setPosition(centerX, centerY, 0);
+        node.setScale(scale, scale, 1);
+        node.setSiblingIndex(this.getDawnYardLayerOrder(key));
+    }
+
+    private applyDawnYardCoverAlignedLayerStyle(
+        key: DawnYardArtKey,
+        rect: RectLayout,
+        presence: number,
+        highlight: boolean,
+    ): void {
+        const frame = this.dawnYardSpriteFrames[key];
+        if (!frame) {
+            return;
+        }
+
+        const node = this.ensureDawnYardSpriteNode(key, frame);
+        if (!node) {
+            return;
+        }
+        const sprite = node.getComponent(Sprite) ?? node.addComponent(Sprite);
+        const opacity = this.clamp01(presence);
+        node.active = opacity > 0.01;
+        if (!node.active) {
+            return;
+        }
+
+        const eased = this.easeOutBack(opacity);
+        const pulse = highlight ? this.getGardenPulse(0.01, 0.028) : 0;
+        const scale = 0.988 + eased * 0.012 + pulse * 0.012;
+        const opacityComponent = node.getComponent(UIOpacity) ?? node.addComponent(UIOpacity);
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        const runtimeFrame = frame as SpriteFrame & { originalSize?: { width: number; height: number } };
+        const runtimeRect = frame.rect as unknown as { x: number; y: number; width: number; height: number };
+        const runtimeSprite = sprite as Sprite & { sizeMode: number };
+        const rawSize = runtimeFrame.originalSize ?? { width: runtimeRect.width, height: runtimeRect.height };
+        const originalWidth = Math.max(1, rawSize.width);
+        const originalHeight = Math.max(1, rawSize.height);
+        const cover = this.getImageCoverMetrics(rect, originalWidth, originalHeight);
+        const drawWidth = cover.drawWidth * (runtimeRect.width / originalWidth);
+        const drawHeight = cover.drawHeight * (runtimeRect.height / originalHeight);
+        const centerX = cover.drawX + cover.drawWidth * ((runtimeRect.x + runtimeRect.width / 2) / originalWidth);
+        const centerY = cover.drawY + cover.drawHeight * (1 - (runtimeRect.y + runtimeRect.height / 2) / originalHeight);
+        runtimeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        opacityComponent.opacity = Math.round(255 * opacity);
+        transform.setContentSize(drawWidth, drawHeight);
+        node.setPosition(centerX, centerY, 0);
+        node.setScale(scale, scale, 1);
+        node.setSiblingIndex(this.getDawnYardLayerOrder(key));
+    }
+
+    private getImageCoverMetrics(
+        rect: RectLayout,
+        sourceWidth: number,
+        sourceHeight: number,
+    ): { drawX: number; drawY: number; drawWidth: number; drawHeight: number } {
+        const ratio = Math.max(rect.width / Math.max(1, sourceWidth), rect.height / Math.max(1, sourceHeight));
+        const drawWidth = sourceWidth * ratio;
+        const drawHeight = sourceHeight * ratio;
+        return {
+            drawX: rect.x + (rect.width - drawWidth) / 2,
+            drawY: rect.y + (rect.height - drawHeight) / 2,
+            drawWidth,
+            drawHeight,
+        };
+    }
+
+    private getDawnYardShowcaseLayerKey(key: DawnYardShowcaseElementKey): DawnYardArtKey {
+        const map: Record<DawnYardShowcaseElementKey, DawnYardArtKey> = {
+            grass: 'portraitGrassLayer',
+            arch: 'portraitArchLayer',
+            bench: 'portraitBenchLayer',
+            path: 'portraitPathLayer',
+            flowerbed: 'portraitFlowerbedLayer',
+            bloom: 'portraitBloomLayer',
+        };
+        return map[key];
+    }
+
+    private drawDawnYardArtworkOverlay(
+        rect: RectLayout,
+        revealProgress: number,
+        slotSummaries: GardenPageSummary['slotSummaries'],
+        latestNodeIndex: number,
+        includeSlots = true,
+    ): void {
+        if (!this.gardenHeroArtworkOverlayRoot) {
+            return;
+        }
+
+        const graphics =
+            this.gardenHeroArtworkOverlayRoot.getComponent(Graphics) ?? this.gardenHeroArtworkOverlayRoot.addComponent(Graphics);
+        graphics.clear();
+
+        const cover = this.getImageCoverMetrics(rect, DAWN_YARD_SOURCE_ART_WIDTH, DAWN_YARD_SOURCE_ART_HEIGHT);
+        const highlightAnchors = DAWN_YARD_SHOWCASE_ELEMENT_ORDER.map((key) => {
+            const bounds = DAWN_YARD_SHOWCASE_MASK_BOUNDS[key];
+            return {
+                x: cover.drawX + cover.drawWidth * ((bounds.left + bounds.right) / 2),
+                y: cover.drawY + cover.drawHeight * (1 - (bounds.top + bounds.bottom) / 2),
+            };
+        });
+        const highlightSizes = DAWN_YARD_SHOWCASE_ELEMENT_ORDER.map((key, index) => {
+            const bounds = DAWN_YARD_SHOWCASE_MASK_BOUNDS[key];
+            const width = cover.drawWidth * (bounds.right - bounds.left);
+            const height = cover.drawHeight * (bounds.bottom - bounds.top);
+            return {
+                x: width * 0.34,
+                y: height * 0.34,
+                color: index === 4 ? new Color(199, 228, 255, 126) : new Color(255, 228, 164, 122),
+            };
+        });
+        if (latestNodeIndex >= 0 && highlightAnchors[latestNodeIndex]) {
+            const pulse = this.getGardenPulse(0.08, 0.12);
+            const anchor = highlightAnchors[latestNodeIndex];
+            const size = highlightSizes[latestNodeIndex];
+            this.drawGardenGlow(graphics, anchor.x, anchor.y, size.x, size.y, size.color, pulse);
+        }
+
+        if (includeSlots) {
+            slotSummaries.forEach((slot, index) => {
+                if (!slot.unlocked && !slot.placedFlowerId) {
+                    return;
+                }
+                const unlockNodeCount = index === 0 ? 3 : index === 1 ? 5 : 6;
+                const slotReveal = slot.unlocked ? this.clamp01(revealProgress - unlockNodeCount + 1) : 0;
+                this.drawDawnFlowerSlot(graphics, rect, slot, index, slotReveal);
+            });
+        }
+    }
+
+    private getDawnFlowerSlotAnchorLayout(
+        rect: RectLayout,
+        slot: GardenPageSummary['slotSummaries'][number],
+        index: number,
+    ): DawnYardSlotAnchorLayout {
+        const slotSize = rect.width * (slot.slotId === 'chapter-01-slot-02' ? 0.16 : 0.17);
+        const anchor =
+            slot.slotId === 'chapter-01-slot-01'
+                ? this.getGardenPoint(rect, 52, 78)
+                : slot.slotId === 'chapter-01-slot-02'
+                  ? this.getGardenPoint(rect, 74, 62)
+                  : this.getGardenPoint(rect, 78, 76);
+        const empty = !slot.placedFlowerId;
+        const pulse = slot.unlocked && empty ? 0.5 + 0.5 * Math.sin(Date.now() / 430 + index * 0.85) : 0;
+        const markerY = anchor.y + slotSize * 0.1;
+        const ringWidth = slotSize * (empty ? 0.38 + pulse * 0.04 : 0.3);
+        const ringHeight = slotSize * (empty ? 0.14 : 0.12);
+        const haloRadius = slotSize * (empty ? 0.28 + pulse * 0.05 : 0.22);
+        const labelWidth = Math.max(slotSize * 0.54, 48);
+        const ctaWidth = Math.max(slotSize * 0.78, 64);
+        return {
+            anchorX: anchor.x,
+            anchorY: anchor.y,
+            slotSize,
+            markerY,
+            ringWidth,
+            ringHeight,
+            haloRadius,
+            labelRect: {
+                x: anchor.x - labelWidth / 2,
+                y: markerY - slotSize * 0.48,
+                width: labelWidth,
+                height: 18,
+            },
+            ctaRect: {
+                x: anchor.x - ctaWidth / 2,
+                y: markerY + slotSize * 0.18,
+                width: ctaWidth,
+                height: 20,
+            },
+            unlocked: slot.unlocked,
+            empty,
+            titleColor: slot.unlocked ? new Color(183, 131, 19, 255) : COLORS.subText,
+            ctaFill: !slot.unlocked
+                ? new Color(244, 240, 233, 245)
+                : slot.placedFlowerId
+                  ? new Color(255, 244, 227, 245)
+                  : new Color(255, 250, 233, 250),
+            ctaStroke: !slot.unlocked
+                ? new Color(192, 184, 172, 208)
+                : slot.placedFlowerId
+                  ? new Color(230, 183, 85, 219)
+                  : new Color(229, 180, 55, 235),
+            ctaTextColor: !slot.unlocked ? COLORS.subText : new Color(181, 121, 20, 255),
+        };
+    }
+
+    private drawDawnFlowerSlot(
+        graphics: Graphics,
+        rect: RectLayout,
+        slot: GardenPageSummary['slotSummaries'][number],
+        index: number,
+        reveal: number,
+    ): void {
+        if (reveal <= 0.02) {
+            return;
+        }
+
+        const slotUi = this.getDawnFlowerSlotAnchorLayout(rect, slot, index);
+        const eased = this.easeOutBack(reveal);
+        const baseWidth = slotUi.ringWidth * (0.9 + eased * 0.1);
+        const baseHeight = slotUi.ringHeight * (0.92 + eased * 0.08);
+
+        graphics.fillColor = this.withAlpha(slot.unlocked ? new Color(255, 223, 112, 255) : new Color(222, 216, 208, 255), slot.unlocked ? (slotUi.empty ? 0.24 + slotUi.haloRadius / Math.max(1, slotUi.slotSize) * 0.14 : 0.2) : 0.24);
+        graphics.circle(slotUi.anchorX, slotUi.markerY, slotUi.haloRadius);
+        graphics.fill();
+        graphics.fillColor = this.withAlpha(slot.unlocked ? new Color(255, 241, 204, 255) : new Color(235, 231, 224, 255), 0.72);
+        graphics.ellipse(slotUi.anchorX, slotUi.markerY + slotUi.slotSize * 0.13, baseWidth, baseHeight);
+        graphics.fill();
+        graphics.strokeColor = this.withAlpha(slot.unlocked ? new Color(214, 174, 76, 255) : new Color(183, 174, 163, 255), slot.unlocked ? 0.58 : 0.42);
+        graphics.lineWidth = 1.4;
+        graphics.ellipse(slotUi.anchorX, slotUi.markerY + slotUi.slotSize * 0.13, baseWidth, baseHeight);
+        graphics.stroke();
+
+        if (slotUi.empty) {
+            if (slot.unlocked) {
+                const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 430 + index * 0.85);
+                graphics.strokeColor = this.withAlpha(new Color(226, 175, 59, 255), 0.72);
+                graphics.lineWidth = 2.1;
+                graphics.circle(slotUi.anchorX, slotUi.markerY - slotUi.slotSize * 0.02, slotUi.slotSize * (0.19 + pulse * 0.02));
+                graphics.stroke();
+                this.fillRoundRect(
+                    graphics,
+                    slotUi.anchorX - slotUi.slotSize * 0.022,
+                    slotUi.markerY - slotUi.slotSize * 0.08,
+                    slotUi.slotSize * 0.044,
+                    slotUi.slotSize * 0.16,
+                    4,
+                    new Color(229, 180, 55, 242),
+                    new Color(0, 0, 0, 0),
+                );
+                this.fillRoundRect(
+                    graphics,
+                    slotUi.anchorX - slotUi.slotSize * 0.08,
+                    slotUi.markerY - slotUi.slotSize * 0.02,
+                    slotUi.slotSize * 0.16,
+                    slotUi.slotSize * 0.044,
+                    4,
+                    new Color(229, 180, 55, 242),
+                    new Color(0, 0, 0, 0),
+                );
+                graphics.fillColor = new Color(143, 200, 109, 217);
+                graphics.ellipse(slotUi.anchorX - slotUi.slotSize * 0.06, slotUi.markerY + slotUi.slotSize * 0.02, slotUi.slotSize * 0.04, slotUi.slotSize * 0.07);
+                graphics.fill();
+                graphics.ellipse(slotUi.anchorX + slotUi.slotSize * 0.06, slotUi.markerY + slotUi.slotSize * 0.02, slotUi.slotSize * 0.04, slotUi.slotSize * 0.07);
+                graphics.fill();
+                this.fillRoundRect(
+                    graphics,
+                    slotUi.anchorX - slotUi.slotSize * 0.016,
+                    slotUi.markerY + slotUi.slotSize * 0.01,
+                    slotUi.slotSize * 0.032,
+                    slotUi.slotSize * 0.08,
+                    4,
+                    new Color(108, 165, 77, 209),
+                    new Color(0, 0, 0, 0),
+                );
+            } else {
+                this.fillRoundRect(
+                    graphics,
+                    slotUi.anchorX - slotUi.slotSize * 0.036,
+                    slotUi.markerY - slotUi.slotSize * 0.015,
+                    slotUi.slotSize * 0.072,
+                    slotUi.slotSize * 0.082,
+                    4,
+                    new Color(202, 198, 191, 235),
+                    new Color(0, 0, 0, 0),
+                );
+                graphics.strokeColor = new Color(171, 164, 154, 229);
+                graphics.lineWidth = 1.4;
+                graphics.roundRect(
+                    slotUi.anchorX - slotUi.slotSize * 0.058,
+                    slotUi.markerY - slotUi.slotSize * 0.065,
+                    slotUi.slotSize * 0.116,
+                    slotUi.slotSize * 0.09,
+                    8,
+                );
+                graphics.stroke();
+            }
+        } else {
+            const faceSize = Math.max(14, slotUi.slotSize * (slot.slotId === 'chapter-01-slot-02' ? 0.32 : 0.36) * eased);
+            if (faceSize > 10) {
+                drawSunflowerFaceArt(
+                    graphics,
+                    slotUi.anchorX,
+                    slotUi.anchorY + slotUi.slotSize * 0.02,
+                    faceSize,
+                    slot.slotId === 'chapter-01-slot-02',
+                    slot.slotId === 'chapter-01-slot-02' ? 0.62 : 0.28,
+                );
+            }
+        }
+
+        const connectorTop = slotUi.labelRect.y + slotUi.labelRect.height;
+        this.fillRoundRect(
+            graphics,
+            slotUi.labelRect.x,
+            slotUi.labelRect.y,
+            slotUi.labelRect.width,
+            slotUi.labelRect.height,
+            9,
+            slot.unlocked ? new Color(255, 250, 233, 245) : new Color(246, 243, 238, 245),
+            slot.unlocked ? new Color(227, 188, 79, 179) : new Color(198, 191, 181, 179),
+        );
+        graphics.strokeColor = slot.unlocked ? new Color(227, 188, 79, 158) : new Color(198, 191, 181, 148);
+        graphics.lineWidth = 1;
+        graphics.moveTo(slotUi.anchorX, connectorTop);
+        graphics.lineTo(slotUi.anchorX, slotUi.markerY - slotUi.slotSize * 0.14);
+        graphics.stroke();
+
+        this.fillRoundRect(
+            graphics,
+            slotUi.ctaRect.x,
+            slotUi.ctaRect.y,
+            slotUi.ctaRect.width,
+            slotUi.ctaRect.height,
+            10,
+            slotUi.ctaFill,
+            slotUi.ctaStroke,
+        );
+        graphics.fillColor = slotUi.ctaFill;
+        graphics.moveTo(slotUi.anchorX - 6, slotUi.ctaRect.y);
+        graphics.lineTo(slotUi.anchorX - 1, slotUi.ctaRect.y - 7);
+        graphics.lineTo(slotUi.anchorX + 5, slotUi.ctaRect.y);
+        graphics.close();
+        graphics.fill();
+        graphics.strokeColor = slotUi.ctaStroke;
+        graphics.lineWidth = 1.2;
+        graphics.moveTo(slotUi.anchorX - 6, slotUi.ctaRect.y);
+        graphics.lineTo(slotUi.anchorX - 1, slotUi.ctaRect.y - 7);
+        graphics.lineTo(slotUi.anchorX + 5, slotUi.ctaRect.y);
+        graphics.close();
+        graphics.stroke();
+
+        if (slotUi.empty && slot.unlocked) {
+            this.drawGardenGlow(
+                graphics,
+                slotUi.anchorX,
+                slotUi.anchorY - rect.height * 0.01,
+                baseWidth * 0.78,
+                baseHeight * 0.72,
+                new Color(255, 239, 181, 110),
+                this.getGardenPulse(0.06, 0.08),
+            );
+            return;
+        }
+    }
+
+    private getGardenHeroArtworkHost(): Node | null {
+        if (this.runtime?.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden' && this.isNodeAvailable(this.rewardPreviewRoot)) {
+            return this.rewardPreviewRoot;
+        }
+        return this.isNodeAvailable(this.gardenHeroRoot) ? this.gardenHeroRoot : null;
+    }
+
+    private ensureGardenHeroArtworkRoots(): { root: Node; content: Node; overlay: Node } | null {
+        const host = this.getGardenHeroArtworkHost();
+        if (!this.isComponentAlive() || !this.isNodeAvailable(host)) {
+            return null;
+        }
+
+        if (!this.isNodeAvailable(this.gardenHeroArtworkRoot)) {
+            this.gardenHeroArtworkRoot = null;
+        }
+        if (!this.isNodeAvailable(this.gardenHeroArtworkContentRoot)) {
+            this.gardenHeroArtworkContentRoot = null;
+        }
+        if (!this.isNodeAvailable(this.gardenHeroArtworkOverlayRoot)) {
+            this.gardenHeroArtworkOverlayRoot = null;
+        }
+
+        if (!this.gardenHeroArtworkRoot) {
+            const root = new Node('GardenHeroArtworkRoot');
+            root.layer = host.layer;
+            root.parent = host;
+            root.setSiblingIndex(0);
+            root.addComponent(UITransform);
+            const mask = root.addComponent(Mask);
+            mask.type = Mask.Type.GRAPHICS_RECT;
+            this.gardenHeroArtworkRoot = root;
+
+            const content = new Node('GardenHeroArtworkContentRoot');
+            content.layer = root.layer;
+            content.parent = root;
+            content.addComponent(UITransform);
+            this.gardenHeroArtworkContentRoot = content;
+
+            const overlay = new Node('GardenHeroArtworkOverlayRoot');
+            overlay.layer = root.layer;
+            overlay.parent = root;
+            overlay.addComponent(UITransform);
+            overlay.addComponent(Graphics);
+            this.gardenHeroArtworkOverlayRoot = overlay;
+        }
+
+        if (this.gardenHeroArtworkRoot.parent !== host) {
+            this.gardenHeroArtworkRoot.layer = host.layer;
+            this.gardenHeroArtworkRoot.parent = host;
+            this.gardenHeroArtworkRoot.setSiblingIndex(0);
+        }
+        this.gardenHeroArtworkContentRoot && (this.gardenHeroArtworkContentRoot.layer = host.layer);
+        this.gardenHeroArtworkOverlayRoot && (this.gardenHeroArtworkOverlayRoot.layer = host.layer);
+
+        return this.gardenHeroArtworkRoot && this.gardenHeroArtworkContentRoot && this.gardenHeroArtworkOverlayRoot
+            ? {
+                  root: this.gardenHeroArtworkRoot,
+                  content: this.gardenHeroArtworkContentRoot,
+                  overlay: this.gardenHeroArtworkOverlayRoot,
+              }
+            : null;
+    }
+
+    private ensureDawnYardSpriteNode(key: DawnYardArtKey, frame: SpriteFrame): Node | null {
+        if (!this.isComponentAlive()) {
+            return null;
+        }
+
+        const existingNode = this.dawnYardSpriteNodes[key] ?? null;
+        if (this.isNodeAvailable(existingNode)) {
+            const sprite = existingNode.getComponent(Sprite) ?? null;
+            sprite && (sprite.spriteFrame = frame);
+            return existingNode;
+        }
+        this.dawnYardSpriteNodes[key] = undefined;
+
+        const roots = this.ensureGardenHeroArtworkRoots();
+        const parent = roots?.content ?? this.getGardenHeroArtworkHost();
+        if (!this.isNodeAvailable(parent)) {
+            return null;
+        }
+        const node = new Node(`DawnYardSprite${key}`);
+        node.layer = parent.layer;
+        node.parent = parent;
+        node.addComponent(UITransform);
+        node.addComponent(UIOpacity);
+        const sprite = node.addComponent(Sprite);
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.spriteFrame = frame;
+        this.dawnYardSpriteNodes[key] = node;
+        return node;
+    }
+
+    private hideGardenHeroArtwork(): void {
+        this.isNodeAvailable(this.gardenHeroArtworkRoot) && (this.gardenHeroArtworkRoot.active = false);
+    }
+
+    private getDawnYardLayerLayout(key: DawnYardArtKey, variant: 'card' | 'portrait' = 'card'): DawnYardLayerLayout {
+        const layouts: Record<DawnYardArtKey, DawnYardLayerLayout> = {
+            houseLine: { xPercent: 50, yPercent: 52, widthPercent: 0.86, pulseAmount: 0.025, hiddenOpacity: 0.06 },
+            houseComplete: { xPercent: 50, yPercent: 52, widthPercent: 0.86, pulseAmount: 0.03, hiddenOpacity: 0.24 },
+            portraitLine: { xPercent: 50, yPercent: 50, widthPercent: 1.02, pulseAmount: 0.015, hiddenOpacity: 0.04 },
+            portraitComplete: { xPercent: 50, yPercent: 50, widthPercent: 1.02, pulseAmount: 0.02, hiddenOpacity: 0.18 },
+            portraitGrassLayer: { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.01, hiddenOpacity: 0 },
+            portraitArchLayer: { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.01, hiddenOpacity: 0 },
+            portraitBenchLayer: { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.01, hiddenOpacity: 0 },
+            portraitPathLayer: { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.01, hiddenOpacity: 0 },
+            portraitFlowerbedLayer: { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.01, hiddenOpacity: 0 },
+            portraitBloomLayer: { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.01, hiddenOpacity: 0 },
+            grass: { xPercent: 49, yPercent: 74, widthPercent: 0.92, pulseAmount: 0.04, hiddenOpacity: 0 },
+            path: { xPercent: 50, yPercent: 72, widthPercent: 0.54, pulseAmount: 0.05, hiddenOpacity: 0 },
+            pots: { xPercent: 77, yPercent: 83, widthPercent: 0.24, pulseAmount: 0.05, hiddenOpacity: 0 },
+            arch: { xPercent: 18, yPercent: 38, widthPercent: 0.48, pulseAmount: 0.05, hiddenOpacity: 0 },
+            bench: { xPercent: 50, yPercent: 40, widthPercent: 0.2, pulseAmount: 0.05, hiddenOpacity: 0 },
+            flowerbed: { xPercent: 80, yPercent: 62, widthPercent: 0.34, pulseAmount: 0.03, hiddenOpacity: 0 },
+            bloom: { xPercent: 13, yPercent: 82, widthPercent: 0.3, pulseAmount: 0.03, hiddenOpacity: 0 },
+        };
+        const layout = layouts[key];
+        if (variant === 'card') {
+            return layout;
+        }
+        if (key === 'portraitLine') {
+            return { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.015, hiddenOpacity: 0 };
+        }
+        if (key === 'portraitComplete') {
+            return { xPercent: 50, yPercent: 50, widthPercent: 1.0, pulseAmount: 0.015, hiddenOpacity: 0 };
+        }
+        return {
+            xPercent: DAWN_YARD_PORTRAIT_CROP_LEFT_PERCENT + layout.xPercent * DAWN_YARD_PORTRAIT_CROP_WIDTH_SCALE,
+            yPercent: DAWN_YARD_PORTRAIT_CROP_BOTTOM_PERCENT + layout.yPercent * DAWN_YARD_PORTRAIT_CROP_HEIGHT_SCALE,
+            widthPercent: layout.widthPercent * DAWN_YARD_PORTRAIT_CROP_WIDTH_SCALE,
+            pulseAmount: layout.pulseAmount,
+            hiddenOpacity: key === 'houseComplete' ? 0 : layout.hiddenOpacity,
+        };
+    }
+
+    private getDawnYardLayerOrder(key: DawnYardArtKey): number {
+        const order: DawnYardArtKey[] = [
+            'portraitComplete',
+            'portraitLine',
+            'portraitArchLayer',
+            'portraitGrassLayer',
+            'portraitBenchLayer',
+            'portraitPathLayer',
+            'portraitFlowerbedLayer',
+            'portraitBloomLayer',
+            'houseComplete',
+            'houseLine',
+            'grass',
+            'path',
+            'pots',
+            'arch',
+            'bench',
+            'flowerbed',
+            'bloom',
+        ];
+        return order.indexOf(key);
+    }
+
+    private syncGardenHeroAnimation(previousRuntime: HomeRuntimeData | null, nextRuntime: HomeRuntimeData | null): void {
+        if (!nextRuntime) {
+            this.gardenHeroAnimation = null;
+            return;
+        }
+
+        const mode = this.resolveGardenHeroAnimMode(nextRuntime);
+        if (!mode || nextRuntime.gardenPage.themeId !== 'dawn-yard') {
+            this.gardenHeroAnimation = null;
+            return;
+        }
+
+        const previousMode = previousRuntime ? this.resolveGardenHeroAnimMode(previousRuntime) : null;
+        const sameTheme = previousRuntime?.gardenPage.themeId === nextRuntime.gardenPage.themeId;
+        const toNodeCount = nextRuntime.gardenPage.litNodeCount;
+        let fromNodeCount = toNodeCount;
+        let durationMs = 0;
+
+        if (mode === 'showcase') {
+            fromNodeCount = 0;
+            durationMs = 1680;
+        } else if (mode === 'garden') {
+            fromNodeCount =
+                previousMode === 'garden' && sameTheme
+                    ? Math.min(toNodeCount, previousRuntime?.gardenPage.litNodeCount ?? toNodeCount)
+                    : Math.max(0, toNodeCount - 1);
+            durationMs = fromNodeCount < toNodeCount ? 760 : 0;
+        }
+
+        const key = `${mode}:${nextRuntime.currentPage}:${nextRuntime.codex.activeTab}:${nextRuntime.gardenPage.themeId}:${fromNodeCount}:${toNodeCount}:${nextRuntime.gardenPage.placedSlotCount}`;
+        if (this.gardenHeroAnimation?.key === key) {
+            return;
+        }
+
+        this.gardenHeroAnimation = {
+            key,
+            mode,
+            fromNodeCount,
+            toNodeCount,
+            startedAt: Date.now(),
+            durationMs,
+        };
+    }
+
+    private resolveGardenHeroAnimMode(runtime: HomeRuntimeData): GardenHeroAnimMode | null {
+        if (runtime.currentPage === 'home') {
+            return 'garden';
+        }
+        if (runtime.currentPage === 'garden') {
+            return 'garden';
+        }
+        if (runtime.currentPage === 'showcase') {
+            return 'showcase';
+        }
+        if (runtime.currentPage === 'codex' && runtime.codex.activeTab === 'garden' && this.rewardPreviewRoot?.active) {
+            return 'codex';
+        }
+        return null;
+    }
+
+    private resolveGardenRevealProgress(mode: GardenHeroAnimMode): number {
+        if (!this.runtime) {
+            return 0;
+        }
+
+        if (mode === 'showcase') {
+            if (this.showcaseViewMode === 'complete') {
+                return this.runtime.gardenPage.totalNodeCount;
+            }
+            if (this.showcaseViewMode === 'replay') {
+                return this.getShowcasePlaybackState(this.runtime.gardenPage).currentHead;
+            }
+            return this.runtime.gardenPage.litNodeCount;
+        }
+
+        const fallback = this.runtime.gardenPage.litNodeCount;
+        const animation = this.gardenHeroAnimation;
+        if (!animation || animation.mode !== mode || animation.toNodeCount !== fallback || animation.durationMs <= 0) {
+            return fallback;
+        }
+
+        const elapsed = Date.now() - animation.startedAt;
+        const t = this.clamp01(elapsed / animation.durationMs);
+        return animation.fromNodeCount + (animation.toNodeCount - animation.fromNodeCount) * this.easeOutCubic(t);
+    }
+
+    private resolveNodePresence(revealProgress: number, index: number): number {
+        return this.clamp01(revealProgress - index);
+    }
+
+    private getGardenPoint(rect: RectLayout, xPercent: number, yPercent: number): { x: number; y: number } {
+        return {
+            x: rect.x + rect.width * (xPercent / 100),
+            y: rect.y + rect.height * (1 - yPercent / 100),
+        };
+    }
+
+    private drawGardenGlow(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        radiusX: number,
+        radiusY: number,
+        color: Color,
+        strength: number,
+    ): void {
+        graphics.fillColor = this.withAlpha(color, strength);
+        graphics.ellipse(centerX, centerY, radiusX, radiusY);
+        graphics.fill();
+    }
+
+    private withAlpha(color: Color, alphaScale: number): Color {
+        return new Color(color.r, color.g, color.b, Math.round(color.a * this.clamp01(alphaScale)));
+    }
+
+    private clamp01(value: number): number {
+        return Math.max(0, Math.min(1, value));
+    }
+
+    private easeOutCubic(value: number): number {
+        const t = this.clamp01(value);
+        return 1 - Math.pow(1 - t, 3);
+    }
+
+    private easeOutBack(value: number): number {
+        const t = this.clamp01(value);
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+
+    private getGardenPulse(base: number, amplitude: number): number {
+        return this.clamp01(base + (0.5 + Math.sin(Date.now() / 320) * 0.5) * amplitude);
+    }
+
+    private getPrototypeSafeTopOffset(canvasWidth: number, canvasHeight: number, prototypeScale: number): number {
+        const aspectRatio = canvasHeight / Math.max(1, canvasWidth);
+        if (aspectRatio >= 2.08) {
+            return 52 * prototypeScale;
+        }
+        if (aspectRatio >= 1.95) {
+            return 30 * prototypeScale;
+        }
+        return 0;
+    }
+
+    private getGardenHeroPrototypeLayout(size: { width: number; height: number }): {
+        unit: number;
+        artRect: RectLayout;
+        actionX: number;
+        replayY: number;
+        showcaseY: number;
+        progressRowY: number;
+        progressRowHeight: number;
+        progressBarY: number;
+        bottleX: number;
+        bottleY: number;
+        bottleWidth: number;
+        bottleHeight: number;
+        progressBarWidth: number;
+    } {
+        const unit = Math.min(size.width / 357, size.height / 376);
+        const artRect: RectLayout = {
+            x: -size.width / 2 + 16 * unit,
+            y: size.height / 2 - 84 * unit - 170 * unit,
+            width: size.width - 32 * unit,
+            height: 170 * unit,
+        };
+        const progressRowHeight = 52 * unit;
+        const progressBarWidth = artRect.width - 88 * unit - 14 * unit;
+        const progressRowY = artRect.y - 10 * unit - progressRowHeight;
+        const progressBarY = progressRowY - 18 * unit;
+        return {
+            unit,
+            artRect,
+            actionX: size.width / 2 - 94 * unit,
+            replayY: size.height / 2 - 22 * unit - 24 * unit,
+            showcaseY: size.height / 2 - 52 * unit - 22 * unit,
+            progressRowY,
+            progressRowHeight,
+            progressBarY,
+            bottleX: artRect.x + progressBarWidth + 14 * unit,
+            bottleY: progressRowY + progressRowHeight - 2 * unit - 64 * unit,
+            bottleWidth: 88 * unit,
+            bottleHeight: 64 * unit,
+            progressBarWidth,
+        };
+    }
+
     private drawTabsCard(): void {
         if (!this.chapterTabsRoot || !this.runtime) {
             return;
@@ -529,6 +3527,85 @@ export class HomeSceneRoot extends Component {
         const graphics = this.chapterTabsRoot.getComponent(Graphics) ?? this.chapterTabsRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.chapterTabsRoot);
         graphics.clear();
+        this.hideGardenThemePreviewSprites();
+        this.gardenThemeRects = [];
+
+        if (this.runtime.currentPage === 'garden') {
+            const unit = Math.min(size.width / 357, size.height / 80);
+            const entries = this.runtime.codex.gardenEntries;
+            const gap = 10 * unit;
+            const inset = 0;
+            const cardWidth = (size.width - gap * 2) / 3;
+            const cardHeight = 80 * unit;
+            const previewY = cardHeight / 2 - 8 * unit - 38 * unit;
+            const previewHeight = 38 * unit;
+            let cursor = -size.width / 2 + inset;
+            entries.slice(0, 3).forEach((entry, index) => {
+                const isSelected = index === this.runtime?.gardenPage.selectedIndex;
+                const fill = entry.unlocked ? COLORS.card : new Color(246, 242, 234, 255);
+                const stroke = isSelected ? new Color(224, 178, 63, 228) : COLORS.border;
+                this.fillRoundRect(graphics, cursor, -cardHeight / 2, cardWidth, cardHeight, 22 * unit, fill, stroke);
+                this.drawGardenThemePreview(
+                    graphics,
+                    entry.themeId,
+                    cursor + 8 * unit,
+                    previewY,
+                    cardWidth - 16 * unit,
+                    previewHeight,
+                    14 * unit,
+                    entry.unlocked,
+                    entry.litNodeCount,
+                    entry.totalNodeCount,
+                );
+                this.gardenThemeRects.push({
+                    index,
+                    rect: {
+                        x: cursor + size.width / 2,
+                        y: 0,
+                        width: cardWidth,
+                        height: cardHeight,
+                    },
+                    unlocked: entry.unlocked,
+                });
+                cursor += cardWidth + gap;
+            });
+            this.tabRects = [];
+            return;
+        }
+
+        if (this.runtime.currentPage === 'codex') {
+            const unit = Math.min(size.width / 357, size.height / 38);
+            const tabGap = 10 * unit;
+            const tabWidth = (size.width - tabGap) / 2;
+            const tabHeight = 38 * unit;
+            this.codexTabRects = [];
+            (['flower', 'garden'] as CodexHeroTabKey[]).forEach((key, index) => {
+                const x = -size.width / 2 + index * (tabWidth + tabGap);
+                const active = this.runtime?.codex.activeTab === key;
+                this.fillRoundRect(
+                    graphics,
+                    x,
+                    -tabHeight / 2,
+                    tabWidth,
+                    tabHeight,
+                    19 * unit,
+                    active ? (key === 'flower' ? new Color(255, 232, 217, 255) : new Color(255, 241, 204, 255)) : new Color(244, 240, 232, 255),
+                    active ? (key === 'flower' ? new Color(227, 176, 156, 228) : new Color(223, 197, 116, 228)) : COLORS.border,
+                );
+                this.codexTabRects.push({
+                    key,
+                    rect: {
+                        x: x + size.width / 2,
+                        y: size.height / 2 - tabHeight / 2,
+                        width: tabWidth,
+                        height: tabHeight,
+                    },
+                });
+            });
+            this.tabRects = [];
+            return;
+        }
+
         graphics.fillColor = new Color(255, 252, 246, 192);
         graphics.roundRect(-size.width / 2, -size.height / 2, size.width, size.height, 28);
         graphics.fill();
@@ -560,6 +3637,282 @@ export class HomeSceneRoot extends Component {
         });
     }
 
+    private drawGardenThemePreview(
+        graphics: Graphics,
+        themeId: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        radius: number,
+        unlocked: boolean,
+        litNodeCount = 0,
+        totalNodeCount = 0,
+    ): void {
+        const alpha = unlocked ? 1 : 0.58;
+        const tint = (color: Color): Color => this.withAlpha(color, alpha);
+        const hasSpritePreview = this.syncGardenThemePreviewSprite(themeId, x, y, width, height, radius, unlocked, litNodeCount, totalNodeCount);
+        this.fillRoundRect(graphics, x, y, width, height, radius, tint(new Color(250, 246, 236, 255)), new Color(0, 0, 0, 0));
+
+        if (hasSpritePreview) {
+            return;
+        }
+
+        if (themeId === 'dawn-yard') {
+            graphics.fillColor = tint(new Color(244, 241, 232, 255));
+            graphics.roundRect(x, y, width, height, radius);
+            graphics.fill();
+            graphics.fillColor = tint(new Color(222, 235, 204, 255));
+            graphics.ellipse(x + width * 0.54, y + height * 0.82, width * 0.38, height * 0.16);
+            graphics.fill();
+
+            graphics.fillColor = tint(new Color(251, 248, 241, 255));
+            graphics.roundRect(x + width * 0.06, y + height * 0.18, width * 0.24, height * 0.46, 4);
+            graphics.fill();
+            graphics.strokeColor = tint(new Color(193, 185, 171, 220));
+            graphics.lineWidth = 1.1;
+            graphics.moveTo(x + width * 0.06, y + height * 0.32);
+            graphics.lineTo(x + width * 0.30, y + height * 0.18);
+            graphics.lineTo(x + width * 0.32, y + height * 0.32);
+            graphics.stroke();
+            graphics.roundRect(x + width * 0.11, y + height * 0.34, width * 0.12, height * 0.16, 3);
+            graphics.stroke();
+
+            graphics.strokeColor = tint(new Color(137, 158, 95, 220));
+            graphics.moveTo(x + width * 0.29, y + height * 0.2);
+            graphics.bezierCurveTo(x + width * 0.34, y + height * 0.35, x + width * 0.36, y + height * 0.54, x + width * 0.38, y + height * 0.82);
+            graphics.stroke();
+            graphics.fillColor = tint(new Color(176, 202, 118, 255));
+            [
+                [0.33, 0.34],
+                [0.35, 0.48],
+                [0.37, 0.6],
+            ].forEach(([fx, fy]) => {
+                graphics.ellipse(x + width * fx, y + height * fy, width * 0.03, height * 0.05);
+                graphics.fill();
+            });
+
+            graphics.strokeColor = tint(new Color(163, 120, 72, 220));
+            graphics.moveTo(x + width * 0.48, y + height * 0.82);
+            graphics.lineTo(x + width * 0.52, y + height * 0.44);
+            graphics.lineTo(x + width * 0.58, y + height * 0.82);
+            graphics.moveTo(x + width * 0.50, y + height * 0.54);
+            graphics.lineTo(x + width * 0.56, y + height * 0.54);
+            graphics.stroke();
+            graphics.fillColor = tint(new Color(247, 244, 237, 255));
+            graphics.roundRect(x + width * 0.505, y + height * 0.44, width * 0.06, height * 0.16, 2);
+            graphics.fill();
+
+            graphics.strokeColor = tint(new Color(206, 201, 189, 220));
+            graphics.moveTo(x + width * 0.50, y + height * 0.82);
+            graphics.bezierCurveTo(x + width * 0.58, y + height * 0.72, x + width * 0.64, y + height * 0.62, x + width * 0.76, y + height * 0.82);
+            graphics.stroke();
+            return;
+        }
+
+        if (themeId === 'terrace-house') {
+            graphics.fillColor = tint(new Color(255, 239, 225, 255));
+            graphics.roundRect(x, y, width, height, radius);
+            graphics.fill();
+            graphics.fillColor = tint(new Color(241, 208, 170, 255));
+            graphics.ellipse(x + width * 0.52, y + height * 0.18, width * 0.42, height * 0.2);
+            graphics.fill();
+            graphics.fillColor = tint(new Color(192, 147, 113, 255));
+            graphics.roundRect(x + width * 0.14, y + height * 0.5, width * 0.72, height * 0.16, 4);
+            graphics.fill();
+            graphics.fillColor = tint(new Color(255, 216, 96, 255));
+            [0.3, 0.39, 0.48, 0.57, 0.66].forEach((ratio) => {
+                graphics.circle(x + width * ratio, y + height * 0.22, 2.2);
+                graphics.fill();
+            });
+            graphics.fillColor = tint(new Color(157, 201, 116, 255));
+            graphics.roundRect(x + width * 0.16, y + height * 0.4, width * 0.16, height * 0.12, 4);
+            graphics.fill();
+            graphics.roundRect(x + width * 0.56, y + height * 0.38, width * 0.18, height * 0.12, 4);
+            graphics.fill();
+            graphics.fillColor = tint(new Color(187, 215, 237, 255));
+            graphics.ellipse(x + width * 0.78, y + height * 0.58, width * 0.1, height * 0.12);
+            graphics.fill();
+            return;
+        }
+
+        graphics.fillColor = tint(new Color(220, 239, 252, 255));
+        graphics.roundRect(x, y, width, height, radius);
+        graphics.fill();
+        graphics.fillColor = tint(new Color(181, 215, 236, 255));
+        graphics.ellipse(x + width * 0.5, y + height * 0.78, width * 0.42, height * 0.16);
+        graphics.fill();
+        graphics.strokeColor = tint(new Color(150, 187, 212, 220));
+        graphics.lineWidth = 1.1;
+        graphics.arc(x + width * 0.44, y + height * 0.6, width * 0.1, Math.PI, 0, false);
+        graphics.arc(x + width * 0.58, y + height * 0.6, width * 0.12, Math.PI, 0, false);
+        graphics.stroke();
+        graphics.fillColor = tint(new Color(255, 235, 155, 255));
+        [0.34, 0.43, 0.52, 0.61, 0.7].forEach((ratio) => {
+            graphics.circle(x + width * ratio, y + height * 0.2, 2.1);
+            graphics.fill();
+        });
+        graphics.strokeColor = tint(new Color(183, 214, 234, 220));
+        graphics.moveTo(x + width * 0.2, y + height * 0.76);
+        graphics.lineTo(x + width * 0.3, y + height * 0.56);
+        graphics.lineTo(x + width * 0.42, y + height * 0.76);
+        graphics.moveTo(x + width * 0.62, y + height * 0.76);
+        graphics.lineTo(x + width * 0.74, y + height * 0.52);
+        graphics.lineTo(x + width * 0.84, y + height * 0.76);
+        graphics.stroke();
+    }
+
+    private syncGardenThemePreviewSprite(
+        themeId: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        radius: number,
+        unlocked: boolean,
+        litNodeCount: number,
+        totalNodeCount: number,
+    ): boolean {
+        if (!this.chapterTabsRoot || themeId !== 'dawn-yard' || !this.dawnYardFramesReady) {
+            return false;
+        }
+
+        const lineFrame = this.dawnYardSpriteFrames.houseLine;
+        const completeFrame = this.dawnYardSpriteFrames.houseComplete;
+        if (!lineFrame || !completeFrame) {
+            return false;
+        }
+
+        const clip = this.ensureGardenThemePreviewClipNode(themeId, x, y, width, height, radius);
+        if (!clip) {
+            return false;
+        }
+
+        const progress = totalNodeCount > 0 ? this.clamp01(litNodeCount / totalNodeCount) : 0;
+        const lineNode = this.ensureGardenThemePreviewSpriteNode(`${themeId}-line`, clip, lineFrame);
+        const completeNode = this.ensureGardenThemePreviewSpriteNode(`${themeId}-complete`, clip, completeFrame);
+        if (!lineNode || !completeNode) {
+            return false;
+        }
+
+        const opacity = unlocked ? 255 : 148;
+        this.layoutGardenThemePreviewSprite(lineNode, lineFrame, width, height, opacity);
+        this.layoutGardenThemePreviewSprite(completeNode, completeFrame, width, height, Math.round((0.08 + progress * 0.88) * opacity));
+        clip.active = true;
+        return true;
+    }
+
+    private ensureGardenThemePreviewClipNode(
+        themeId: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        radius: number,
+    ): Node | null {
+        if (!this.chapterTabsRoot) {
+            return null;
+        }
+
+        let node = this.gardenThemePreviewNodes[themeId] ?? null;
+        if (!this.isNodeAvailable(node)) {
+            node = new Node(`GardenThemePreview${themeId}`);
+            node.layer = this.chapterTabsRoot.layer;
+            node.parent = this.chapterTabsRoot;
+            node.addComponent(UITransform);
+            const mask = node.addComponent(Mask);
+            mask.type = Mask.Type.GRAPHICS_RECT;
+            this.gardenThemePreviewNodes[themeId] = node;
+        }
+
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        transform.setContentSize(width, height);
+        node.setPosition(x + width / 2, y + height / 2, 0);
+        node.setSiblingIndex(40);
+        const mask = node.getComponent(Mask);
+        if (mask) {
+            mask.type = Mask.Type.GRAPHICS_RECT;
+            const graphics = node.getComponent(Graphics) ?? node.addComponent(Graphics);
+            graphics.clear();
+            graphics.fillColor = new Color(255, 255, 255, 255);
+            graphics.roundRect(-width / 2, -height / 2, width, height, radius);
+            graphics.fill();
+        }
+        return node;
+    }
+
+    private ensureGardenThemePreviewSpriteNode(key: string, parent: Node, frame: SpriteFrame): Node | null {
+        let node = this.gardenThemePreviewNodes[key] ?? null;
+        if (!this.isNodeAvailable(node)) {
+            node = new Node(`GardenThemePreviewSprite${key}`);
+            node.layer = parent.layer;
+            node.parent = parent;
+            node.addComponent(UITransform);
+            node.addComponent(UIOpacity);
+            const sprite = node.addComponent(Sprite);
+            sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            this.gardenThemePreviewNodes[key] = node;
+        }
+
+        const sprite = node.getComponent(Sprite) ?? node.addComponent(Sprite);
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.spriteFrame = frame;
+        node.active = true;
+        return node;
+    }
+
+    private layoutGardenThemePreviewSprite(node: Node, frame: SpriteFrame, width: number, height: number, opacity: number): void {
+        const sprite = node.getComponent(Sprite) ?? node.addComponent(Sprite);
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        const opacityComponent = node.getComponent(UIOpacity) ?? node.addComponent(UIOpacity);
+        const runtimeFrame = frame as SpriteFrame & { originalSize?: { width: number; height: number } };
+        const runtimeRect = frame.rect as unknown as { width: number; height: number };
+        const rawSize = runtimeFrame.originalSize ?? { width: runtimeRect.width, height: runtimeRect.height };
+        const sourceWidth = Math.max(1, rawSize.width);
+        const sourceHeight = Math.max(1, rawSize.height);
+        const cropRect = this.getDawnYardGardenThumbnailViewport(sourceWidth, sourceHeight);
+        const scale = Math.min(width / cropRect.width, height / cropRect.height);
+        const drawWidth = sourceWidth * scale;
+        const drawHeight = sourceHeight * scale;
+        const cropCenterX = cropRect.x + cropRect.width / 2;
+        const cropCenterY = cropRect.y + cropRect.height / 2;
+        const nodeX = (sourceWidth / 2 - cropCenterX) * scale;
+        const nodeY = (cropCenterY - sourceHeight / 2) * scale;
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        transform.setContentSize(drawWidth, drawHeight);
+        node.setPosition(nodeX, nodeY, 0);
+        node.setScale(1, 1, 1);
+        opacityComponent.opacity = opacity;
+    }
+
+    private getDawnYardGardenThumbnailViewport(sourceWidth: number, sourceHeight: number): RectLayout {
+        const targetAspect = 325 / 172;
+        const sourceAspect = sourceWidth / Math.max(1, sourceHeight);
+        if (sourceAspect >= targetAspect) {
+            const cropWidth = sourceHeight * targetAspect;
+            return {
+                x: (sourceWidth - cropWidth) / 2,
+                y: 0,
+                width: cropWidth,
+                height: sourceHeight,
+            };
+        }
+        const cropHeight = sourceWidth / targetAspect;
+        const topAlignedY = Math.max(0, (sourceHeight - cropHeight) * 0.18);
+        return {
+            x: 0,
+            y: topAlignedY,
+            width: sourceWidth,
+            height: cropHeight,
+        };
+    }
+
+    private hideGardenThemePreviewSprites(): void {
+        Object.values(this.gardenThemePreviewNodes).forEach((node) => {
+            this.isNodeAvailable(node) && (node!.active = false);
+        });
+    }
+
     private drawLevelRailCard(): void {
         if (!this.levelRailRoot || !this.runtime) {
             return;
@@ -568,6 +3921,215 @@ export class HomeSceneRoot extends Component {
         const graphics = this.levelRailRoot.getComponent(Graphics) ?? this.levelRailRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.levelRailRoot);
         graphics.clear();
+        this.leaderboardEntryRects = [];
+        this.codexGardenThemeRects = [];
+        this.inventoryItemRects = this.inventoryItemRects.filter((entry) => entry.root !== 'levelRail');
+
+        if (this.runtime.currentPage === 'home') {
+            const unit = size.width / 154;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 24 * unit, new Color(255, 252, 247, 255), COLORS.border);
+            graphics.strokeColor = new Color(187, 154, 96, 255);
+            graphics.lineWidth = Math.max(1.5, 2 * unit);
+            graphics.moveTo(size.width / 2 - 28 * unit, -6 * unit);
+            graphics.lineTo(size.width / 2 - 14 * unit, 0);
+            graphics.lineTo(size.width / 2 - 28 * unit, 6 * unit);
+            graphics.stroke();
+            return;
+        }
+
+        if (this.runtime.currentPage === 'garden') {
+            const unit = Math.min(size.width / 357, size.height / 84);
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28, new Color(255, 250, 243, 255), COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 11 * unit - 18 * unit, 56 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            this.drawSecondaryActionButton(
+                graphics,
+                size.width / 2 - 118 * unit,
+                size.height / 2 - 25 * unit - 32 * unit,
+                102 * unit,
+                32 * unit,
+                16 * unit,
+                new Color(255, 231, 176, 255),
+                new Color(233, 188, 98, 228),
+                true,
+            );
+            return;
+        }
+
+        if (this.runtime.currentPage === 'showcase') {
+            const progress = this.getShowcaseVisualProgress(this.runtime.gardenPage);
+            const unit = Math.min(size.width / 357, size.height / 126);
+            const innerInset = 16 * unit;
+            const chipWidth = 72 * unit;
+            const chipHeight = 18 * unit;
+            const chipTop = 14 * unit;
+            const barTop = 68 * unit;
+            const barHeight = 10 * unit;
+            const actionGap = 8 * unit;
+            const actionHeight = 32 * unit;
+            const actionTop = size.height - 12 * unit - actionHeight;
+            const buttonWidth = (size.width - innerInset * 2 - actionGap * 2) / 3;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28, new Color(255, 251, 246, 255), COLORS.border);
+            this.fillRoundRect(
+                graphics,
+                size.width / 2 - innerInset - chipWidth,
+                size.height / 2 - chipTop - chipHeight,
+                chipWidth,
+                chipHeight,
+                9 * unit,
+                new Color(244, 239, 231, 255),
+                new Color(229, 219, 201, 220),
+            );
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2 + innerInset,
+                size.height / 2 - barTop - barHeight,
+                size.width - innerInset * 2,
+                barHeight,
+                5 * unit,
+                new Color(241, 233, 211, 255),
+                new Color(0, 0, 0, 0),
+            );
+            graphics.fillColor = COLORS.success;
+            graphics.roundRect(
+                -size.width / 2 + innerInset,
+                size.height / 2 - barTop - barHeight,
+                Math.max(18 * unit, (size.width - innerInset * 2) * progress),
+                barHeight,
+                5 * unit,
+            );
+            graphics.fill();
+            const buttons: Array<{ key: ShowcaseActionKey; fill: Color; stroke: Color }> = [
+                {
+                    key: 'complete',
+                    fill: this.showcaseViewMode === 'current' ? new Color(255, 231, 176, 255) : new Color(255, 240, 207, 255),
+                    stroke: new Color(236, 205, 135, 228),
+                },
+                { key: 'replay', fill: new Color(233, 251, 226, 255), stroke: new Color(189, 221, 160, 220) },
+                { key: 'return', fill: new Color(244, 240, 232, 255), stroke: COLORS.border },
+            ];
+            this.showcaseActionRects = [];
+            buttons.forEach((button, index) => {
+                const x = -size.width / 2 + innerInset + index * (buttonWidth + actionGap);
+                const buttonY = size.height / 2 - actionTop - actionHeight;
+                this.drawSecondaryActionButton(graphics, x, buttonY, buttonWidth, actionHeight, 16 * unit, button.fill, button.stroke, index === 0);
+                this.showcaseActionRects.push({
+                    key: button.key,
+                    rect: {
+                        x: x + size.width / 2,
+                        y: actionTop,
+                        width: buttonWidth,
+                        height: actionHeight,
+                    },
+                });
+            });
+            return;
+        }
+
+        if (this.runtime.currentPage === 'inventory') {
+            this.drawInventoryItemGrid(graphics, size, 'levelRail', 0);
+            return;
+        }
+
+        if (this.runtime.currentPage === 'codex' && this.runtime.codex.activeTab === 'flower') {
+            this.drawCodexFlowerCollectionCard(graphics, size);
+            return;
+        }
+
+        if (this.runtime.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden') {
+            const unit = size.width / 648;
+            const entries = this.runtime.codex.gardenEntries;
+            const inset = 14 * unit;
+            const gap = 10 * unit;
+            const cardWidth = (size.width - inset * 2 - gap * 2) / 3;
+            const cardHeight = 64 * unit;
+            let cursor = -size.width / 2 + inset;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 24 * unit, new Color(255, 250, 245, 255), COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 18 * unit, 84 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            entries.slice(0, 3).forEach((entry, index) => {
+                const isSelected = index === this.runtime?.gardenPage.selectedIndex;
+                const fill = entry.unlocked ? new Color(255, 252, 248, 255) : new Color(246, 242, 234, 255);
+                const stroke = isSelected ? new Color(224, 178, 63, 228) : COLORS.border;
+                this.fillRoundRect(graphics, cursor, -size.height / 2 + 44 * unit, cardWidth, cardHeight, 20 * unit, fill, stroke);
+                graphics.fillColor = entry.unlocked
+                    ? index === 0
+                        ? new Color(246, 244, 229, 255)
+                        : index === 1
+                          ? new Color(255, 240, 226, 255)
+                          : new Color(223, 240, 252, 255)
+                    : new Color(236, 231, 223, 255);
+                graphics.roundRect(cursor + 8 * unit, -size.height / 2 + 52 * unit, cardWidth - 16 * unit, 24 * unit, 12 * unit);
+                graphics.fill();
+                if (index === 0) {
+                    drawSunflowerFaceArt(graphics, cursor + cardWidth * 0.28, -size.height / 2 + 66 * unit, 16 * unit, false, 0.2);
+                } else if (index === 1) {
+                    graphics.strokeColor = new Color(231, 193, 94, 220);
+                    graphics.lineWidth = 1.6;
+                    graphics.arc(cursor + cardWidth * 0.52, -size.height / 2 + 66 * unit, 8 * unit, Math.PI, 0, false);
+                    graphics.stroke();
+                } else {
+                    graphics.fillColor = new Color(255, 255, 255, 96);
+                    graphics.ellipse(cursor + cardWidth * 0.5, -size.height / 2 + 66 * unit, cardWidth * 0.15, 6 * unit);
+                    graphics.fill();
+                }
+                this.codexGardenThemeRects.push({
+                    index,
+                    rect: {
+                        x: cursor + size.width / 2,
+                        y: size.height / 2 - (-size.height / 2 + 44 * unit) - cardHeight,
+                        width: cardWidth,
+                        height: cardHeight,
+                    },
+                    unlocked: entry.unlocked,
+                });
+                cursor += cardWidth + gap;
+            });
+            return;
+        }
+
+        if (this.runtime.currentPage === 'leaderboard' && this.runtime.leaderboard) {
+            const unit = Math.min(size.width / 357, size.height / 420);
+            const titleTop = 14 * unit;
+            const listX = -size.width / 2 + 10 * unit;
+            const listY = -size.height / 2 + 10 * unit;
+            const listWidth = size.width - 20 * unit;
+            const listHeight = size.height - 48 * unit;
+            const rowX = listX + 12 * unit;
+            const rowWidth = listWidth - 24 * unit;
+            const rowHeight = Math.min(58 * unit, (listHeight - 24 * unit) / Math.max(4, this.runtime.leaderboard.entries.length));
+            const rowGap = 8 * unit;
+            const firstRowY = listY + listHeight - 16 * unit - rowHeight;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28 * unit, new Color(255, 251, 246, 255), COLORS.border);
+            this.fillRoundRect(graphics, listX, listY, listWidth, listHeight, 22 * unit, new Color(255, 249, 244, 255), new Color(226, 219, 206, 230));
+            this.runtime.leaderboard.entries.slice(0, 5).forEach((entry, index) => {
+                const y = firstRowY - index * (rowHeight + rowGap);
+                const fill =
+                    entry.rank === 1
+                        ? new Color(255, 247, 223, 255)
+                        : entry.isPlayer
+                          ? new Color(237, 246, 255, 255)
+                          : new Color(250, 246, 240, 255);
+                const stroke =
+                    entry.rank === 1
+                        ? new Color(225, 193, 108, 228)
+                        : entry.isPlayer
+                          ? new Color(164, 198, 224, 228)
+                          : new Color(232, 223, 207, 220);
+                this.fillRoundRect(graphics, rowX, y, rowWidth, rowHeight, 18 * unit, fill, stroke);
+                this.fillRoundRect(graphics, rowX + 10 * unit, y + 12 * unit, 28 * unit, 28 * unit, 14 * unit, entry.rank === 1 ? COLORS.primary : new Color(244, 240, 232, 255), entry.rank === 1 ? COLORS.primaryStroke : COLORS.border);
+                this.leaderboardEntryRects.push({
+                    rank: entry.rank,
+                    rect: {
+                        x: rowX + size.width / 2,
+                        y: size.height / 2 - y - rowHeight,
+                        width: rowWidth,
+                        height: rowHeight,
+                    },
+                });
+            });
+            this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - titleTop - 18 * unit, 74 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            return;
+        }
+
         this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 30, COLORS.card, COLORS.border);
         this.fillRoundRect(graphics, -size.width / 2 + 20, size.height / 2 - 34, 68, 20, 10, COLORS.warning, new Color(236, 205, 135, 228));
         this.fillRoundRect(graphics, -size.width / 2 + 22, -size.height / 2 + 22, size.width - 44, 10, 5, new Color(234, 227, 214, 255), new Color(0, 0, 0, 0));
@@ -584,6 +4146,121 @@ export class HomeSceneRoot extends Component {
         const graphics = this.rewardPreviewRoot.getComponent(Graphics) ?? this.rewardPreviewRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.rewardPreviewRoot);
         graphics.clear();
+        this.gardenSupportRects = [];
+        this.codexFlowerActionRects = this.codexFlowerActionRects.filter((entry) => entry.root !== 'reward');
+        this.inventoryItemRects = this.inventoryItemRects.filter((entry) => entry.root !== 'reward');
+
+        if (this.runtime.currentPage === 'home') {
+            const unit = size.width / 96;
+            const claimable = this.runtime.dailyTask.claimableReward.count > 0;
+            this.fillRoundRect(
+                graphics,
+                -size.width / 2,
+                -size.height / 2,
+                size.width,
+                size.height,
+                24 * unit,
+                claimable ? new Color(255, 249, 236, 255) : new Color(255, 252, 247, 255),
+                claimable ? new Color(231, 193, 94, 226) : COLORS.border,
+            );
+            return;
+        }
+
+        if (this.runtime.currentPage === 'codex') {
+            if (this.runtime.codex.activeTab === 'flower') {
+                this.drawCodexSeedPouchCard(graphics, size);
+            } else {
+                this.drawCodexGardenHeroCard(graphics, size);
+            }
+            return;
+        }
+
+        if (this.runtime.currentPage === 'garden') {
+            const unit = Math.min(size.width / 357, size.height / 96);
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 26 * unit, new Color(255, 251, 246, 255), COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 14 * unit, size.height / 2 - 12 * unit - 18 * unit, 64 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+            const innerX = -size.width / 2 + 14 * unit;
+            const innerWidth = size.width - 28 * unit;
+            const slotGap = 10 * unit;
+            const challengeWidth = 96 * unit;
+            const slotCount = Math.max(1, this.runtime.gardenPage.slotSummaries.length);
+            const slotGroupWidth = innerWidth - challengeWidth - slotGap;
+            const slotWidth = (slotGroupWidth - slotGap * (slotCount - 1)) / slotCount;
+            const slotHeight = 48 * unit;
+            const slotY = size.height / 2 - 38 * unit - slotHeight;
+            this.gardenSupportRects = [];
+            this.runtime.gardenPage.slotSummaries.forEach((slot, index) => {
+                const slotX = innerX + index * (slotWidth + slotGap);
+                this.fillRoundRect(graphics, slotX, slotY, slotWidth, slotHeight, 18 * unit, new Color(255, 251, 245, 255), COLORS.border);
+                this.fillRoundRect(
+                    graphics,
+                    slotX + 10 * unit,
+                    slotY + 9 * unit,
+                    Math.min(46 * unit, slotWidth - 34 * unit),
+                    16 * unit,
+                    8 * unit,
+                    new Color(245, 240, 231, 255),
+                    new Color(231, 217, 197, 220),
+                );
+                if (slot.unlocked && slot.placedFlowerId) {
+                    drawSunflowerFaceArt(graphics, slotX + slotWidth * 0.42, slotY + slotHeight * 0.62, 18 * unit, false, 0.08);
+                } else if (!slot.unlocked) {
+                    graphics.fillColor = new Color(226, 220, 210, 180);
+                    graphics.circle(slotX + slotWidth * 0.42, slotY + slotHeight * 0.62, 9 * unit);
+                    graphics.fill();
+                }
+                this.drawGardenSupportSlotStateIcon(
+                    graphics,
+                    slot.unlocked ? (slot.placedFlowerId ? 'planted' : 'empty') : 'locked',
+                    slotX + slotWidth - 34 * unit,
+                    slotY + slotHeight * 0.64,
+                    16 * unit,
+                );
+                this.gardenSupportRects.push({
+                    kind: 'slot',
+                    slotId: slot.slotId,
+                    rect: {
+                        x: slotX + size.width / 2,
+                        y: size.height / 2 - slotY - slotHeight,
+                        width: slotWidth,
+                        height: slotHeight,
+                    },
+                });
+            });
+            const challengeX = innerX + slotGroupWidth + slotGap;
+            this.fillRoundRect(graphics, challengeX, slotY, challengeWidth, slotHeight, 18 * unit, new Color(255, 245, 248, 255), new Color(232, 215, 224, 220));
+            graphics.fillColor = new Color(255, 235, 244, 255);
+            graphics.roundRect(challengeX + 8 * unit, slotY + 8 * unit, 28 * unit, 30 * unit, 10 * unit);
+            graphics.fill();
+            graphics.strokeColor = new Color(215, 163, 189, 220);
+            graphics.lineWidth = 1.6;
+            graphics.roundRect(challengeX + 8 * unit, slotY + 8 * unit, 28 * unit, 30 * unit, 10 * unit);
+            graphics.stroke();
+            graphics.fillColor = new Color(255, 248, 251, 255);
+            graphics.roundRect(challengeX + 12 * unit, slotY + 18 * unit, 20 * unit, 15 * unit, 6 * unit);
+            graphics.fill();
+            graphics.fillColor = new Color(244, 198, 218, 255);
+            graphics.roundRect(challengeX + 18 * unit, slotY + 12 * unit, 8 * unit, 10 * unit, 4 * unit);
+            graphics.fill();
+            graphics.strokeColor = new Color(215, 163, 189, 220);
+            graphics.lineWidth = 1.4;
+            graphics.moveTo(challengeX + 22 * unit, slotY + 12 * unit);
+            graphics.lineTo(challengeX + 22 * unit, slotY + 33 * unit);
+            graphics.moveTo(challengeX + 12 * unit, slotY + 25 * unit);
+            graphics.lineTo(challengeX + 32 * unit, slotY + 25 * unit);
+            graphics.stroke();
+            this.gardenSupportRects.push({
+                kind: 'challenge',
+                rect: { x: challengeX + size.width / 2, y: size.height / 2 - slotY - slotHeight, width: challengeWidth, height: slotHeight },
+            });
+            return;
+        }
+
+        if (this.runtime.currentPage === 'inventory') {
+            this.drawInventoryItemGrid(graphics, size, 'reward', 2);
+            return;
+        }
+
         const claimable = this.runtime.dailyTask.claimableReward.count > 0;
         this.fillRoundRect(
             graphics,
@@ -592,7 +4269,7 @@ export class HomeSceneRoot extends Component {
             size.width,
             size.height,
             28,
-            claimable ? new Color(255, 248, 222, 252) : COLORS.card,
+            claimable ? new Color(255, 248, 229, 252) : new Color(255, 252, 247, 250),
             claimable ? new Color(231, 193, 94, 226) : COLORS.border,
         );
         drawSunflowerFaceArt(graphics, -size.width / 2 + 42, 0, 48, claimable, 0.2);
@@ -609,6 +4286,38 @@ export class HomeSceneRoot extends Component {
         const graphics = this.lockedHintRoot.getComponent(Graphics) ?? this.lockedHintRoot.addComponent(Graphics);
         const size = this.getNodeSize(this.lockedHintRoot);
         graphics.clear();
+        this.codexFlowerActionRects = this.codexFlowerActionRects.filter((entry) => entry.root !== 'hint');
+        if (this.runtime.currentPage === 'home') {
+            const total = Math.max(1, Math.min(5, this.runtime.gardenPage.totalThemeCount));
+            const gap = 16 * (size.width / 80);
+            const activeIndex = Math.max(0, Math.min(total - 1, this.runtime.gardenPage.selectedIndex));
+            for (let index = 0; index < total; index += 1) {
+                const centerX = -((total - 1) * gap) / 2 + index * gap;
+                graphics.fillColor = index === activeIndex ? COLORS.primary : new Color(230, 224, 214, 255);
+                graphics.circle(centerX, 0, index === activeIndex ? 4.5 : 3.5);
+                graphics.fill();
+            }
+            return;
+        }
+        if (this.runtime.currentPage === 'garden') {
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 24, new Color(255, 251, 246, 255), COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16, size.height / 2 - 30, 56, 18, 9, new Color(255, 240, 194, 255), new Color(236, 205, 135, 228));
+            return;
+        }
+        if (this.runtime.currentPage === 'codex' && this.runtime.codex.activeTab === 'flower') {
+            this.drawCodexChallengeEntryCard(graphics, size);
+            return;
+        }
+        if (this.runtime.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden') {
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 24, new Color(255, 251, 246, 255), COLORS.border);
+            this.fillRoundRect(graphics, -size.width / 2 + 16, size.height / 2 - 30, 64, 18, 9, new Color(255, 240, 194, 255), new Color(236, 205, 135, 228));
+            return;
+        }
+        if (this.runtime.currentPage === 'inventory') {
+            this.inventoryItemRects = this.inventoryItemRects.filter((entry) => entry.root !== 'hint');
+            this.drawInventoryItemGrid(graphics, size, 'hint', 4);
+            return;
+        }
         const canUpgrade = this.runtime.gardenUpgrade.nextLevel && this.runtime.gardenUpgrade.affordable;
         this.fillRoundRect(
             graphics,
@@ -617,7 +4326,7 @@ export class HomeSceneRoot extends Component {
             size.width,
             size.height,
             26,
-            canUpgrade ? new Color(240, 248, 226, 252) : COLORS.card,
+            canUpgrade ? new Color(240, 248, 226, 252) : new Color(255, 252, 247, 250),
             canUpgrade ? new Color(168, 202, 120, 220) : COLORS.border,
         );
     }
@@ -628,9 +4337,16 @@ export class HomeSceneRoot extends Component {
         }
 
         const graphics = this.primaryActionRoot.getComponent(Graphics) ?? this.primaryActionRoot.addComponent(Graphics);
-        const size = this.getNodeSize(this.primaryActionRoot);
         graphics.clear();
-        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 34, COLORS.primary, COLORS.primaryStroke);
+        if (this.runtime?.currentPage === 'showcase') {
+            return;
+        }
+        const size = this.getNodeSize(this.primaryActionRoot);
+        if (this.runtime?.currentPage === 'home') {
+            this.drawHomeActionButton(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 25, COLORS.primary, COLORS.primaryStroke);
+            return;
+        }
+        this.drawHomeActionButton(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 22, COLORS.primary, COLORS.primaryStroke);
     }
 
     private drawOverlay(): void {
@@ -670,12 +4386,310 @@ export class HomeSceneRoot extends Component {
         );
     }
 
+    private drawInventoryItemGrid(
+        graphics: Graphics,
+        size: { width: number; height: number },
+        root: 'levelRail' | 'reward' | 'hint',
+        startIndex: number,
+    ): void {
+        if (!this.runtime?.inventory) {
+            return;
+        }
+
+        const inventory = this.runtime.inventory;
+        const items = inventory.items.slice(startIndex, startIndex + 2);
+        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 22, new Color(255, 252, 248, 255), COLORS.border);
+
+        if (items.length === 0) {
+            graphics.fillColor = new Color(248, 244, 237, 255);
+            graphics.roundRect(-size.width / 2 + 12, -size.height / 2 + 12, size.width - 24, size.height - 24, 18);
+            graphics.fill();
+            return;
+        }
+
+        const gap = 12;
+        const cardWidth = (size.width - 24 - gap) / 2;
+        const cardHeight = Math.min(116, size.height - 12);
+        items.forEach((item, localIndex) => {
+            const cardX = -size.width / 2 + localIndex * (cardWidth + gap);
+            const cardY = -cardHeight / 2;
+            const selected = inventory.currentFlowerId === item.flowerId;
+            const chipFill = item.recommended ? COLORS.warning : item.rarity === 'rare' ? new Color(251, 232, 241, 255) : new Color(238, 244, 234, 255);
+            const chipStroke = item.recommended ? new Color(236, 205, 135, 228) : COLORS.border;
+            this.fillRoundRect(
+                graphics,
+                cardX,
+                cardY,
+                cardWidth,
+                cardHeight,
+                22,
+                selected ? new Color(255, 249, 236, 255) : new Color(255, 252, 248, 255),
+                selected ? new Color(224, 178, 63, 228) : COLORS.border,
+            );
+            this.fillRoundRect(graphics, cardX + 12, cardY + 12, 54, 16, 8, chipFill, chipStroke);
+            drawSunflowerFaceArt(graphics, cardX + 36, cardY + 78, 42, item.rarity === 'rare', 0.2);
+            this.inventoryItemRects.push({
+                root,
+                flowerId: item.flowerId,
+                rect: {
+                    x: cardX + size.width / 2,
+                    y: size.height / 2 - cardY - cardHeight,
+                    width: cardWidth,
+                    height: cardHeight,
+                },
+            });
+        });
+    }
+
+    private drawCodexSeedPouchCard(graphics: Graphics, size: { width: number; height: number }): void {
+        if (!this.runtime) {
+            return;
+        }
+        const unit = Math.min(size.width / 357, size.height / 136);
+        const pouch = this.runtime.codex.featuredSeedPouch;
+        const iconX = -size.width / 2 + 18 * unit;
+        const iconY = -size.height / 2 + 28 * unit;
+        const actionWidth = 84 * unit;
+        const actionHeight = 30 * unit;
+        const actionX = size.width / 2 - 16 * unit - actionWidth;
+        const actionY = -size.height / 2 + 26 * unit;
+        const progressX = -size.width / 2 + 106 * unit;
+        const progressY = -size.height / 2 + 24 * unit;
+        const progressWidth = Math.max(48 * unit, size.width - 226 * unit);
+        const progressRatio = pouch && pouch.targetStars > 0 ? Math.max(0, Math.min(1, pouch.currentStars / pouch.targetStars)) : 1;
+        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28 * unit, new Color(255, 248, 251, 255), new Color(232, 215, 224, 220));
+        this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 18 * unit, 64 * unit, 18 * unit, 9 * unit, new Color(251, 225, 240, 255), new Color(229, 183, 208, 220));
+        this.drawSeedPouchIcon(graphics, iconX, iconY, 74 * unit, 58 * unit, pouch?.status ?? 'claimed');
+        this.fillRoundRect(graphics, progressX, progressY, progressWidth, 8 * unit, 4 * unit, new Color(240, 225, 213, 255), new Color(0, 0, 0, 0));
+        graphics.fillColor = COLORS.primary;
+        graphics.roundRect(progressX, progressY, Math.max(12 * unit, progressWidth * progressRatio), 8 * unit, 4 * unit);
+        graphics.fill();
+        this.drawSecondaryActionButton(
+            graphics,
+            actionX,
+            actionY,
+            actionWidth,
+            actionHeight,
+            16 * unit,
+            pouch?.status === 'ready' ? new Color(255, 223, 162, 255) : pouch?.status === 'activatable' ? new Color(255, 231, 176, 255) : new Color(244, 240, 232, 255),
+            pouch?.status === 'ready' || pouch?.status === 'activatable' ? COLORS.primaryStroke : COLORS.border,
+            pouch?.status === 'ready' || pouch?.status === 'activatable',
+        );
+        this.codexFlowerActionRects = this.codexFlowerActionRects.filter((entry) => entry.root !== 'reward');
+        this.codexFlowerActionRects.push({
+            key: 'seedPouch',
+            root: 'reward',
+            rect: {
+                x: actionX + size.width / 2,
+                y: size.height / 2 - actionY - actionHeight,
+                width: actionWidth,
+                height: actionHeight,
+            },
+        });
+    }
+
+    private drawCodexChallengeEntryCard(graphics: Graphics, size: { width: number; height: number }): void {
+        if (!this.runtime) {
+            return;
+        }
+        const unit = Math.min(size.width / 357, size.height / 82);
+        const actionWidth = 84 * unit;
+        const actionHeight = 30 * unit;
+        const actionX = size.width / 2 - 16 * unit - actionWidth;
+        const actionY = -size.height / 2 + 18 * unit;
+        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 24 * unit, new Color(255, 251, 246, 255), COLORS.border);
+        this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 12 * unit - 18 * unit, 56 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+        this.drawStarCluster(graphics, size.width / 2 - 132 * unit, -2 * unit, Math.max(0, Math.min(3, Math.round(this.runtime.challenge.stars / Math.max(1, this.runtime.challenge.totalStars / 3)))), unit);
+        this.drawSecondaryActionButton(
+            graphics,
+            actionX,
+            actionY,
+            actionWidth,
+            actionHeight,
+            15 * unit,
+            this.runtime.challenge.unlocked ? new Color(255, 231, 176, 255) : new Color(240, 236, 228, 255),
+            this.runtime.challenge.unlocked ? COLORS.primaryStroke : COLORS.border,
+            this.runtime.challenge.unlocked,
+        );
+        this.codexFlowerActionRects = this.codexFlowerActionRects.filter((entry) => entry.root !== 'hint');
+        this.codexFlowerActionRects.push({
+            key: 'challenge',
+            root: 'hint',
+            rect: {
+                x: actionX + size.width / 2,
+                y: size.height / 2 - actionY - actionHeight,
+                width: actionWidth,
+                height: actionHeight,
+            },
+        });
+    }
+
+    private drawCodexFlowerCollectionCard(graphics: Graphics, size: { width: number; height: number }): void {
+        if (!this.runtime) {
+            return;
+        }
+        const unit = Math.min(size.width / 357, Math.max(0.75, size.height / 248));
+        const entries = this.runtime.codex.flowerEntries;
+        const gap = 10 * unit;
+        const inset = 12 * unit;
+        const cardWidth = (size.width - inset * 2 - gap) / 2;
+        const cardHeight = 82 * unit;
+        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 26 * unit, new Color(255, 248, 245, 255), new Color(232, 215, 204, 220));
+        this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 18 * unit, 72 * unit, 18 * unit, 9 * unit, new Color(255, 230, 222, 255), new Color(229, 180, 162, 220));
+        entries.slice(0, 6).forEach((entry, index) => {
+            const column = index % 2;
+            const row = Math.floor(index / 2);
+            const x = -size.width / 2 + inset + column * (cardWidth + gap);
+            const y = size.height / 2 - 42 * unit - cardHeight - row * (cardHeight + gap);
+            const owned = entry.owned;
+            const rare = entry.rarity === 'rare';
+            this.fillRoundRect(graphics, x, y, cardWidth, cardHeight, 20 * unit, owned ? (rare ? new Color(255, 247, 251, 255) : COLORS.card) : new Color(255, 252, 248, 255), owned ? (rare ? new Color(226, 182, 205, 220) : new Color(207, 224, 185, 220)) : new Color(232, 222, 209, 220));
+            this.fillRoundRect(graphics, x + 62 * unit, y + cardHeight - 26 * unit, 44 * unit, 16 * unit, 8 * unit, rare ? new Color(251, 232, 241, 255) : new Color(238, 244, 234, 255), COLORS.border);
+            if (owned) {
+                drawSunflowerFaceArt(graphics, x + 31 * unit, y + 41 * unit, 34 * unit, rare, index * 0.16);
+            } else {
+                graphics.fillColor = new Color(225, 219, 208, 220);
+                graphics.circle(x + 31 * unit, y + 41 * unit, 17 * unit);
+                graphics.fill();
+            }
+        });
+    }
+
+    private drawCodexGardenHeroCard(graphics: Graphics, size: { width: number; height: number }): void {
+        if (!this.runtime) {
+            return;
+        }
+        const unit = Math.min(size.width / 357, size.height / 326);
+        const artX = -size.width / 2 + 16 * unit;
+        const artY = size.height / 2 - 56 * unit - 154 * unit;
+        const artWidth = size.width - 32 * unit;
+        const artHeight = 154 * unit;
+        const actionWidth = 92 * unit;
+        const actionX = size.width / 2 - 16 * unit - actionWidth;
+        const progressWidth = actionX - artX - 16 * unit;
+        const progressY = artY - 24 * unit;
+        this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28 * unit, new Color(255, 251, 246, 255), COLORS.border);
+        this.fillRoundRect(graphics, -size.width / 2 + 16 * unit, size.height / 2 - 14 * unit - 18 * unit, 56 * unit, 18 * unit, 9 * unit, COLORS.warning, new Color(236, 205, 135, 228));
+        this.drawGardenHeroScene(graphics, size, COLORS.accentPink);
+        this.fillRoundRect(graphics, artX + 10 * unit, artY + artHeight - 32 * unit, 92 * unit, 22 * unit, 11 * unit, new Color(255, 255, 255, 188), new Color(237, 226, 204, 180));
+        this.fillRoundRect(graphics, artX + artWidth - 110 * unit, artY + artHeight - 32 * unit, 100 * unit, 22 * unit, 11 * unit, new Color(255, 255, 255, 188), new Color(237, 226, 204, 180));
+        this.fillRoundRect(graphics, artX, progressY, progressWidth, 10 * unit, 5 * unit, new Color(239, 228, 201, 255), new Color(0, 0, 0, 0));
+        graphics.fillColor = COLORS.success;
+        graphics.roundRect(artX, progressY, Math.max(18 * unit, progressWidth * this.runtime.gardenPage.litProgress), 10 * unit, 5 * unit);
+        graphics.fill();
+        const primaryY = progressY - 10 * unit;
+        const secondaryY = progressY - 48 * unit;
+        this.drawSecondaryActionButton(graphics, actionX, primaryY, actionWidth, 30 * unit, 15 * unit, COLORS.primary, COLORS.primaryStroke, true);
+        this.drawSecondaryActionButton(graphics, actionX, secondaryY, actionWidth, 24 * unit, 12 * unit, new Color(244, 240, 232, 255), COLORS.border, false);
+        this.codexGardenHeroActionRects = [
+            { key: 'inventory', rect: { x: actionX + size.width / 2, y: size.height / 2 - primaryY - 30 * unit, width: actionWidth, height: 30 * unit } },
+            { key: 'showcase', rect: { x: actionX + size.width / 2, y: size.height / 2 - secondaryY - 24 * unit, width: actionWidth, height: 24 * unit } },
+        ];
+    }
+
+    private drawSeedPouchIcon(
+        graphics: Graphics,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        status: NonNullable<CodexPageSummary['featuredSeedPouch']>['status'] | 'claimed',
+    ): void {
+        const ready = status === 'ready' || status === 'activatable';
+        const locked = status === 'locked';
+        this.fillRoundRect(graphics, x, y, width, height, 18, ready ? new Color(255, 224, 164, 255) : locked ? new Color(234, 229, 220, 255) : new Color(255, 238, 213, 255), ready ? COLORS.primaryStroke : COLORS.border);
+        this.fillRoundRect(graphics, x + width * 0.12, y + height * 0.16, width * 0.76, height * 0.42, 12, new Color(255, 252, 246, 165), new Color(0, 0, 0, 0));
+        graphics.strokeColor = ready ? new Color(178, 119, 25, 220) : new Color(154, 138, 112, 190);
+        graphics.lineWidth = 2;
+        graphics.moveTo(x + width * 0.2, y + height * 0.52);
+        graphics.quadraticCurveTo(x + width * 0.5, y + height * 0.78, x + width * 0.8, y + height * 0.52);
+        graphics.stroke();
+    }
+
+    private drawStarCluster(graphics: Graphics, x: number, y: number, active: number, unit: number): void {
+        for (let index = 0; index < 3; index += 1) {
+            const centerX = x + index * 20 * unit;
+            const centerY = y;
+            graphics.fillColor = index < active ? COLORS.primary : new Color(230, 224, 214, 255);
+            const radius = 7 * unit;
+            graphics.moveTo(centerX, centerY + radius);
+            for (let point = 1; point < 10; point += 1) {
+                const angle = Math.PI / 2 + (point * Math.PI) / 5;
+                const r = point % 2 === 0 ? radius : radius * 0.45;
+                graphics.lineTo(centerX + Math.cos(angle) * r, centerY + Math.sin(angle) * r);
+            }
+            graphics.close();
+            graphics.fill();
+        }
+    }
+
     private renderStatLabels(): void {
         if (!this.currencyRoot || !this.runtime) {
             return;
         }
 
         const size = this.getNodeSize(this.currencyRoot);
+        if (this.runtime.currentPage === 'home') {
+            const unit = size.width / 357;
+            const sideInset = 16 * unit;
+            const gap = 8 * unit;
+            const pillHeight = 24 * unit;
+            const staminaWidth = 84 * unit;
+            const pillWidth = (size.width - sideInset * 2 - gap * 3 - staminaWidth) / 3;
+            const widths = [staminaWidth, pillWidth, pillWidth, pillWidth];
+            const texts = [`${this.runtime.currentStamina}/${this.runtime.maxStamina}`, `${this.runtime.coins}`, `${this.runtime.totalSunshine}`, `${this.runtime.maxLives}/${this.runtime.maxLives}`];
+            const pillsTop = 4 * unit;
+
+            let cursor = sideInset;
+            widths.forEach((width, index) => {
+                const label = this.ensureRuntimeLabel(this.currencyRoot, `CurrencyStatRuntimeLabel${index}`);
+                this.placeSimpleLabel(
+                    label,
+                    size.width,
+                    size.height,
+                    { x: cursor + 20 * unit, y: pillsTop + 1 * unit, width: width - 24 * unit, height: pillHeight - 2 * unit },
+                    10 * unit,
+                    14 * unit,
+                    true,
+                    0,
+                    COLORS.text,
+                );
+                label.string = texts[index];
+                cursor += width + gap;
+            });
+            const shortcutWidth = 112 * unit;
+            const shortcutGap = 16 * unit;
+            const shortcutTop = 38 * unit;
+            const shortcutStartX = (size.width - (shortcutWidth * 2 + shortcutGap)) / 2;
+            const codexLabel = this.ensureRuntimeLabel(this.currencyRoot, 'HomeShortcutCodexLabel');
+            this.placeSimpleLabel(
+                codexLabel,
+                size.width,
+                size.height,
+                { x: shortcutStartX + 42 * unit, y: shortcutTop + 9 * unit, width: shortcutWidth - 52 * unit, height: 18 * unit },
+                11.5 * unit,
+                15 * unit,
+                true,
+                0,
+                COLORS.text,
+            );
+            codexLabel.string = '\u56fe\u9274';
+            const leaderboardLabel = this.ensureRuntimeLabel(this.currencyRoot, 'HomeShortcutLeaderboardLabel');
+            this.placeSimpleLabel(
+                leaderboardLabel,
+                size.width,
+                size.height,
+                { x: shortcutStartX + shortcutWidth + shortcutGap + 42 * unit, y: shortcutTop + 9 * unit, width: shortcutWidth - 52 * unit, height: 18 * unit },
+                11.5 * unit,
+                15 * unit,
+                true,
+                0,
+                COLORS.text,
+            );
+            leaderboardLabel.string = '\u6392\u884c';
+            return;
+        }
+
         const gap = 10;
         const pillHeight = size.height - 20;
         const staminaWidth = (size.width - 44 - gap * 3) * 0.29;
@@ -707,8 +4721,193 @@ export class HomeSceneRoot extends Component {
         });
     }
 
+    private renderHeaderActionLabels(): void {
+        if (!this.headerRoot || !this.runtime) {
+            return;
+        }
+
+        for (let index = 0; index < 4; index += 1) {
+            const existing = this.headerRoot.getChildByName(`HeaderActionRuntimeLabel${index}`)?.getComponent(Label) ?? null;
+            if (existing && index >= this.headerActionRects.length) {
+                existing.node.active = false;
+            }
+        }
+
+        if (this.headerActionRects.length === 0) {
+            return;
+        }
+
+        const size = this.getNodeSize(this.headerRoot);
+        const labels: Record<HeaderActionKey, string> = {
+            codex: '',
+            leaderboard: '',
+            home: '',
+            back: '',
+            system: '',
+        };
+
+        this.headerActionRects.forEach((action, index) => {
+            const label = this.ensureRuntimeLabel(this.headerRoot!, `HeaderActionRuntimeLabel${index}`);
+            const isGlyphOnly = action.key === 'home' || action.key === 'back' || (action.key === 'system' && this.runtime?.currentPage !== 'home');
+            label.node.active = !isGlyphOnly;
+            if (isGlyphOnly) {
+                return;
+            }
+            if (this.runtime.currentPage === 'home') {
+                label.node.active = false;
+                label.string = labels[action.key];
+                const runtimeNode = label.node as RuntimeInteractiveNode;
+                runtimeNode.__huahuaHeaderActionKey = action.key;
+                runtimeNode.off(Node.EventType.TOUCH_END, this.handleHeaderActionLabelTap, this);
+                runtimeNode.on(Node.EventType.TOUCH_END, this.handleHeaderActionLabelTap, this);
+                return;
+            }
+            const isActive =
+                action.key === 'codex'
+                    ? this.runtime?.currentPage === 'codex'
+                    : action.key === 'leaderboard'
+                      ? this.runtime?.currentPage === 'leaderboard'
+                      : false;
+            this.placeSimpleLabel(
+                label,
+                size.width,
+                size.height,
+                action.rect,
+                action.key === 'home' || action.key === 'back' ? 24 : 12,
+                action.key === 'home' || action.key === 'back' ? 28 : 18,
+                true,
+                1,
+                action.key === 'system' ? new Color(0, 0, 0, 0) : isActive ? COLORS.text : new Color(109, 95, 79, 255),
+            );
+            label.string = labels[action.key];
+            const runtimeNode = label.node as RuntimeInteractiveNode;
+            runtimeNode.__huahuaHeaderActionKey = action.key;
+            runtimeNode.off(Node.EventType.TOUCH_END, this.handleHeaderActionLabelTap, this);
+            runtimeNode.on(Node.EventType.TOUCH_END, this.handleHeaderActionLabelTap, this);
+        });
+    }
+
+    private renderGardenHeroActionLabels(): void {
+        if (!this.gardenHeroRoot) {
+            return;
+        }
+
+        for (let index = 0; index < 2; index += 1) {
+            const existing = this.gardenHeroRoot.getChildByName(`GardenHeroActionLabel${index}`)?.getComponent(Label) ?? null;
+            if (existing) {
+                existing.node.active = !!this.runtime && this.runtime.currentPage === 'garden' && !!this.gardenHeroActionRects[index];
+            }
+        }
+
+        if (!this.runtime || this.runtime.currentPage !== 'garden' || this.gardenHeroActionRects.length === 0) {
+            return;
+        }
+
+        const size = this.getNodeSize(this.gardenHeroRoot);
+        const unit = size.width / 648;
+        const labels: Record<GardenHeroActionKey, string> = {
+            replay: '\u751f\u957f\u56de\u653e',
+            showcase: '\u67e5\u770b\u5168\u666f',
+        };
+        this.gardenHeroActionRects.forEach((action, index) => {
+            const label = this.ensureRuntimeLabel(this.gardenHeroRoot!, `GardenHeroActionLabel${index}`);
+            label.node.active = true;
+            label.node.setSiblingIndex(999 - index);
+            this.placeSimpleLabel(
+                label,
+                size.width,
+                size.height,
+                action.rect,
+                10,
+                14,
+                true,
+                1,
+                action.key === 'replay' ? new Color(183, 131, 19, 255) : new Color(122, 106, 81, 255),
+            );
+            label.string = labels[action.key];
+        });
+    }
+
+    private renderCodexTabLabels(): void {
+        const parents = [this.chapterTabsRoot, this.gardenHeroRoot].filter((parent): parent is Node => !!parent);
+        if (parents.length === 0) {
+            return;
+        }
+
+        for (let index = 0; index < 2; index += 1) {
+            parents.forEach((parent) => {
+                const existing = parent.getChildByName(`CodexTabRuntimeLabel${index}`)?.getComponent(Label) ?? null;
+                if (existing) {
+                    existing.node.active = !!this.runtime && this.runtime.currentPage === 'codex' && !!this.codexTabRects[index];
+                }
+                const tapArea = parent.getChildByName(`CodexTabTapArea${index}`) ?? null;
+                if (tapArea) {
+                    tapArea.active = !!this.runtime && this.runtime.currentPage === 'codex' && !!this.codexTabRects[index];
+                }
+            });
+        }
+
+        if (!this.runtime || this.runtime.currentPage !== 'codex' || this.codexTabRects.length === 0 || !this.chapterTabsRoot) {
+            return;
+        }
+
+        const parent = this.chapterTabsRoot;
+        const size = this.getNodeSize(parent);
+        this.codexTabRects.forEach((tab, index) => {
+            const label = this.ensureRuntimeLabel(parent, `CodexTabRuntimeLabel${index}`);
+            label.node.active = true;
+            const isActive = this.runtime?.codex.activeTab === tab.key;
+            this.placeSimpleLabel(
+                label,
+                size.width,
+                size.height,
+                tab.rect,
+                12,
+                18,
+                true,
+                1,
+                isActive ? COLORS.text : COLORS.subText,
+            );
+            label.string = tab.key === 'flower' ? '\u82b1\u79cd\u56fe\u9274' : '\u82b1\u56ed\u56fe\u9274';
+            const runtimeNode = label.node as RuntimeInteractiveNode;
+            runtimeNode.__huahuaCodexTabKey = tab.key;
+            runtimeNode.off(Node.EventType.TOUCH_END, this.handleCodexTabLabelTap, this);
+            runtimeNode.on(Node.EventType.TOUCH_END, this.handleCodexTabLabelTap, this);
+
+            const tapArea = this.ensureRuntimeTapNode(parent, `CodexTabTapArea${index}`);
+            tapArea.active = true;
+            const hitRect: RectLayout =
+                tab.key === 'garden'
+                    ? {
+                          x: Math.max(0, tab.rect.x - 64),
+                          y: Math.max(8, tab.rect.y - 4),
+                          width: tab.rect.width + 72,
+                          height: tab.rect.height + 8,
+                      }
+                    : {
+                          x: Math.max(0, tab.rect.x - 8),
+                          y: Math.max(8, tab.rect.y - 4),
+                          width: tab.rect.width + 16,
+                          height: tab.rect.height + 8,
+                      };
+            this.placeTapNode(tapArea, size.width, size.height, hitRect);
+            const tapNode = tapArea as RuntimeInteractiveNode;
+            tapNode.__huahuaCodexTabKey = tab.key;
+            tapNode.off(Node.EventType.TOUCH_END, this.handleCodexTabLabelTap, this);
+            tapNode.on(Node.EventType.TOUCH_END, this.handleCodexTabLabelTap, this);
+        });
+    }
+
     private renderTabLabels(): void {
         if (!this.chapterTabsRoot || !this.runtime || this.tabRects.length === 0) {
+            if (this.chapterTabsRoot) {
+                for (let index = 0; index < 3; index += 1) {
+                    const existing = this.chapterTabsRoot.getChildByName(`HomeTabRuntimeLabel${index}`)?.getComponent(Label) ?? null;
+                    if (existing) {
+                        existing.node.active = false;
+                    }
+                }
+            }
             return;
         }
 
@@ -734,15 +4933,957 @@ export class HomeSceneRoot extends Component {
                 tab.locked ? COLORS.subText : isActive ? COLORS.text : new Color(109, 95, 79, 255),
             );
             label.string = isActive ? `${labels[tab.key]} \u2022` : labels[tab.key];
+            const runtimeNode = label.node as RuntimeInteractiveNode;
+            runtimeNode.__huahuaHomeTabKey = tab.key;
+            runtimeNode.__huahuaHomeTabLocked = tab.locked;
+            runtimeNode.off(Node.EventType.TOUCH_END, this.handleHomeTabLabelTap, this);
+            runtimeNode.on(Node.EventType.TOUCH_END, this.handleHomeTabLabelTap, this);
+        });
+    }
+
+    private renderGardenThemeLabels(): void {
+        if (!this.chapterTabsRoot) {
+            return;
+        }
+
+        for (let index = 0; index < 3; index += 1) {
+            const title = this.chapterTabsRoot.getChildByName(`GardenThemeTitle${index}`)?.getComponent(Label) ?? null;
+            const status = this.chapterTabsRoot.getChildByName(`GardenThemeStatus${index}`)?.getComponent(Label) ?? null;
+            if (title) {
+                title.node.active = !!this.runtime && this.runtime.currentPage === 'garden' && !!this.gardenThemeRects[index];
+            }
+            if (status) {
+                status.node.active = !!this.runtime && this.runtime.currentPage === 'garden' && !!this.gardenThemeRects[index];
+            }
+        }
+
+        if (!this.runtime || this.runtime.currentPage !== 'garden' || this.gardenThemeRects.length === 0) {
+            return;
+        }
+
+        const size = this.getNodeSize(this.chapterTabsRoot);
+        const unit = Math.min(size.width / 357, size.height / 80);
+        this.runtime.codex.gardenEntries.slice(0, 3).forEach((entry, index) => {
+            const rect = this.gardenThemeRects[index];
+            if (!rect) {
+                return;
+            }
+            const title = this.ensureRuntimeLabel(this.chapterTabsRoot!, `GardenThemeTitle${index}`);
+            title.node.active = true;
+            this.placeSimpleLabel(
+                title,
+                size.width,
+                size.height,
+                { x: rect.rect.x + 10 * unit, y: rect.rect.y + 48 * unit, width: rect.rect.width - 20 * unit, height: 16 * unit },
+                11 * unit,
+                14 * unit,
+                true,
+                1,
+                entry.unlocked ? COLORS.text : COLORS.subText,
+            );
+            title.string = entry.unlocked ? entry.themeName : '\u5f85\u89e3\u9501';
+
+            const status = this.ensureRuntimeLabel(this.chapterTabsRoot!, `GardenThemeStatus${index}`);
+            status.node.active = true;
+            this.placeSimpleLabel(
+                status,
+                size.width,
+                size.height,
+                { x: rect.rect.x + 10 * unit, y: rect.rect.y + 63 * unit, width: rect.rect.width - 20 * unit, height: 12 * unit },
+                8.5 * unit,
+                12 * unit,
+                false,
+                1,
+                COLORS.subText,
+            );
+            status.string = entry.unlocked ? `${entry.litNodeCount}/${entry.totalNodeCount} 已亮` : `Lv.${index === 1 ? 3 : 5} 开启`;
+        });
+    }
+
+    private renderGardenSupportLabels(): void {
+        if (!this.rewardPreviewRoot) {
+            return;
+        }
+
+        const labelNames = [
+            'GardenSupportChip',
+            'GardenSupportTitle',
+            'GardenSupportChallenge',
+            'GardenSupportChallengeStatus',
+            'GardenSupportSlot0',
+            'GardenSupportSlot0Status',
+            'GardenSupportSlot1',
+            'GardenSupportSlot1Status',
+            'GardenSupportSlot2',
+            'GardenSupportSlot2Status',
+        ];
+        labelNames.forEach((name) => {
+            const existing = this.rewardPreviewRoot?.getChildByName(name)?.getComponent(Label) ?? null;
+            if (existing) {
+                existing.node.active = !!this.runtime && this.runtime.currentPage === 'garden';
+            }
+        });
+
+        if (!this.runtime || this.runtime.currentPage !== 'garden') {
+            return;
+        }
+
+        const size = this.getNodeSize(this.rewardPreviewRoot);
+        const unit = Math.min(size.width / 357, size.height / 96);
+        const chip = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChip');
+        this.placeSimpleLabel(chip, size.width, size.height, { x: 14 * unit, y: 12 * unit, width: 52 * unit, height: 18 * unit }, 9.5 * unit, 12 * unit, true, 1, new Color(181, 123, 0, 255));
+        chip.string = '\u82b1\u4f4d';
+        const title = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportTitle');
+        this.placeSimpleLabel(title, size.width, size.height, { x: 74 * unit, y: 14 * unit, width: 144 * unit, height: 18 * unit }, 12 * unit, 16 * unit, true, 0, COLORS.text);
+        title.string = '\u79cd\u82b1';
+
+        for (let index = 0; index < 3; index += 1) {
+            const slotTitle = this.rewardPreviewRoot.getChildByName(`GardenSupportSlot${index}`)?.getComponent(Label) ?? null;
+            const slotStatus = this.rewardPreviewRoot.getChildByName(`GardenSupportSlot${index}Status`)?.getComponent(Label) ?? null;
+            slotTitle && (slotTitle.node.active = index < this.runtime.gardenPage.slotSummaries.length);
+            slotStatus && (slotStatus.node.active = index < this.runtime.gardenPage.slotSummaries.length);
+        }
+
+        this.runtime.gardenPage.slotSummaries.forEach((slot, index) => {
+            const actionRect = this.gardenSupportRects.find((entry) => entry.kind === 'slot' && entry.slotId === slot.slotId)?.rect;
+            if (!actionRect) {
+                return;
+            }
+            const slotTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}`);
+            this.placeSimpleLabel(
+                slotTitle,
+                size.width,
+                size.height,
+                { x: actionRect.x + 10 * unit, y: actionRect.y + 8 * unit, width: actionRect.width - 42 * unit, height: 16 * unit },
+                8.5 * unit,
+                12 * unit,
+                true,
+                0,
+                slot.unlocked ? new Color(181, 123, 0, 255) : COLORS.subText,
+            );
+            slotTitle.string = `\u82b1\u4f4d${index + 1}`;
+
+            const slotStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}Status`);
+            this.placeSimpleLabel(
+                slotStatus,
+                size.width,
+                size.height,
+                { x: actionRect.x + 10 * unit, y: actionRect.y + 26 * unit, width: actionRect.width - 42 * unit, height: 14 * unit },
+                8 * unit,
+                12 * unit,
+                false,
+                0,
+                COLORS.subText,
+            );
+            slotStatus.string = slot.unlocked ? slot.placedFlowerName ?? '\u672a\u79cd\u690d' : '\u672a\u89e3\u9501';
+        });
+
+        const challengeRect = this.gardenSupportRects.find((entry) => entry.kind === 'challenge')?.rect ?? {
+            x: size.width - 110,
+            y: 10,
+            width: 96,
+            height: 48,
+        };
+        const challengeTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChallenge');
+        this.placeSimpleLabel(
+            challengeTitle,
+            size.width,
+            size.height,
+            { x: challengeRect.x + 42 * unit, y: challengeRect.y + 13 * unit, width: challengeRect.width - 48 * unit, height: 14 * unit },
+            9.5 * unit,
+            14 * unit,
+            true,
+            0,
+            COLORS.text,
+        );
+        challengeTitle.string = '\u8bd5\u70bc';
+
+        const challengeStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChallengeStatus');
+        this.placeSimpleLabel(
+            challengeStatus,
+            size.width,
+            size.height,
+            { x: challengeRect.x + 42 * unit, y: challengeRect.y + 28 * unit, width: challengeRect.width - 48 * unit, height: 12 * unit },
+            8.5 * unit,
+            14 * unit,
+            false,
+            0,
+            COLORS.subText,
+        );
+        challengeStatus.string = `${this.runtime.challenge.stars} \u661f`;
+    }
+
+    private renderShowcaseActionLabels(): void {
+        if (!this.levelRailRoot) {
+            return;
+        }
+
+        const names = [
+            'ShowcaseStageChipLabel',
+            'ShowcaseBadgeLabel',
+            'ShowcaseProgressLabel',
+            'ShowcaseValueLabel',
+            'ShowcaseActionLabel0',
+            'ShowcaseActionLabel1',
+            'ShowcaseActionLabel2',
+            'GardenLevelChipLabel',
+            'GardenLevelSubtitleLabel',
+            'GardenLevelButtonLabel',
+            'GardenHeroLitChipLabel',
+            'GardenHeroElementLabel',
+            'GardenHeroProgressLabel',
+            'GardenHeroNextLabel',
+            'GardenHeroSunLabel',
+            'GardenHeroSunValue',
+            'GardenArtSlotLabel0',
+            'GardenArtSlotStatus0',
+            'GardenArtSlotLabel1',
+            'GardenArtSlotStatus1',
+            'ShowcaseLitPercentLabel',
+            'ShowcaseLitCountLabel',
+        ];
+        names.forEach((name) => {
+            const parent =
+                name.startsWith('GardenHero') || name.startsWith('GardenArt') || name.startsWith('ShowcaseLit')
+                    ? this.gardenHeroRoot
+                    : this.levelRailRoot;
+            const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
+            if (existing) {
+                if (name === 'ShowcaseStageChipLabel') {
+                    existing.node.active = !!this.runtime && this.runtime.currentPage === 'showcase';
+                    return;
+                }
+                const isGardenOnly =
+                    name.startsWith('GardenHero') ||
+                    name.startsWith('GardenArt') ||
+                    name === 'GardenLevelButtonLabel' ||
+                    name === 'GardenLevelChipLabel' ||
+                    name === 'GardenLevelSubtitleLabel';
+                const isShowcaseOnly = name.startsWith('Showcase');
+                existing.node.active = !!this.runtime && (isGardenOnly ? this.runtime.currentPage === 'garden' : isShowcaseOnly ? this.runtime.currentPage === 'showcase' : false);
+            }
+        });
+
+        if (!this.runtime) {
+            return;
+        }
+
+        if (this.runtime.currentPage === 'garden' && this.gardenHeroRoot) {
+            const size = this.getNodeSize(this.gardenHeroRoot);
+            const layout = this.getGardenHeroPrototypeLayout(size);
+            const { unit, artRect, progressBarWidth, bottleX, bottleY, bottleHeight } = layout;
+            const bottleTop = size.height / 2 - bottleY - bottleHeight;
+            const litChip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroLitChipLabel');
+            this.placeSimpleLabel(litChip, size.width, size.height, { x: 24 * unit, y: 100 * unit, width: 84 * unit, height: 20 * unit }, 9.5, 12, true, 1, COLORS.text);
+            litChip.string = `\u5df2\u4eae ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
+
+            const elementLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroElementLabel');
+            this.placeSimpleLabel(
+                elementLabel,
+                size.width,
+                size.height,
+                { x: 16 * unit, y: 248 * unit, width: 128 * unit, height: 16 * unit },
+                10,
+                14,
+                true,
+                0,
+                new Color(211, 154, 39, 255),
+            );
+            elementLabel.string = `\u63d2\u753b ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
+
+            const progressLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroProgressLabel');
+            const progressLabelWidth = Math.min(112 * unit, progressBarWidth * 0.42);
+            const nextLabelX = 16 * unit + Math.min(118 * unit, progressBarWidth * 0.45);
+            this.placeSimpleLabel(
+                progressLabel,
+                size.width,
+                size.height,
+                { x: 16 * unit, y: 338 * unit, width: progressLabelWidth, height: 16 * unit },
+                10,
+                14,
+                true,
+                0,
+                new Color(211, 154, 39, 255),
+            );
+            progressLabel.string = `\u8fdb\u5ea6 ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
+
+            const nextLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroNextLabel');
+            this.placeSimpleLabel(
+                nextLabel,
+                size.width,
+                size.height,
+                {
+                    x: nextLabelX,
+                    y: 338 * unit,
+                    width: Math.max(72 * unit, progressBarWidth - (nextLabelX - 16 * unit)),
+                    height: 16 * unit,
+                },
+                9,
+                14,
+                false,
+                2,
+                COLORS.text,
+            );
+            nextLabel.string = this.runtime.gardenPage.nextNodeTitle
+                ? `\u4e0b\u4e00\u5904 ${this.runtime.gardenPage.nextNodeTitle}  ${this.runtime.gardenPage.nextNodeCost}\u9633\u5149`
+                : '\u5df2\u5168\u90e8\u70b9\u4eae';
+
+            const sunLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroSunLabel');
+            this.placeSimpleLabel(
+                sunLabel,
+                size.width,
+                size.height,
+                { x: bottleX + size.width / 2 + 40 * unit, y: bottleTop + 14 * unit, width: 44 * unit, height: 14 * unit },
+                10,
+                14,
+                true,
+                0,
+                COLORS.text,
+            );
+            sunLabel.string = '\u9633\u5149';
+
+            const sunValue = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroSunValue');
+            this.placeSimpleLabel(
+                sunValue,
+                size.width,
+                size.height,
+                { x: bottleX + size.width / 2 + 40 * unit, y: bottleTop + 31 * unit, width: 48 * unit, height: 16 * unit },
+                12,
+                16,
+                true,
+                0,
+                new Color(211, 154, 39, 255),
+            );
+            sunValue.string = `${this.runtime.totalSunshine}`;
+
+            for (let index = 0; index < 2; index += 1) {
+                const slotLabel = this.gardenHeroRoot.getChildByName(`GardenArtSlotLabel${index}`)?.getComponent(Label) ?? null;
+                const slotStatus = this.gardenHeroRoot.getChildByName(`GardenArtSlotStatus${index}`)?.getComponent(Label) ?? null;
+                const visible = index < this.runtime.gardenPage.slotSummaries.length;
+                slotLabel && (slotLabel.node.active = visible);
+                slotStatus && (slotStatus.node.active = visible);
+            }
+            this.runtime.gardenPage.slotSummaries.slice(0, 2).forEach((slot, index) => {
+                const slotUi = this.getDawnFlowerSlotAnchorLayout(artRect, slot, index);
+                const slotLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, `GardenArtSlotLabel${index}`);
+                this.placeSimpleLabel(
+                    slotLabel,
+                    size.width,
+                    size.height,
+                    {
+                        x: slotUi.labelRect.x + size.width / 2,
+                        y: size.height / 2 - slotUi.labelRect.y - slotUi.labelRect.height,
+                        width: slotUi.labelRect.width,
+                        height: slotUi.labelRect.height,
+                    },
+                    9,
+                    12,
+                    true,
+                    1,
+                    slotUi.titleColor,
+                );
+                slotLabel.string = `\u82b1\u4f4d${index + 1}`;
+
+                const slotStatus = this.ensureRuntimeLabel(this.gardenHeroRoot, `GardenArtSlotStatus${index}`);
+                this.placeSimpleLabel(
+                    slotStatus,
+                    size.width,
+                    size.height,
+                    {
+                        x: slotUi.ctaRect.x + size.width / 2,
+                        y: size.height / 2 - slotUi.ctaRect.y - slotUi.ctaRect.height,
+                        width: slotUi.ctaRect.width,
+                        height: slotUi.ctaRect.height,
+                    },
+                    slot.placedFlowerName && slot.unlocked ? 8 : 8.5,
+                    12,
+                    true,
+                    1,
+                    slotUi.ctaTextColor,
+                );
+                slotStatus.string = slot.unlocked ? slot.placedFlowerName ?? '\u70b9\u6b64\u79cd\u82b1' : '\u672a\u89e3\u9501';
+            });
+
+            if (this.levelRailRoot) {
+                const levelSize = this.getNodeSize(this.levelRailRoot);
+                const levelChip = this.ensureRuntimeLabel(this.levelRailRoot, 'GardenLevelChipLabel');
+                this.placeSimpleLabel(levelChip, levelSize.width, levelSize.height, { x: 16 * unit, y: 11 * unit, width: 56 * unit, height: 18 * unit }, 10, 12, true, 1, new Color(194, 138, 0, 255));
+                levelChip.string = '\u4e3b\u7ebf\u8fdb\u5ea6';
+                this.levelRailLabel && this.placeSimpleLabel(this.levelRailLabel, levelSize.width, levelSize.height, { x: 16 * unit, y: 36 * unit, width: 120 * unit, height: 20 * unit }, 17, 22, true, 0, COLORS.text);
+                this.levelRailLabel && (this.levelRailLabel.string = `\u7b2c ${this.runtime.currentLevelNumber} \u5173`);
+                const levelSubtitle = this.ensureRuntimeLabel(this.levelRailRoot, 'GardenLevelSubtitleLabel');
+                this.placeSimpleLabel(levelSubtitle, levelSize.width, levelSize.height, { x: 16 * unit, y: 58 * unit, width: 148 * unit, height: 14 * unit }, 9, 12, false, 0, COLORS.subText);
+                levelSubtitle.string = this.runtime.gardenPage.nextNodeTitle
+                    ? `\u70b9\u4eae ${this.runtime.gardenPage.nextNodeTitle}`
+                    : '\u4e3b\u9898\u5df2\u5b8c\u6210';
+                const levelButton = this.ensureRuntimeLabel(this.levelRailRoot, 'GardenLevelButtonLabel');
+                this.placeSimpleLabel(levelButton, levelSize.width, levelSize.height, { x: levelSize.width - 118 * unit, y: 24 * unit, width: 102 * unit, height: 32 * unit }, 16, 22, true, 1, COLORS.text);
+                levelButton.string = '\u53bb\u70b9\u4eae';
+            }
+        }
+
+        if (this.runtime.currentPage === 'showcase' && this.levelRailRoot && this.gardenHeroRoot) {
+            const heroSize = this.getNodeSize(this.gardenHeroRoot);
+            const heroUnit = heroSize.width / 373;
+            const showcaseProgress = this.getShowcaseVisualProgress(this.runtime.gardenPage);
+            const showcaseLitCount = this.getShowcaseLitCount(this.runtime.gardenPage);
+            const railSize = this.getNodeSize(this.levelRailRoot);
+            const railUnit = Math.min(railSize.width / 357, railSize.height / 126);
+            if (this.headerRoot) {
+                const headerSize = this.getNodeSize(this.headerRoot);
+                const headerUnit = Math.min(headerSize.width / 373, headerSize.height / 58);
+                const stageChip = this.ensureRuntimeLabel(this.headerRoot, 'ShowcaseStageChipLabel');
+                this.placeSimpleLabel(
+                    stageChip,
+                    headerSize.width,
+                    headerSize.height,
+                    { x: (headerSize.width - 220 * headerUnit) / 2 + 58 * headerUnit, y: 36 * headerUnit, width: 104 * headerUnit, height: 22 * headerUnit },
+                    10 * headerUnit,
+                    14 * headerUnit,
+                    true,
+                    1,
+                    this.showcaseViewMode === 'complete' ? new Color(175, 120, 23, 255) : new Color(110, 101, 86, 255),
+                );
+                stageChip.string = this.getShowcaseStageChipLabel();
+            }
+            const percent = this.ensureRuntimeLabel(this.gardenHeroRoot, 'ShowcaseLitPercentLabel');
+            this.placeSimpleLabel(percent, heroSize.width, heroSize.height, { x: 14 * heroUnit, y: 14 * heroUnit, width: 78 * heroUnit, height: 24 * heroUnit }, 12 * heroUnit, 16 * heroUnit, true, 1, COLORS.success);
+            percent.string = `${Math.round(showcaseProgress * 100)}%`;
+            const count = this.ensureRuntimeLabel(this.gardenHeroRoot, 'ShowcaseLitCountLabel');
+            this.placeSimpleLabel(count, heroSize.width, heroSize.height, { x: heroSize.width - 112 * heroUnit, y: 14 * heroUnit, width: 98 * heroUnit, height: 24 * heroUnit }, 11 * heroUnit, 16 * heroUnit, true, 1, COLORS.text);
+            count.string = `${showcaseLitCount}/${this.runtime.gardenPage.totalNodeCount}`;
+
+            const badge = this.ensureRuntimeLabel(this.levelRailRoot, 'ShowcaseBadgeLabel');
+            this.placeSimpleLabel(
+                badge,
+                railSize.width,
+                railSize.height,
+                { x: railSize.width - 88 * railUnit, y: 14 * railUnit, width: 72 * railUnit, height: 18 * railUnit },
+                10 * railUnit,
+                14 * railUnit,
+                true,
+                1,
+                COLORS.text,
+            );
+            badge.string = this.getShowcaseBadgeLabel();
+            const progressLabel = this.ensureRuntimeLabel(this.levelRailRoot, 'ShowcaseProgressLabel');
+            this.placeSimpleLabel(
+                progressLabel,
+                railSize.width,
+                railSize.height,
+                { x: 16 * railUnit, y: 56 * railUnit, width: 124 * railUnit, height: 16 * railUnit },
+                11 * railUnit,
+                14 * railUnit,
+                true,
+                0,
+                COLORS.subText,
+            );
+            progressLabel.string =
+                this.showcaseViewMode === 'replay' ? '\u56de\u653e\u8fdb\u5ea6' : this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
+            const value = this.ensureRuntimeLabel(this.levelRailRoot, 'ShowcaseValueLabel');
+            this.placeSimpleLabel(
+                value,
+                railSize.width,
+                railSize.height,
+                { x: railSize.width - 96 * railUnit, y: 56 * railUnit, width: 80 * railUnit, height: 16 * railUnit },
+                11 * railUnit,
+                14 * railUnit,
+                true,
+                2,
+                COLORS.success,
+            );
+            value.string = `${showcaseLitCount}/${this.runtime.gardenPage.totalNodeCount}`;
+
+            this.showcaseActionRects.forEach((button, index) => {
+                const label = this.ensureRuntimeLabel(this.levelRailRoot!, `ShowcaseActionLabel${index}`);
+                this.placeSimpleLabel(label, railSize.width, railSize.height, button.rect, 14 * railUnit, 18 * railUnit, true, 1, COLORS.text);
+                label.string = this.getShowcaseActionLabel(button.key);
+            });
+        }
+    }
+
+    private renderInventoryLabels(): void {
+        const parents = [this.gardenHeroRoot, this.levelRailRoot, this.rewardPreviewRoot, this.lockedHintRoot];
+        const names = [
+            'InventoryHeroTitle',
+            'InventoryHeroCurrent',
+            'InventoryHeroRecommend',
+            'InventoryClearLabel',
+            'InventoryLevelChip0',
+            'InventoryLevelTitle0',
+            'InventoryLevelDetail0',
+            'InventoryLevelHint0',
+            'InventoryLevelChip1',
+            'InventoryLevelTitle1',
+            'InventoryLevelDetail1',
+            'InventoryLevelHint1',
+            'InventoryRewardChip0',
+            'InventoryRewardTitle0',
+            'InventoryRewardDetail0',
+            'InventoryRewardHint0',
+            'InventoryRewardChip1',
+            'InventoryRewardTitle1',
+            'InventoryRewardDetail1',
+            'InventoryRewardHint1',
+            'InventoryHintChip0',
+            'InventoryHintTitle0',
+            'InventoryHintDetail0',
+            'InventoryHint0',
+            'InventoryHintChip1',
+            'InventoryHintTitle1',
+            'InventoryHintDetail1',
+            'InventoryHint1',
+        ];
+        names.forEach((name) => {
+            parents.forEach((parent) => {
+                const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
+                if (existing) {
+                    existing.node.active = !!this.runtime && this.runtime.currentPage === 'inventory';
+                }
+            });
+        });
+
+        if (!this.runtime || this.runtime.currentPage !== 'inventory' || !this.runtime.inventory || !this.gardenHeroRoot) {
+            return;
+        }
+
+        const inventory = this.runtime.inventory;
+        const heroSize = this.getNodeSize(this.gardenHeroRoot);
+        const title = this.ensureRuntimeLabel(this.gardenHeroRoot, 'InventoryHeroTitle');
+        this.placeSimpleLabel(title, heroSize.width, heroSize.height, { x: 16, y: 40, width: heroSize.width - 120, height: 22 }, 18, 24, true, 0, COLORS.text);
+        title.string = inventory.slotTitle;
+        const current = this.ensureRuntimeLabel(this.gardenHeroRoot, 'InventoryHeroCurrent');
+        this.placeSimpleLabel(current, heroSize.width, heroSize.height, { x: 16, y: 62, width: heroSize.width - 32, height: 18 }, 11, 16, false, 0, inventory.currentFlowerName ? new Color(154, 112, 37, 255) : COLORS.subText);
+        current.string = inventory.currentFlowerName ? `\u5f53\u524d\uff1a${inventory.currentFlowerName}` : '\u5f53\u524d\uff1a\u7a7a\u82b1\u4f4d';
+        const recommend = this.ensureRuntimeLabel(this.gardenHeroRoot, 'InventoryHeroRecommend');
+        this.placeSimpleLabel(recommend, heroSize.width, heroSize.height, { x: 16, y: 80, width: heroSize.width - 32, height: 16 }, 10, 14, false, 0, COLORS.subText);
+        recommend.string = `\u5efa\u8bae\uff1a${inventory.recommendedTagsLabel || '\u4f18\u5148\u9009\u5df2\u62e5\u6709\u82b1\u79cd'}`;
+        const clear = this.ensureRuntimeLabel(this.gardenHeroRoot, 'InventoryClearLabel');
+        clear.node.active = !!this.inventoryClearRect;
+        if (this.inventoryClearRect) {
+            this.placeSimpleLabel(clear, heroSize.width, heroSize.height, this.inventoryClearRect, 13, 18, true, 1, COLORS.text);
+            clear.string = '\u5378\u4e0b';
+        }
+
+        this.renderInventoryGridLabels(this.levelRailRoot, 'levelRail', 0);
+        this.renderInventoryGridLabels(this.rewardPreviewRoot, 'reward', 2);
+        this.renderInventoryGridLabels(this.lockedHintRoot, 'hint', 4);
+    }
+
+    private renderInventoryGridLabels(
+        parent: Node | null,
+        root: 'levelRail' | 'reward' | 'hint',
+        startIndex: number,
+    ): void {
+        if (!parent || !this.runtime?.inventory) {
+            return;
+        }
+        const inventory = this.runtime.inventory;
+        const items = inventory.items.slice(startIndex, startIndex + 2);
+        const parentSize = this.getNodeSize(parent);
+        const prefix = root === 'levelRail' ? 'InventoryLevel' : root === 'reward' ? 'InventoryReward' : 'InventoryHint';
+        for (let localIndex = 0; localIndex < 2; localIndex += 1) {
+            const chip = this.ensureRuntimeLabel(parent, `${prefix}Chip${localIndex}`);
+            const title = this.ensureRuntimeLabel(parent, `${prefix}Title${localIndex}`);
+            const detail = this.ensureRuntimeLabel(parent, `${prefix}Detail${localIndex}`);
+            const hint = this.ensureRuntimeLabel(parent, `${prefix}${localIndex}`);
+            const item = items[localIndex] ?? null;
+            const rect = this.inventoryItemRects.find((entry) => entry.root === root && entry.flowerId === item?.flowerId)?.rect ?? null;
+            chip.node.active = !!item && !!rect;
+            title.node.active = !!item && !!rect;
+            detail.node.active = !!item && !!rect;
+            hint.node.active = !!item && !!rect;
+            if (!item || !rect) {
+                continue;
+            }
+            this.placeSimpleLabel(chip, parentSize.width, parentSize.height, { x: rect.x + 12, y: rect.y + 12, width: 54, height: 16 }, 9, 12, true, 1, item.recommended ? new Color(181, 123, 0, 255) : item.rarity === 'rare' ? new Color(185, 99, 138, 255) : new Color(94, 156, 62, 255));
+            chip.string = item.recommended ? '\u63a8\u8350' : item.rarity === 'rare' ? 'SR' : 'R';
+            this.placeSimpleLabel(title, parentSize.width, parentSize.height, { x: rect.x + 70, y: rect.y + 34, width: rect.width - 78, height: 18 }, 11, 15, true, 0, COLORS.text);
+            title.string = item.flowerName;
+            this.placeSimpleLabel(detail, parentSize.width, parentSize.height, { x: rect.x + 70, y: rect.y + 54, width: rect.width - 78, height: 14 }, 9, 12, false, 0, COLORS.subText);
+            detail.string = `${item.rarity === 'rare' ? '\u7a00\u6709' : '\u5e38\u89c1'}  x${item.count}`;
+            this.placeSimpleLabel(hint, parentSize.width, parentSize.height, { x: rect.x + 70, y: rect.y + 88, width: rect.width - 78, height: 14 }, 9, 12, false, 0, inventory.currentFlowerId === item.flowerId ? new Color(181, 123, 0, 255) : COLORS.subText);
+            hint.string = inventory.currentFlowerId === item.flowerId ? '\u5df2\u653e\u5165' : '\u70b9\u51fb\u653e\u5165';
+        }
+    }
+
+    private renderCodexPageLabels(): void {
+        const parents = [this.gardenHeroRoot, this.rewardPreviewRoot, this.lockedHintRoot, this.levelRailRoot];
+        const names = [
+            'CodexSummaryChip',
+            'CodexSummaryTitle',
+            'CodexSummaryCopy',
+            'CodexSummaryFlowerStat',
+            'CodexSummaryGardenStat',
+            'CodexSeedChip',
+            'CodexSeedTitle',
+            'CodexSeedFlowers',
+            'CodexSeedStatus',
+            'CodexSeedProgress',
+            'CodexSeedAction',
+            'CodexChallengeChip',
+            'CodexChallengeTitle',
+            'CodexChallengeStatus',
+            'CodexChallengeAction',
+            'CodexFlowerChip',
+            'CodexFlowerSource',
+            'CodexFlowerCount',
+            ...Array.from({ length: 6 }, (_, index) => [`CodexFlowerRarity${index}`, `CodexFlowerName${index}`, `CodexFlowerStatus${index}`]).flat(),
+        ];
+        names.forEach((name) => {
+            parents.forEach((parent) => {
+                const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
+                if (existing) {
+                    existing.node.active = !!this.runtime && this.runtime.currentPage === 'codex';
+                }
+            });
+        });
+
+        if (!this.runtime || this.runtime.currentPage !== 'codex' || !this.gardenHeroRoot) {
+            return;
+        }
+
+        const summarySize = this.getNodeSize(this.gardenHeroRoot);
+        const unit = Math.min(summarySize.width / 357, summarySize.height / 108);
+        const summaryChip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'CodexSummaryChip');
+        this.placeSimpleLabel(summaryChip, summarySize.width, summarySize.height, { x: 16 * unit, y: 14 * unit, width: 52 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(194, 138, 0, 255));
+        summaryChip.string = '\u6536\u85cf';
+        const summaryTitle = this.ensureRuntimeLabel(this.gardenHeroRoot, 'CodexSummaryTitle');
+        this.placeSimpleLabel(summaryTitle, summarySize.width, summarySize.height, { x: 16 * unit, y: 40 * unit, width: 170 * unit, height: 22 * unit }, 17 * unit, 21 * unit, true, 0, COLORS.text);
+        summaryTitle.string = '\u82b1\u79cd\u56fe\u9274';
+        const summaryCopy = this.ensureRuntimeLabel(this.gardenHeroRoot, 'CodexSummaryCopy');
+        this.placeSimpleLabel(summaryCopy, summarySize.width, summarySize.height, { x: 16 * unit, y: 63 * unit, width: 180 * unit, height: 14 * unit }, 10 * unit, 14 * unit, false, 0, COLORS.subText);
+        summaryCopy.string = '\u5148\u6536\u96c6\u82b1\u79cd';
+        const flowerStat = this.ensureRuntimeLabel(this.gardenHeroRoot, 'CodexSummaryFlowerStat');
+        this.placeSimpleLabel(flowerStat, summarySize.width, summarySize.height, { x: 16 * unit, y: 78 * unit, width: 106 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(188, 110, 88, 255));
+        flowerStat.string = `\u82b1\u79cd ${this.runtime.codex.ownedFlowerCount}/${this.runtime.codex.totalFlowerCount}`;
+        const gardenStat = this.ensureRuntimeLabel(this.gardenHeroRoot, 'CodexSummaryGardenStat');
+        this.placeSimpleLabel(gardenStat, summarySize.width, summarySize.height, { x: 130 * unit, y: 78 * unit, width: 116 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(181, 123, 0, 255));
+        gardenStat.string = `\u82b1\u623f ${this.runtime.codex.unlockedThemeCount}/${this.runtime.codex.totalThemeCount}`;
+
+        if (this.runtime.codex.activeTab === 'flower') {
+            this.renderCodexFlowerPageLabels(unit);
+        }
+    }
+
+    private renderCodexFlowerPageLabels(unit: number): void {
+        if (!this.runtime || !this.rewardPreviewRoot || !this.lockedHintRoot || !this.levelRailRoot) {
+            return;
+        }
+        const pouch = this.runtime.codex.featuredSeedPouch;
+        const seedSize = this.getNodeSize(this.rewardPreviewRoot);
+        const seedChip = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'CodexSeedChip');
+        this.placeSimpleLabel(seedChip, seedSize.width, seedSize.height, { x: 16 * unit, y: 14 * unit, width: 58 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(185, 99, 138, 255));
+        seedChip.string = '\u793c\u76d2';
+        const seedTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'CodexSeedTitle');
+        this.placeSimpleLabel(seedTitle, seedSize.width, seedSize.height, { x: 106 * unit, y: 32 * unit, width: seedSize.width - 212 * unit, height: 22 * unit }, 17 * unit, 22 * unit, true, 0, COLORS.text);
+        seedTitle.string = pouch?.title ?? '\u672c\u671f\u793c\u76d2';
+        const seedFlowers = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'CodexSeedFlowers');
+        this.placeSimpleLabel(seedFlowers, seedSize.width, seedSize.height, { x: 106 * unit, y: 54 * unit, width: seedSize.width - 212 * unit, height: 16 * unit }, 10 * unit, 14 * unit, false, 0, COLORS.subText);
+        seedFlowers.string = pouch?.flowerNames.slice(0, 2).join(' / ') || '\u53ef\u5f00\u51fa\u65b0\u82b1';
+        const seedStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'CodexSeedStatus');
+        this.placeSimpleLabel(seedStatus, seedSize.width, seedSize.height, { x: 106 * unit, y: 75 * unit, width: 70 * unit, height: 16 * unit }, 10 * unit, 14 * unit, false, 0, pouch?.status === 'ready' ? new Color(46, 158, 88, 255) : new Color(201, 124, 105, 255));
+        seedStatus.string = pouch ? `\u8fd8\u5dee ${Math.max(0, pouch.targetStars - pouch.currentStars)} \u661f` : '\u5f85\u5f00\u542f';
+        const seedProgress = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'CodexSeedProgress');
+        this.placeSimpleLabel(seedProgress, seedSize.width, seedSize.height, { x: seedSize.width - 126 * unit, y: 92 * unit, width: 36 * unit, height: 14 * unit }, 9 * unit, 12 * unit, false, 2, new Color(181, 123, 0, 255));
+        seedProgress.string = pouch ? `${pouch.currentStars}/${pouch.targetStars}\u661f` : '';
+        const seedAction = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'CodexSeedAction');
+        this.placeSimpleLabel(seedAction, seedSize.width, seedSize.height, { x: seedSize.width - 100 * unit, y: 50 * unit, width: 84 * unit, height: 30 * unit }, 12 * unit, 16 * unit, true, 1, COLORS.text);
+        seedAction.string = this.buildCodexFlowerCtaText(this.runtime.codex);
+
+        const challengeSize = this.getNodeSize(this.lockedHintRoot);
+        const challengeChip = this.ensureRuntimeLabel(this.lockedHintRoot, 'CodexChallengeChip');
+        this.placeSimpleLabel(challengeChip, challengeSize.width, challengeSize.height, { x: 16 * unit, y: 12 * unit, width: 56 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(181, 123, 0, 255));
+        challengeChip.string = '\u8bd5\u70bc';
+        const challengeTitle = this.ensureRuntimeLabel(this.lockedHintRoot, 'CodexChallengeTitle');
+        this.placeSimpleLabel(challengeTitle, challengeSize.width, challengeSize.height, { x: 16 * unit, y: 34 * unit, width: 120 * unit, height: 20 * unit }, 16 * unit, 20 * unit, true, 0, COLORS.text);
+        challengeTitle.string = this.runtime.challenge.name;
+        const challengeStatus = this.ensureRuntimeLabel(this.lockedHintRoot, 'CodexChallengeStatus');
+        this.placeSimpleLabel(challengeStatus, challengeSize.width, challengeSize.height, { x: 16 * unit, y: 56 * unit, width: 132 * unit, height: 14 * unit }, 10 * unit, 14 * unit, false, 0, COLORS.subText);
+        challengeStatus.string = this.runtime.challenge.unlocked ? `\u8fd8\u5dee ${this.runtime.challenge.remainingStarsToNextChest} \u661f\u5f00\u793c\u76d2` : '\u5f85\u5f00\u542f';
+        const challengeAction = this.ensureRuntimeLabel(this.lockedHintRoot, 'CodexChallengeAction');
+        this.placeSimpleLabel(challengeAction, challengeSize.width, challengeSize.height, { x: challengeSize.width - 100 * unit, y: 38 * unit, width: 84 * unit, height: 30 * unit }, 12 * unit, 16 * unit, true, 1, COLORS.text);
+        challengeAction.string = this.runtime.challenge.unlocked ? '\u53bb\u8bd5\u70bc' : '\u5f85\u5f00\u542f';
+
+        const listSize = this.getNodeSize(this.levelRailRoot);
+        const listChip = this.ensureRuntimeLabel(this.levelRailRoot, 'CodexFlowerChip');
+        this.placeSimpleLabel(listChip, listSize.width, listSize.height, { x: 16 * unit, y: 14 * unit, width: 72 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(188, 110, 88, 255));
+        listChip.string = '\u82b1\u79cd';
+        const source = this.ensureRuntimeLabel(this.levelRailRoot, 'CodexFlowerSource');
+        this.placeSimpleLabel(source, listSize.width, listSize.height, { x: 110 * unit, y: 16 * unit, width: 120 * unit, height: 14 * unit }, 10 * unit, 14 * unit, false, 0, new Color(169, 130, 101, 255));
+        source.string = '\u8bd5\u70bc\u89e3\u9501';
+        const count = this.ensureRuntimeLabel(this.levelRailRoot, 'CodexFlowerCount');
+        this.placeSimpleLabel(count, listSize.width, listSize.height, { x: listSize.width - 72 * unit, y: 16 * unit, width: 56 * unit, height: 14 * unit }, 12 * unit, 14 * unit, true, 2, new Color(188, 110, 88, 255));
+        count.string = `${this.runtime.codex.ownedFlowerCount}/${this.runtime.codex.totalFlowerCount}`;
+        this.runtime.codex.flowerEntries.slice(0, 6).forEach((entry, index) => {
+            const column = index % 2;
+            const row = Math.floor(index / 2);
+            const cardWidth = (listSize.width - 24 * unit - 10 * unit) / 2;
+            const x = 12 * unit + column * (cardWidth + 10 * unit);
+            const y = 42 * unit + row * (82 * unit + 10 * unit);
+            const rarity = this.ensureRuntimeLabel(this.levelRailRoot!, `CodexFlowerRarity${index}`);
+            this.placeSimpleLabel(rarity, listSize.width, listSize.height, { x: x + 62 * unit, y: y + 12 * unit, width: 44 * unit, height: 16 * unit }, 9 * unit, 12 * unit, true, 1, entry.rarity === 'rare' ? new Color(185, 99, 138, 255) : new Color(94, 156, 62, 255));
+            rarity.string = entry.rarity === 'rare' ? 'SR' : 'R';
+            const name = this.ensureRuntimeLabel(this.levelRailRoot!, `CodexFlowerName${index}`);
+            this.placeSimpleLabel(name, listSize.width, listSize.height, { x: x + 62 * unit, y: y + 34 * unit, width: cardWidth - 68 * unit, height: 18 * unit }, 13 * unit, 17 * unit, true, 0, entry.owned ? COLORS.text : new Color(138, 129, 116, 255));
+            name.string = entry.owned ? entry.flowerName : '\u672a\u77e5\u82b1\u79cd';
+            const status = this.ensureRuntimeLabel(this.levelRailRoot!, `CodexFlowerStatus${index}`);
+            this.placeSimpleLabel(status, listSize.width, listSize.height, { x: x + 62 * unit, y: y + 56 * unit, width: cardWidth - 68 * unit, height: 12 * unit }, 9 * unit, 12 * unit, false, 0, entry.owned ? new Color(181, 123, 0, 255) : COLORS.subText);
+            status.string = entry.owned ? '\u5df2\u6536\u85cf' : '\u5f85\u89e3\u9501';
+        });
+    }
+
+    private renderCodexGardenLabels(): void {
+        const heroParent = this.runtime?.currentPage === 'codex' ? this.rewardPreviewRoot : this.gardenHeroRoot;
+        const parents = [this.gardenHeroRoot, this.rewardPreviewRoot, this.levelRailRoot];
+        const names = [
+            'CodexGardenChip',
+            'CodexGardenTitle',
+            'CodexGardenLitChip',
+            'CodexGardenSlotChip',
+            'CodexGardenNextLabel',
+            'CodexGardenSlotLabel',
+            'CodexGardenHeroAction0',
+            'CodexGardenHeroAction1',
+            'CodexGardenThemeTitle0',
+            'CodexGardenThemeStatus0',
+            'CodexGardenThemeTitle1',
+            'CodexGardenThemeStatus1',
+            'CodexGardenThemeTitle2',
+            'CodexGardenThemeStatus2',
+        ];
+        names.forEach((name) => {
+            parents.forEach((parent) => {
+                const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
+                if (existing) {
+                    existing.node.active = !!this.runtime && this.isCodexGardenLayout();
+                }
+            });
+        });
+
+        if (!this.runtime || !this.isCodexGardenLayout() || !heroParent || !this.levelRailRoot) {
+            return;
+        }
+
+        const heroSize = this.getNodeSize(heroParent);
+        const unit = Math.min(heroSize.width / 357, heroSize.height / 326);
+        const chip = this.ensureRuntimeLabel(heroParent, 'CodexGardenChip');
+        this.placeSimpleLabel(chip, heroSize.width, heroSize.height, { x: 16 * unit, y: 14 * unit, width: 56 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(181, 123, 0, 255));
+        chip.string = '\u82b1\u623f';
+        const title = this.ensureRuntimeLabel(heroParent, 'CodexGardenTitle');
+        this.placeSimpleLabel(title, heroSize.width, heroSize.height, { x: heroSize.width - 220 * unit, y: 16 * unit, width: 204 * unit, height: 20 * unit }, 18 * unit, 22 * unit, true, 1, COLORS.text);
+        title.string = this.runtime.gardenPage.themeName;
+        const litChip = this.ensureRuntimeLabel(heroParent, 'CodexGardenLitChip');
+        this.placeSimpleLabel(litChip, heroSize.width, heroSize.height, { x: 26 * unit, y: 80 * unit, width: 92 * unit, height: 22 * unit }, 10 * unit, 12 * unit, true, 1, COLORS.text);
+        litChip.string = `\u5df2\u70b9\u4eae ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
+        const slotChip = this.ensureRuntimeLabel(heroParent, 'CodexGardenSlotChip');
+        this.placeSimpleLabel(slotChip, heroSize.width, heroSize.height, { x: heroSize.width - 120 * unit, y: 80 * unit, width: 100 * unit, height: 22 * unit }, 10 * unit, 12 * unit, true, 1, COLORS.text);
+        slotChip.string = `\u82b1\u4f4d ${this.runtime.gardenPage.unlockedSlotCount}/${this.runtime.gardenPage.totalSlotCount}`;
+        const nextLabel = this.ensureRuntimeLabel(heroParent, 'CodexGardenNextLabel');
+        this.placeSimpleLabel(nextLabel, heroSize.width, heroSize.height, { x: 16 * unit, y: 226 * unit, width: 280 * unit, height: 18 * unit }, 10 * unit, 14 * unit, false, 0, COLORS.subText);
+        nextLabel.string = this.runtime.gardenPage.nextNodeTitle ? `\u4e0b\u4e00\u5904\uff1a${this.runtime.gardenPage.nextNodeTitle}  ${this.runtime.gardenPage.nextNodeCost}\u9633\u5149` : '\u8fd9\u5ea7\u82b1\u623f\u5df2\u5168\u90e8\u70b9\u4eae';
+        const slotLabel = this.ensureRuntimeLabel(heroParent, 'CodexGardenSlotLabel');
+        this.placeSimpleLabel(slotLabel, heroSize.width, heroSize.height, { x: 16 * unit, y: 244 * unit, width: 200 * unit, height: 18 * unit }, 10 * unit, 14 * unit, false, 0, COLORS.subText);
+        slotLabel.string = `\u82b1\u4f4d\u89e3\u9501 ${this.runtime.gardenPage.unlockedSlotCount}/${this.runtime.gardenPage.totalSlotCount}`;
+        this.codexGardenHeroActionRects.forEach((entry, index) => {
+            const label = this.ensureRuntimeLabel(heroParent, `CodexGardenHeroAction${index}`);
+            this.placeSimpleLabel(label, heroSize.width, heroSize.height, entry.rect, 12 * unit, 16 * unit, true, 1, entry.key === 'inventory' ? COLORS.text : COLORS.subText);
+            label.string = entry.key === 'inventory' ? '\u53bb\u79cd\u82b1' : '\u770b\u5168\u666f';
+        });
+
+        const railSize = this.getNodeSize(this.levelRailRoot);
+        this.runtime.codex.gardenEntries.slice(0, 3).forEach((entry, index) => {
+            const rect = this.codexGardenThemeRects[index];
+            if (!rect) {
+                return;
+            }
+            const titleLabel = this.ensureRuntimeLabel(this.levelRailRoot!, `CodexGardenThemeTitle${index}`);
+            this.placeSimpleLabel(titleLabel, railSize.width, railSize.height, { x: rect.rect.x + 8, y: rect.rect.y + 42, width: rect.rect.width - 16, height: 12 }, 9, 12, true, 1, entry.unlocked ? COLORS.text : COLORS.subText);
+            titleLabel.string = entry.unlocked ? entry.themeName : '\u5f85\u89e3\u9501';
+            const statusLabel = this.ensureRuntimeLabel(this.levelRailRoot!, `CodexGardenThemeStatus${index}`);
+            this.placeSimpleLabel(statusLabel, railSize.width, railSize.height, { x: rect.rect.x + 8, y: rect.rect.y + 54, width: rect.rect.width - 16, height: 10 }, 8, 10, false, 1, COLORS.subText);
+            statusLabel.string = entry.unlocked ? `${entry.litNodeCount}/${entry.totalNodeCount}` : `Lv.${index === 1 ? 3 : 5}`;
+        });
+    }
+
+    private renderLeaderboardLabels(): void {
+        const parents = [this.gardenHeroRoot, this.levelRailRoot];
+        const names = [
+            'LeaderboardSummaryChip',
+            'LeaderboardSummaryTitle',
+            'LeaderboardSummaryCopy',
+            'LeaderboardStatLevel',
+            'LeaderboardStatStars',
+            'LeaderboardStatGarden',
+            'LeaderboardRefresh',
+            'LeaderboardInvite',
+            'LeaderboardPanelTitle',
+            'LeaderboardPanelHint',
+            ...Array.from({ length: 5 }, (_, index) => [`LeaderboardRank${index}`, `LeaderboardName${index}`, `LeaderboardStatus${index}`, `LeaderboardScore${index}`]).flat(),
+        ];
+        names.forEach((name) => {
+            parents.forEach((parent) => {
+                const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
+                if (existing) {
+                    existing.node.active = !!this.runtime && this.runtime.currentPage === 'leaderboard';
+                }
+            });
+        });
+        if (!this.runtime || this.runtime.currentPage !== 'leaderboard' || !this.gardenHeroRoot || !this.levelRailRoot) {
+            return;
+        }
+
+        const summarySize = this.getNodeSize(this.gardenHeroRoot);
+        const unit = Math.min(summarySize.width / 357, summarySize.height / 118);
+        const chip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'LeaderboardSummaryChip');
+        this.placeSimpleLabel(chip, summarySize.width, summarySize.height, { x: 16 * unit, y: 14 * unit, width: 62 * unit, height: 20 * unit }, 10 * unit, 12 * unit, true, 1, new Color(181, 123, 0, 255));
+        chip.string = '\u597d\u53cb\u699c';
+        const title = this.ensureRuntimeLabel(this.gardenHeroRoot, 'LeaderboardSummaryTitle');
+        this.placeSimpleLabel(title, summarySize.width, summarySize.height, { x: 16 * unit, y: 40 * unit, width: 228 * unit, height: 22 * unit }, 17 * unit, 21 * unit, true, 0, COLORS.text);
+        title.string = '\u548c\u597d\u53cb\u6bd4\u4e00\u6bd4\u82b1\u56ed\u8fdb\u5ea6';
+        const copy = this.ensureRuntimeLabel(this.gardenHeroRoot, 'LeaderboardSummaryCopy');
+        this.placeSimpleLabel(copy, summarySize.width, summarySize.height, { x: 16 * unit, y: 64 * unit, width: 236 * unit, height: 14 * unit }, 10 * unit, 14 * unit, false, 0, COLORS.subText);
+        copy.string = '\u4e3b\u7ebf\u3001\u661f\u7ea7\u548c\u82b1\u56ed\u8fdb\u5ea6\u4f1a\u540c\u6b65';
+        const stats = [
+            { name: 'LeaderboardStatLevel', text: `\u4e3b\u7ebf ${this.runtime.currentLevelNumber}`, color: new Color(182, 123, 0, 255) },
+            { name: 'LeaderboardStatStars', text: `\u661f\u7ea7 ${this.runtime.challenge.stars}`, color: new Color(68, 134, 201, 255) },
+            { name: 'LeaderboardStatGarden', text: `\u82b1\u56ed ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`, color: new Color(87, 160, 91, 255) },
+        ];
+        const statGap = 8 * unit;
+        const statWidth = (summarySize.width - 32 * unit - statGap * 2) / 3;
+        stats.forEach((stat, index) => {
+            const label = this.ensureRuntimeLabel(this.gardenHeroRoot!, stat.name);
+            this.placeSimpleLabel(label, summarySize.width, summarySize.height, { x: 16 * unit + index * (statWidth + statGap), y: 78 * unit, width: statWidth, height: 28 * unit }, 11 * unit, 14 * unit, true, 1, stat.color);
+            label.string = stat.text;
+        });
+        this.leaderboardActionRects.forEach((action) => {
+            const label = this.ensureRuntimeLabel(this.gardenHeroRoot!, action.key === 'refresh' ? 'LeaderboardRefresh' : 'LeaderboardInvite');
+            this.placeSimpleLabel(label, summarySize.width, summarySize.height, action.rect, 12 * unit, 16 * unit, true, 1, action.key === 'refresh' ? COLORS.subText : COLORS.text);
+            label.string = action.key === 'refresh' ? '\u5237\u65b0' : '\u9080\u8bf7';
+        });
+
+        const panelSize = this.getNodeSize(this.levelRailRoot);
+        const panelUnit = Math.min(panelSize.width / 357, panelSize.height / 420);
+        const panelTitle = this.ensureRuntimeLabel(this.levelRailRoot, 'LeaderboardPanelTitle');
+        this.placeSimpleLabel(panelTitle, panelSize.width, panelSize.height, { x: 16 * panelUnit, y: 14 * panelUnit, width: 90 * panelUnit, height: 20 * panelUnit }, 15 * panelUnit, 18 * panelUnit, true, 0, COLORS.text);
+        panelTitle.string = '\u597d\u53cb\u6392\u884c';
+        const panelHint = this.ensureRuntimeLabel(this.levelRailRoot, 'LeaderboardPanelHint');
+        this.placeSimpleLabel(panelHint, panelSize.width, panelSize.height, { x: panelSize.width - 170 * panelUnit, y: 17 * panelUnit, width: 154 * panelUnit, height: 14 * panelUnit }, 10 * panelUnit, 13 * panelUnit, false, 2, COLORS.subText);
+        panelHint.string = '\u5fae\u4fe1\u597d\u53cb\u6700\u65b0\u8fdb\u5ea6';
+
+        this.runtime.leaderboard?.entries.slice(0, 5).forEach((entry, index) => {
+            const rect = this.leaderboardEntryRects[index]?.rect;
+            if (!rect) {
+                return;
+            }
+            const rank = this.ensureRuntimeLabel(this.levelRailRoot!, `LeaderboardRank${index}`);
+            this.placeSimpleLabel(rank, panelSize.width, panelSize.height, { x: rect.x + 10 * panelUnit, y: rect.y + 12 * panelUnit, width: 28 * panelUnit, height: 28 * panelUnit }, 13 * panelUnit, 16 * panelUnit, true, 1, entry.rank === 1 ? COLORS.text : COLORS.subText);
+            rank.string = `#${entry.rank}`;
+            const name = this.ensureRuntimeLabel(this.levelRailRoot!, `LeaderboardName${index}`);
+            this.placeSimpleLabel(name, panelSize.width, panelSize.height, { x: rect.x + 48 * panelUnit, y: rect.y + 10 * panelUnit, width: 86 * panelUnit, height: 18 * panelUnit }, 14 * panelUnit, 18 * panelUnit, true, 0, entry.isPlayer ? new Color(68, 134, 201, 255) : COLORS.text);
+            name.string = entry.name;
+            const status = this.ensureRuntimeLabel(this.levelRailRoot!, `LeaderboardStatus${index}`);
+            this.placeSimpleLabel(status, panelSize.width, panelSize.height, { x: rect.x + 48 * panelUnit, y: rect.y + 31 * panelUnit, width: rect.width - 142 * panelUnit, height: 14 * panelUnit }, 10 * panelUnit, 13 * panelUnit, false, 0, COLORS.subText);
+            status.string = entry.statusLabel;
+            const score = this.ensureRuntimeLabel(this.levelRailRoot!, `LeaderboardScore${index}`);
+            this.placeSimpleLabel(score, panelSize.width, panelSize.height, { x: rect.x + rect.width - 78 * panelUnit, y: rect.y + 18 * panelUnit, width: 64 * panelUnit, height: 18 * panelUnit }, 12 * panelUnit, 16 * panelUnit, true, 2, new Color(181, 123, 0, 255));
+            score.string = `${entry.score}`;
         });
     }
 
     private placeHeaderLabels(width: number, height: number): void {
-        this.placeSimpleLabel(this.titleLabel, width, height, { x: 0, y: 10, width, height: 42 }, 30, 38, true, 1, COLORS.text);
-        this.placeSimpleLabel(this.subTitleLabel, width, height, { x: 32, y: 56, width: width - 64, height: 24 }, 14, 20, true, 1, COLORS.subText);
+        if (this.runtime?.currentPage === 'home') {
+            const unit = width / 357;
+            this.placeSimpleLabel(this.titleLabel, width, height, { x: (width - 96 * unit) / 2, y: 9 * unit, width: 96 * unit, height: 20 * unit }, 15 * unit, 18 * unit, true, 1, COLORS.text);
+            this.placeSimpleLabel(this.subTitleLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, false, 1, COLORS.subText);
+            return;
+        }
+        if (this.isGardenPageLayout()) {
+            const unit = Math.min(width / 357, height / 108);
+            this.placeSimpleLabel(this.subTitleLabel, width, height, { x: (width - 128 * unit) / 2, y: 5 * unit, width: 128 * unit, height: 16 * unit }, 14 * unit, 18 * unit, true, 1, COLORS.subText);
+            this.placeSimpleLabel(this.titleLabel, width, height, { x: (width - 180 * unit) / 2, y: 24 * unit, width: 180 * unit, height: 28 * unit }, 18 * unit, 24 * unit, true, 1, COLORS.text);
+            return;
+        }
+        if (this.isShowcasePageLayout()) {
+            this.placeSimpleLabel(this.subTitleLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 1, COLORS.subText);
+            const unit = Math.min(width / 373, height / 58);
+            this.placeSimpleLabel(this.titleLabel, width, height, { x: (width - 220 * unit) / 2, y: 2 * unit, width: 220 * unit, height: 30 * unit }, 14 * unit, 18 * unit, true, 1, COLORS.text);
+            return;
+        }
+        if (this.isCodexPageLayout() || this.isLeaderboardPageLayout()) {
+            const unit = Math.min(width / 357, height / 56);
+            this.placeSimpleLabel(this.subTitleLabel, width, height, { x: (width - 116 * unit) / 2, y: 8 * unit, width: 116 * unit, height: 22 * unit }, 13 * unit, 16 * unit, true, 1, new Color(137, 112, 96, 255));
+            this.placeSimpleLabel(this.titleLabel, width, height, { x: (width - 180 * unit) / 2, y: 30 * unit, width: 180 * unit, height: 26 * unit }, 18 * unit, 24 * unit, true, 1, COLORS.text);
+            return;
+        }
+        if (this.isInventoryPageLayout()) {
+            this.placeSimpleLabel(this.subTitleLabel, width, height, { x: width * 0.3, y: 14, width: width * 0.4, height: 18 }, 13, 18, true, 1, COLORS.subText);
+            this.placeSimpleLabel(this.titleLabel, width, height, { x: width * 0.24, y: 34, width: width * 0.52, height: 34 }, 24, 30, true, 1, COLORS.text);
+            return;
+        }
+        this.placeSimpleLabel(this.titleLabel, width, height, { x: 26, y: 10, width: width - 214, height: 42 }, 30, 38, true, 0, COLORS.text);
+        this.placeSimpleLabel(this.subTitleLabel, width, height, { x: 28, y: 56, width: width - 220, height: 24 }, 14, 20, true, 0, COLORS.subText);
     }
 
     private placeHeroLabels(width: number, height: number, scale: number): void {
+        if (this.runtime?.currentPage === 'home') {
+            const unit = width / 309;
+            this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 12 * unit, y: 14 * unit, width: 74 * unit, height: 18 * unit }, 9 * unit, 12 * unit, true, 1, new Color(122, 106, 81, 255));
+            this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: width - 70 * unit, y: 14 * unit, width: 58 * unit, height: 18 * unit }, 9 * unit, 12 * unit, true, 1, new Color(94, 156, 62, 255));
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 18 * unit, y: height - 32 * unit, width: 124 * unit, height: 18 * unit }, 10 * unit, 12 * unit, true, 1, new Color(154, 112, 37, 255));
+            const codexLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HomeHeroCodexLabel');
+            codexLabel.node.active = false;
+            codexLabel.string = '';
+            const leaderboardLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'HomeHeroLeaderboardLabel');
+            leaderboardLabel.node.active = false;
+            leaderboardLabel.string = '';
+            return;
+        }
+        if (this.isGardenPageLayout()) {
+            const unit = Math.min(width / 357, height / 376);
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 16 * unit, y: 18 * unit, width: width - 132 * unit, height: 30 * unit }, 22, 30, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 16 * unit, y: 48 * unit, width: width - 132 * unit, height: 24 * unit }, 11, 16, false, 0, COLORS.subText);
+            this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            return;
+        }
+        if (this.isShowcasePageLayout()) {
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.subText);
+            this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            return;
+        }
+        if (this.isCodexGardenLayout()) {
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.subText);
+            this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            return;
+        }
+        if (this.isCodexPageLayout() || this.isLeaderboardPageLayout()) {
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.subText);
+            this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            return;
+        }
+        if (this.isInventoryPageLayout()) {
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.subText);
+            this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
+            this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
+            this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            return;
+        }
+
         this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 28 * scale, y: 18 * scale, width: width - 180 * scale, height: 34 * scale }, 28 * scale, 34 * scale, true, 0, COLORS.text);
         this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 28 * scale, y: 60 * scale, width: width - 192 * scale, height: 34 * scale }, 15 * scale, 22 * scale, true, 0, COLORS.subText);
         this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 28 * scale, y: height - 88 * scale, width: width - 56 * scale, height: 48 * scale }, 15 * scale, 22 * scale, true, 0, COLORS.text);
@@ -766,13 +5907,19 @@ export class HomeSceneRoot extends Component {
         const transform = label.node.getComponent(UITransform) ?? label.node.addComponent(UITransform);
         transform.setContentSize(rect.width, rect.height);
         label.node.setPosition(rect.x + rect.width / 2 - parentWidth / 2, parentHeight / 2 - rect.y - rect.height / 2, 0);
-        label.fontSize = Math.max(12, Math.round(fontSize));
+        label.fontSize = Math.max(8, Math.round(fontSize));
         label.lineHeight = Math.max(label.fontSize + 4, Math.round(lineHeight));
         label.isBold = bold;
         label.color = color;
         const alignLabel = label as Label & { _horizontalAlign: number; _verticalAlign: number };
         alignLabel._horizontalAlign = align;
         alignLabel._verticalAlign = 1;
+    }
+
+    private placeTapNode(node: Node, parentWidth: number, parentHeight: number, rect: RectLayout): void {
+        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+        transform.setContentSize(rect.width, rect.height);
+        node.setPosition(rect.x + rect.width / 2 - parentWidth / 2, parentHeight / 2 - rect.y - rect.height / 2, 0);
     }
 
     private setNodeRect(node: Node | null, x: number, y: number, width: number, height: number): void {
@@ -811,6 +5958,93 @@ export class HomeSceneRoot extends Component {
             graphics.roundRect(x, y, width, height, radius);
             graphics.stroke();
         }
+    }
+
+    private drawGardenSupportSlotStateIcon(
+        graphics: Graphics,
+        state: 'locked' | 'empty' | 'planted',
+        centerX: number,
+        centerY: number,
+        size: number,
+    ): void {
+        const radius = size / 2;
+        if (state === 'planted') {
+            graphics.fillColor = new Color(126, 199, 102, 255);
+            graphics.circle(centerX, centerY, radius);
+            graphics.fill();
+            graphics.strokeColor = new Color(104, 171, 84, 220);
+            graphics.lineWidth = 1.2;
+            graphics.circle(centerX, centerY, radius - 1);
+            graphics.stroke();
+            return;
+        }
+
+        if (state === 'empty') {
+            graphics.fillColor = new Color(255, 249, 239, 255);
+            graphics.circle(centerX, centerY, radius);
+            graphics.fill();
+            graphics.strokeColor = new Color(211, 190, 152, 220);
+            graphics.lineWidth = 1.2;
+            graphics.circle(centerX, centerY, radius - 1);
+            graphics.stroke();
+            graphics.strokeColor = new Color(202, 168, 110, 220);
+            graphics.lineWidth = 1.6;
+            graphics.moveTo(centerX - radius * 0.4, centerY);
+            graphics.lineTo(centerX + radius * 0.4, centerY);
+            graphics.moveTo(centerX, centerY - radius * 0.4);
+            graphics.lineTo(centerX, centerY + radius * 0.4);
+            graphics.stroke();
+            return;
+        }
+
+        graphics.fillColor = new Color(236, 232, 224, 255);
+        graphics.circle(centerX, centerY, radius);
+        graphics.fill();
+        graphics.strokeColor = new Color(192, 182, 168, 220);
+        graphics.lineWidth = 1.2;
+        graphics.circle(centerX, centerY, radius - 1);
+        graphics.stroke();
+        graphics.strokeColor = new Color(138, 123, 101, 220);
+        graphics.lineWidth = 1.4;
+        graphics.moveTo(centerX - radius * 0.34, centerY - radius * 0.08);
+        graphics.lineTo(centerX + radius * 0.34, centerY - radius * 0.08);
+        graphics.moveTo(centerX - radius * 0.2, centerY + radius * 0.22);
+        graphics.lineTo(centerX + radius * 0.2, centerY + radius * 0.22);
+        graphics.stroke();
+    }
+
+    private drawHeaderCircleGlyph(
+        graphics: Graphics,
+        key: 'home' | 'back',
+        centerX: number,
+        centerY: number,
+        scale: number,
+    ): void {
+        graphics.strokeColor = new Color(121, 99, 74, 255);
+        graphics.lineWidth = Math.max(1.6, 2 * scale);
+
+        if (key === 'back') {
+            graphics.moveTo(centerX + 6 * scale, centerY + 10 * scale);
+            graphics.lineTo(centerX - 5 * scale, centerY);
+            graphics.lineTo(centerX + 6 * scale, centerY - 10 * scale);
+            graphics.stroke();
+            return;
+        }
+
+        graphics.moveTo(centerX - 10 * scale, centerY - 1 * scale);
+        graphics.lineTo(centerX, centerY + 10 * scale);
+        graphics.lineTo(centerX + 10 * scale, centerY - 1 * scale);
+        graphics.stroke();
+        graphics.moveTo(centerX - 7 * scale, centerY - 1 * scale);
+        graphics.lineTo(centerX - 7 * scale, centerY - 10 * scale);
+        graphics.lineTo(centerX + 7 * scale, centerY - 10 * scale);
+        graphics.lineTo(centerX + 7 * scale, centerY - 1 * scale);
+        graphics.stroke();
+        graphics.moveTo(centerX - 2.5 * scale, centerY - 10 * scale);
+        graphics.lineTo(centerX - 2.5 * scale, centerY - 4 * scale);
+        graphics.lineTo(centerX + 2.5 * scale, centerY - 4 * scale);
+        graphics.lineTo(centerX + 2.5 * scale, centerY - 10 * scale);
+        graphics.stroke();
     }
 
     private drawStatIcon(graphics: Graphics, index: number, centerX: number, centerY: number): void {
@@ -856,6 +6090,198 @@ export class HomeSceneRoot extends Component {
         graphics.fill();
     }
 
+    private drawHomeHeaderShortcutIcon(
+        graphics: Graphics,
+        key: 'codex' | 'leaderboard',
+        centerX: number,
+        centerY: number,
+        scale: number,
+    ): void {
+        if (key === 'codex') {
+            this.fillRoundRect(
+                graphics,
+                centerX - 10 * scale,
+                centerY - 11 * scale,
+                20 * scale,
+                22 * scale,
+                7 * scale,
+                new Color(255, 244, 204, 255),
+                new Color(0, 0, 0, 0),
+            );
+            graphics.strokeColor = new Color(197, 150, 58, 255);
+            graphics.lineWidth = Math.max(1, 1.4 * scale);
+            graphics.moveTo(centerX - 7 * scale, centerY + 7 * scale);
+            graphics.lineTo(centerX - 1 * scale, centerY + 5 * scale);
+            graphics.lineTo(centerX - 1 * scale, centerY - 7 * scale);
+            graphics.lineTo(centerX - 7 * scale, centerY - 5 * scale);
+            graphics.close();
+            graphics.stroke();
+            graphics.moveTo(centerX + 1 * scale, centerY + 5 * scale);
+            graphics.lineTo(centerX + 7 * scale, centerY + 7 * scale);
+            graphics.lineTo(centerX + 7 * scale, centerY - 5 * scale);
+            graphics.lineTo(centerX + 1 * scale, centerY - 7 * scale);
+            graphics.close();
+            graphics.stroke();
+            graphics.moveTo(centerX, centerY + 5 * scale);
+            graphics.lineTo(centerX, centerY - 7 * scale);
+            graphics.stroke();
+            return;
+        }
+
+        this.fillRoundRect(
+            graphics,
+            centerX - 11 * scale,
+            centerY - 11 * scale,
+            22 * scale,
+            22 * scale,
+            11 * scale,
+            new Color(255, 240, 194, 255),
+            new Color(0, 0, 0, 0),
+        );
+        this.fillRoundRect(graphics, centerX - 7 * scale, centerY - 9 * scale, 4 * scale, 7 * scale, 2 * scale, new Color(224, 180, 66, 255), new Color(0, 0, 0, 0));
+        this.fillRoundRect(graphics, centerX - 1 * scale, centerY - 9 * scale, 4 * scale, 13 * scale, 2 * scale, new Color(242, 202, 85, 255), new Color(0, 0, 0, 0));
+        this.fillRoundRect(graphics, centerX + 5 * scale, centerY - 9 * scale, 4 * scale, 17 * scale, 2 * scale, new Color(125, 189, 106, 255), new Color(0, 0, 0, 0));
+        graphics.strokeColor = new Color(154, 119, 80, 90);
+        graphics.lineWidth = Math.max(1, 1.2 * scale);
+        graphics.moveTo(centerX - 9 * scale, centerY - 9 * scale);
+        graphics.lineTo(centerX + 11 * scale, centerY - 9 * scale);
+        graphics.stroke();
+    }
+
+    private drawHomeSettingsIcon(graphics: Graphics, centerX: number, centerY: number, scale: number): void {
+        graphics.strokeColor = new Color(136, 116, 96, 255);
+        graphics.lineWidth = Math.max(1, 1.4 * scale);
+        for (let index = 0; index < 8; index += 1) {
+            const angle = (Math.PI * 2 * index) / 8;
+            const inner = 5.5 * scale;
+            const outer = 8.4 * scale;
+            graphics.moveTo(centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner);
+            graphics.lineTo(centerX + Math.cos(angle) * outer, centerY + Math.sin(angle) * outer);
+        }
+        graphics.stroke();
+        graphics.fillColor = new Color(244, 240, 232, 255);
+        graphics.circle(centerX, centerY, 6.2 * scale);
+        graphics.fill();
+        graphics.strokeColor = new Color(136, 116, 96, 255);
+        graphics.lineWidth = Math.max(1, 1.2 * scale);
+        graphics.circle(centerX, centerY, 6.2 * scale);
+        graphics.stroke();
+        graphics.fillColor = new Color(136, 116, 96, 255);
+        graphics.circle(centerX, centerY, 2.2 * scale);
+        graphics.fill();
+    }
+
+    private drawHomeStatIcon(graphics: Graphics, index: number, centerX: number, centerY: number, scale: number): void {
+        if (index === 0) {
+            graphics.fillColor = new Color(255, 216, 78, 255);
+            graphics.strokeColor = new Color(223, 165, 42, 255);
+            graphics.lineWidth = Math.max(1, 1.2 * scale);
+            graphics.moveTo(centerX + 2 * scale, centerY + 10 * scale);
+            graphics.lineTo(centerX - 7 * scale, centerY - 1 * scale);
+            graphics.lineTo(centerX - 1 * scale, centerY - 1 * scale);
+            graphics.lineTo(centerX - 4 * scale, centerY - 10 * scale);
+            graphics.lineTo(centerX + 7 * scale, centerY + 2 * scale);
+            graphics.lineTo(centerX + 1 * scale, centerY + 2 * scale);
+            graphics.close();
+            graphics.fill();
+            graphics.stroke();
+            graphics.fillColor = new Color(255, 255, 255, 166);
+            graphics.moveTo(centerX, centerY + 7 * scale);
+            graphics.lineTo(centerX - 4 * scale, centerY + 1 * scale);
+            graphics.lineTo(centerX - 1 * scale, centerY + 1 * scale);
+            graphics.close();
+            graphics.fill();
+            return;
+        }
+
+        if (index === 1) {
+            graphics.fillColor = new Color(255, 201, 58, 255);
+            graphics.circle(centerX, centerY, 6 * scale);
+            graphics.fill();
+            graphics.strokeColor = new Color(221, 161, 20, 255);
+            graphics.lineWidth = Math.max(1, 1.2 * scale);
+            graphics.circle(centerX, centerY, 6 * scale);
+            graphics.stroke();
+            return;
+        }
+
+        if (index === 2) {
+            graphics.fillColor = new Color(255, 223, 104, 255);
+            graphics.circle(centerX, centerY, 6 * scale);
+            graphics.fill();
+            graphics.fillColor = new Color(165, 104, 47, 255);
+            graphics.circle(centerX, centerY, 3 * scale);
+            graphics.fill();
+            return;
+        }
+
+        graphics.fillColor = new Color(232, 102, 102, 255);
+        graphics.moveTo(centerX, centerY + 7 * scale);
+        graphics.bezierCurveTo(centerX - 10 * scale, centerY + 16 * scale, centerX - 18 * scale, centerY + 2 * scale, centerX, centerY - 11 * scale);
+        graphics.bezierCurveTo(centerX + 18 * scale, centerY + 2 * scale, centerX + 10 * scale, centerY + 16 * scale, centerX, centerY + 7 * scale);
+        graphics.close();
+        graphics.fill();
+    }
+
+    private drawHomeActionButton(
+        graphics: Graphics,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        radius: number,
+        fill: Color,
+        stroke: Color,
+    ): void {
+        this.fillRoundRect(
+            graphics,
+            x,
+            y + Math.max(1, height * 0.08),
+            width,
+            height,
+            radius,
+            new Color(193, 159, 87, 26),
+            new Color(0, 0, 0, 0),
+        );
+        this.fillRoundRect(graphics, x, y, width, height, radius, fill, stroke);
+    }
+
+    private drawSecondaryActionButton(
+        graphics: Graphics,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        radius: number,
+        fill: Color,
+        stroke: Color,
+        highlighted: boolean,
+    ): void {
+        if (highlighted) {
+            this.fillRoundRect(
+                graphics,
+                x,
+                y + Math.max(2, height * 0.08),
+                width,
+                height,
+                radius,
+                new Color(163, 117, 42, 34),
+                new Color(0, 0, 0, 0),
+            );
+        }
+        this.fillRoundRect(graphics, x, y, width, height, radius, fill, stroke);
+        this.fillRoundRect(
+            graphics,
+            x + 2,
+            y + 2,
+            width - 4,
+            Math.max(8, height * 0.42),
+            Math.max(7, radius - 3),
+            new Color(255, 255, 255, highlighted ? 118 : 74),
+            new Color(0, 0, 0, 0),
+        );
+    }
+
     private ensureRuntimeLabel(parent: Node, name: string): Label {
         let node = parent.getChildByName(name);
         if (!node) {
@@ -869,6 +6295,18 @@ export class HomeSceneRoot extends Component {
         return node.getComponent(Label) ?? node.addComponent(Label);
     }
 
+    private ensureRuntimeTapNode(parent: Node, name: string): Node {
+        let node = parent.getChildByName(name);
+        if (!node) {
+            node = new Node(name);
+            node.layer = parent.layer;
+            node.parent = parent;
+            node.addComponent(UITransform);
+        }
+
+        return node;
+    }
+
     private safeOff(node: Node | null, handler: (...args: unknown[]) => void): void {
         const maybeNode = node as (Node & { isValid?: boolean }) | null;
         if (!maybeNode || maybeNode.isValid === false) {
@@ -877,7 +6315,87 @@ export class HomeSceneRoot extends Component {
         maybeNode.off(Node.EventType.TOUCH_END, handler, this);
     }
 
-    private handleCurrencyTap(): void {
+    private handleHeaderTap(event: EventTouch): void {
+        if (!this.headerRoot || this.headerActionRects.length === 0) {
+            return;
+        }
+
+        const target = this.findNodeRectHit(this.headerRoot, event, this.headerActionRects);
+        if (!target) {
+            return;
+        }
+
+        this.handleHeaderAction(target.key);
+    }
+
+    private handleHeaderActionLabelTap(event: EventTouch): void {
+        const currentTarget = (event as EventTouch & { currentTarget?: RuntimeInteractiveNode | null }).currentTarget ?? null;
+        const actionKey = currentTarget?.__huahuaHeaderActionKey;
+        if (!actionKey) {
+            return;
+        }
+
+        this.stopEventBubble(event);
+        this.handleHeaderAction(actionKey);
+    }
+
+    private handleHeaderAction(actionKey: HeaderActionKey): void {
+        if (actionKey === 'codex') {
+            this.openCodexEntryPage();
+            return;
+        }
+        if (actionKey === 'leaderboard') {
+            this.openPage('leaderboard');
+            return;
+        }
+        if (actionKey === 'home') {
+            this.openPage('home');
+            return;
+        }
+        if (actionKey === 'back') {
+            if (this.runtime?.currentPage === 'inventory') {
+                this.openPage(this.resolveInventoryEntryPage());
+                return;
+            }
+            if (this.runtime?.currentPage === 'showcase') {
+                this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+                return;
+            }
+            this.openPage('home');
+            return;
+        }
+        if (actionKey === 'system') {
+            this.showOverlay('status', '设置\n音效 / 振动 / 帮助');
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'garden') {
+            this.showOverlay('garden', `\u82b1\u623f\u684c\u9762\n\u4e3b\u9898 ${this.runtime.gardenPage.selectedIndex + 1}/${this.runtime.gardenPage.totalThemeCount}\n\u5df2\u70b9\u4eae ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`);
+            return;
+        }
+        if (this.runtime?.currentPage === 'inventory') {
+            this.showOverlay('garden', `\u82b1\u4f4d\u7f16\u8f91\n${this.runtime.inventory?.slotTitle ?? '\u82b1\u4f4d'}\n${this.runtime.inventory?.currentFlowerName ?? '\u6682\u672a\u79cd\u690d'}`);
+            return;
+        }
+        if (this.runtime?.currentPage === 'codex') {
+            this.showOverlay('codex', this.buildCodexOverlayText());
+            return;
+        }
+        if (this.runtime?.currentPage === 'leaderboard') {
+            this.showOverlay('status', this.runtime.leaderboard ? `\u597d\u53cb\u699c\n\u5f53\u524d\u6392\u540d ${this.runtime.leaderboard.playerRank}\n${this.runtime.leaderboard.refreshedAtText}` : '\u597d\u53cb\u699c');
+            return;
+        }
+        this.showOverlay('status', `\u6676\u82b1\u8d4f\u89c8\n${this.runtime?.gardenPage.themeName ?? '\u82b1\u56ed\u5168\u666f'}`);
+    }
+
+    private handleCurrencyTap(event?: EventTouch): void {
+        if (this.runtime?.currentPage === 'home' && this.currencyRoot && this.homeResourceActionRects.length > 0 && event) {
+            const target = this.findNodeRectHit(this.currencyRoot, event, this.homeResourceActionRects);
+            if (target) {
+                this.handleHeaderAction(target.key);
+                return;
+            }
+        }
         const progress = normalizeProgressionState(getProgressionState());
         this.showOverlay(
             'currency',
@@ -885,14 +6403,90 @@ export class HomeSceneRoot extends Component {
         );
     }
 
-    private handleGardenHeroTap(): void {
-        const progress = normalizeProgressionState(getProgressionState());
-        if (this.runtime?.currentPage === 'garden' && canUpgradeGarden(progress)) {
-            const next = applyGardenUpgrade(progress);
-            setProgressionState(next);
-            const summary = buildGardenUpgradeSummary(next);
-            this.refreshHome();
-            this.showOverlay('status', `\u82b1\u623f\u5df2\u5347\u7ea7\n\u5f53\u524d Lv.${summary.currentLevel}  ${summary.currentName}`);
+    private handleGardenHeroTap(event: EventTouch): void {
+        if (this.runtime?.currentPage === 'home') {
+            this.openPage('garden');
+            return;
+        }
+        if (this.runtime?.currentPage === 'garden') {
+            if (this.gardenHeroRoot && this.gardenHeroActionRects.length > 0) {
+                const target = this.findNodeRectHit(this.gardenHeroRoot, event, this.gardenHeroActionRects);
+                if (target?.key === 'replay') {
+                    this.openShowcasePage('garden', 'replay');
+                    return;
+                }
+                if (target?.key === 'showcase') {
+                    this.openShowcasePage('garden', 'complete');
+                    return;
+                }
+                if (this.gardenSunBottleRect && this.isNodeRectHit(this.gardenHeroRoot, event, this.gardenSunBottleRect)) {
+                    this.handleGardenSunBottleTap();
+                    return;
+                }
+            }
+            this.openShowcasePage('garden', 'complete');
+            return;
+        }
+        if (this.runtime?.currentPage === 'codex') {
+            if (this.chapterTabsRoot && this.codexTabRects.length > 0) {
+                const targetTab = this.findNodeRectHit(this.chapterTabsRoot, event, this.codexTabRects);
+                if (targetTab) {
+                    this.setCodexTab(targetTab.key);
+                    return;
+                }
+            }
+            if (this.runtime.codex.activeTab === 'garden' && this.rewardPreviewRoot && this.codexGardenHeroActionRects.length > 0) {
+                const targetAction = this.findNodeRectHit(this.rewardPreviewRoot, event, this.codexGardenHeroActionRects);
+                if (targetAction?.key === 'inventory') {
+                    this.openPreferredFlowerInventory('codex');
+                    return;
+                }
+                if (targetAction?.key === 'showcase') {
+                    this.openShowcasePage('codex', 'complete');
+                    return;
+                }
+            }
+            this.showOverlay('codex', this.buildCodexOverlayText());
+            return;
+        }
+        if (this.runtime?.currentPage === 'showcase') {
+            if (event && this.levelRailRoot && this.showcaseActionRects.length > 0) {
+                const target = this.findNodeRectHit(this.levelRailRoot, event, this.showcaseActionRects);
+                if (target?.key === 'replay') {
+                    this.startShowcaseReplay();
+                    return;
+                }
+                if (target?.key === 'return') {
+                    this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+                    return;
+                }
+                if (target?.key === 'complete') {
+                    this.showcaseViewMode = this.showcaseViewMode === 'current' ? 'complete' : 'current';
+                    this.refreshHome();
+                    return;
+                }
+            }
+            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            return;
+        }
+        if (this.runtime?.currentPage === 'inventory') {
+            if (this.gardenHeroRoot && this.inventoryClearRect) {
+                if (this.isNodeRectHit(this.gardenHeroRoot, event, this.inventoryClearRect)) {
+                    const inventory = this.getInventoryRuntime();
+                    if (inventory?.currentFlowerId) {
+                        const next = clearFlowerInventorySlot(normalizeProgressionState(getProgressionState()), inventory.slotId);
+                        setProgressionState({
+                            ...next,
+                            currentPage: this.resolveInventoryEntryPage(),
+                        });
+                        this.refreshHome();
+                        this.showOverlay('reward', `\u5df2\u5378\u4e0b\n${inventory.slotTitle}`);
+                        return;
+                    }
+                }
+            }
+            const entryPage = this.resolveInventoryEntryPage();
+            this.openPage(entryPage === 'codex' ? 'codex' : 'garden');
             return;
         }
 
@@ -900,18 +6494,35 @@ export class HomeSceneRoot extends Component {
     }
 
     private handleTabsTap(event: EventTouch): void {
-        if (!this.chapterTabsRoot || this.tabRects.length === 0) {
+        if (!this.chapterTabsRoot) {
             return;
         }
 
-        const localPoint = this.toTopLeftPoint(this.chapterTabsRoot, event);
-        const target = this.tabRects.find((tab) => this.isPointInRect(localPoint, tab.rect));
+        if (this.runtime?.currentPage === 'garden' && this.gardenThemeRects.length > 0) {
+            const targetTheme = this.findNodeRectHit(this.chapterTabsRoot, event, this.gardenThemeRects);
+            if (!targetTheme) {
+                return;
+            }
+            if (!targetTheme.unlocked) {
+                const entry = this.runtime.codex.gardenEntries[targetTheme.index];
+                this.showOverlay('garden', `${entry?.themeName ?? '\u5f85\u89e3\u9501'}\n${entry?.statusLabel ?? '\u8bf7\u5148\u63a8\u8fdb\u4e3b\u7ebf\u548c\u82b1\u623f\u7b49\u7ea7'}`);
+                return;
+            }
+            this.selectGardenTheme(targetTheme.index, 'garden');
+            return;
+        }
+
+        if (this.tabRects.length === 0) {
+            return;
+        }
+
+        const target = this.findNodeRectHit(this.chapterTabsRoot, event, this.tabRects);
         if (!target) {
             return;
         }
 
         if (target.key === 'codex') {
-            this.openPage('codex');
+            this.openCodexEntryPage();
             return;
         }
         if (target.key === 'challenge') {
@@ -925,20 +6536,216 @@ export class HomeSceneRoot extends Component {
         this.openPage('garden');
     }
 
-    private handleLevelRailTap(): void {
+    private handleInventoryGridTap(root: 'levelRail' | 'reward' | 'hint', event: EventTouch | undefined): boolean {
+        if (!event || this.runtime?.currentPage !== 'inventory') {
+            return false;
+        }
+        const inventory = this.getInventoryRuntime();
+        if (!inventory) {
+            return false;
+        }
+        const node = root === 'levelRail' ? this.levelRailRoot : root === 'reward' ? this.rewardPreviewRoot : this.lockedHintRoot;
+        if (!node) {
+            return false;
+        }
+        const target = this.findNodeRectHit(
+            node,
+            event,
+            this.inventoryItemRects.filter((entry) => entry.root === root),
+        );
+        if (!target) {
+            return false;
+        }
+        if (!inventory.unlocked) {
+            this.showOverlay('garden', `\u8be5\u82b1\u4f4d\u5c1a\u672a\u89e3\u9501\n${inventory.slotTitle}`);
+            return true;
+        }
+        const next = assignFlowerToInventorySlot(normalizeProgressionState(getProgressionState()), inventory.slotId, target.flowerId);
+        const item = inventory.items.find((entry) => entry.flowerId === target.flowerId) ?? null;
+        setProgressionState({
+            ...next,
+            currentPage: this.resolveInventoryEntryPage(),
+        });
+        this.refreshHome();
+        this.showOverlay('reward', `\u5df2\u79cd\u4e0a\n${item?.flowerName ?? target.flowerId}`);
+        return true;
+    }
+
+    private handleHomeTabLabelTap(event: EventTouch): void {
+        const currentTarget = (event as EventTouch & { currentTarget?: RuntimeInteractiveNode | null }).currentTarget ?? null;
+        const targetKey = currentTarget?.__huahuaHomeTabKey;
+        if (!targetKey) {
+            return;
+        }
+
+        this.stopEventBubble(event);
+        if (targetKey === 'codex') {
+            this.openCodexEntryPage();
+            return;
+        }
+        if (targetKey === 'challenge') {
+            if (currentTarget.__huahuaHomeTabLocked) {
+                this.showOverlay('challenge', this.buildChallengeOverlayText());
+            } else {
+                this.openPage('challenge');
+            }
+            return;
+        }
+        this.openPage('garden');
+    }
+
+    private handleLevelRailTap(event?: EventTouch): void {
         if (this.runtime?.currentPage === 'home') {
+            this.openPage('garden');
+            return;
+        }
+        if (this.runtime?.currentPage === 'garden') {
             this.startLevel();
+            return;
+        }
+        if (this.runtime?.currentPage === 'inventory') {
+            if (this.handleInventoryGridTap('levelRail', event)) {
+                return;
+            }
+            const inventory = this.getInventoryRuntime();
+            if (!inventory || inventory.items.length === 0) {
+                this.openPage('challenge');
+                return;
+            }
+            this.cycleInventorySelection();
+            return;
+        }
+        if (this.runtime?.currentPage === 'showcase') {
+            if (event && this.levelRailRoot && this.showcaseActionRects.length > 0) {
+                const target = this.findNodeRectHit(this.levelRailRoot, event, this.showcaseActionRects);
+                if (target?.key === 'complete') {
+                    this.showcaseViewMode = this.showcaseViewMode === 'current' ? 'complete' : 'current';
+                    this.refreshHome();
+                    return;
+                }
+                if (target?.key === 'replay') {
+                    this.startShowcaseReplay();
+                    return;
+                }
+                if (target?.key === 'return') {
+                    this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+                    return;
+                }
+            }
+            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            return;
+        }
+        if (this.runtime?.currentPage === 'leaderboard') {
+            if (!event) {
+                this.openPage('home');
+                return;
+            }
+            if (event && this.gardenHeroRoot && this.leaderboardActionRects.length > 0) {
+                const action = this.findNodeRectHit(this.gardenHeroRoot, event, this.leaderboardActionRects);
+                if (action?.key === 'refresh') {
+                    void this.refreshLeaderboardPage();
+                    return;
+                }
+                if (action?.key === 'invite') {
+                    void this.handleLeaderboardInvite();
+                    return;
+                }
+            }
+            if (event && this.levelRailRoot && this.leaderboardEntryRects.length > 0) {
+                const target = this.findNodeRectHit(this.levelRailRoot, event, this.leaderboardEntryRects);
+                if (target) {
+                    const detail = this.runtime.leaderboard?.entries.find((entry) => entry.rank === target.rank) ?? null;
+                    if (detail) {
+                        this.showOverlay('status', this.buildLeaderboardEntryOverlayText(detail));
+                        return;
+                    }
+                }
+            }
+            void this.refreshLeaderboardPage();
+            return;
+        }
+        if (this.runtime?.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden') {
+            if (event && this.levelRailRoot && this.codexGardenThemeRects.length > 0) {
+                const targetTheme = this.findNodeRectHit(this.levelRailRoot, event, this.codexGardenThemeRects);
+                if (targetTheme) {
+                    if (!targetTheme.unlocked) {
+                        const entry = this.runtime.codex.gardenEntries[targetTheme.index];
+                        this.showOverlay('garden', `${entry?.themeName ?? '\u5f85\u89e3\u9501'}\n${entry?.statusLabel ?? '\u8bf7\u5148\u63a8\u8fdb\u4e3b\u7ebf'}`);
+                    } else {
+                        this.selectGardenTheme(targetTheme.index, 'codex');
+                    }
+                    return;
+                }
+            }
+            this.openPage('codex');
             return;
         }
         this.openPage('home');
     }
 
-    private handleRewardTap(): void {
+    private handleRewardTap(event?: EventTouch): void {
+        if (this.runtime?.currentPage === 'garden') {
+            if (event && this.rewardPreviewRoot && this.gardenSupportRects.length > 0) {
+                const target = this.findNodeRectHit(this.rewardPreviewRoot, event, this.gardenSupportRects);
+                if (target?.kind === 'challenge') {
+                    this.handleGardenSideLoopAction();
+                    return;
+                }
+                if (target?.kind === 'slot' && target.slotId) {
+                    const slot = this.runtime.gardenPage.slotSummaries.find((entry) => entry.slotId === target.slotId) ?? null;
+                    if (slot?.unlocked) {
+                        this.openFlowerInventory(target.slotId, 'garden');
+                        return;
+                    }
+                }
+            }
+            this.openPreferredFlowerInventory('garden');
+            return;
+        }
+        if (this.runtime?.currentPage === 'challenge') {
+            this.handleChallengeRewardAction();
+            return;
+        }
+        if (this.runtime?.currentPage === 'leaderboard') {
+            void this.refreshLeaderboardPage();
+            return;
+        }
+        if (this.runtime?.currentPage === 'codex') {
+            if (this.runtime.codex.activeTab === 'garden') {
+                this.openPreferredFlowerInventory('codex');
+            } else {
+                if (event && this.rewardPreviewRoot) {
+                    const target = this.findNodeRectHit(
+                        this.rewardPreviewRoot,
+                        event,
+                        this.codexFlowerActionRects.filter((entry) => entry.root === 'reward'),
+                    );
+                    if (target?.key === 'seedPouch') {
+                        this.handleCodexRewardAction();
+                        return;
+                    }
+                }
+                this.handleCodexRewardAction();
+            }
+            return;
+        }
+        if (this.runtime?.currentPage === 'inventory') {
+            if (this.handleInventoryGridTap('reward', event)) {
+                return;
+            }
+            this.cycleInventorySelection();
+            return;
+        }
         if (this.runtime?.currentPage !== 'home') {
-            this.openPage(this.runtime?.currentPage === 'codex' ? 'garden' : 'home');
+            this.openPage('home');
             return;
         }
         const progress = normalizeProgressionState(getProgressionState());
+        const codexMilestone = getClaimableCodexMilestone(progress);
+        if (codexMilestone) {
+            this.claimCodexMilestone(codexMilestone);
+            return;
+        }
         const summary = buildDailyTaskSummary(progress);
         if (summary.claimableReward.count > 0) {
             const next = claimDailyTaskRewards(progress);
@@ -952,24 +6759,98 @@ export class HomeSceneRoot extends Component {
         this.showOverlay('commercial', this.buildCommercialOverlayText());
     }
 
-    private handleHintTap(): void {
+    private handleHintTap(event?: EventTouch): void {
         const progress = normalizeProgressionState(getProgressionState());
+        if (this.runtime?.currentPage === 'home') {
+            return;
+        }
         if (this.runtime?.currentPage === 'garden') {
-            if (canUpgradeGarden(progress)) {
-                this.handleGardenHeroTap();
-                return;
-            }
-            this.openPage('home');
+            this.handleGardenSideLoopAction();
             return;
         }
 
         if (this.runtime?.currentPage === 'challenge') {
-            this.openPage('home');
+            this.startChallenge();
             return;
         }
 
         if (this.runtime?.currentPage === 'codex') {
-            this.openPage('garden');
+            if (this.runtime.codex.activeTab === 'garden') {
+                this.openShowcasePage('codex', 'complete');
+            } else {
+                if (event && this.lockedHintRoot) {
+                    const target = this.findNodeRectHit(
+                        this.lockedHintRoot,
+                        event,
+                        this.codexFlowerActionRects.filter((entry) => entry.root === 'hint'),
+                    );
+                    if (target?.key === 'challenge') {
+                        this.openPage('challenge');
+                        return;
+                    }
+                }
+                this.openPage('challenge');
+            }
+            return;
+        }
+        if (this.runtime?.currentPage === 'inventory') {
+            if (this.handleInventoryGridTap('hint', event)) {
+                return;
+            }
+            const inventory = this.getInventoryRuntime();
+            if (!inventory) {
+                this.openPage(this.resolveInventoryEntryPage());
+                return;
+            }
+            if (!inventory.unlocked) {
+                this.showOverlay('garden', `\u8be5\u82b1\u4f4d\u5c1a\u672a\u89e3\u9501\n\u8bf7\u5148\u70b9\u4eae ${inventory.slotTitle}`);
+                return;
+            }
+            if (inventory.currentFlowerId) {
+                const fertilizeResult = useFertilizerOnFlower(normalizeProgressionState(getProgressionState()), inventory.slotId);
+                if (fertilizeResult) {
+                    setProgressionState({
+                        ...fertilizeResult.nextProgress,
+                        currentPage: 'inventory',
+                    });
+                    this.refreshHome();
+                    this.showOverlay(
+                        'reward',
+                        `\u5df2\u65bd\u80a5\n${fertilizeResult.flowerName}\n${fertilizeResult.fertilizerName} -> ${fertilizeResult.stageLabel}`,
+                    );
+                    return;
+                }
+
+                const next = clearFlowerInventorySlot(normalizeProgressionState(getProgressionState()), inventory.slotId);
+                setProgressionState({
+                    ...next,
+                    currentPage: this.resolveInventoryEntryPage(),
+                });
+                this.refreshHome();
+                this.showOverlay('reward', `\u5df2\u5378\u4e0b\n${inventory.slotTitle}`);
+                return;
+            }
+            if (inventory.ownedFlowerCount === 0) {
+                this.openPage('challenge');
+                return;
+            }
+            this.openPage(this.resolveInventoryEntryPage());
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'showcase') {
+            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'leaderboard') {
+            const leaderboard = this.runtime.leaderboard;
+            this.showOverlay(
+                'status',
+                leaderboard?.nextRivalName
+                    ? `\u4e0b\u4e00\u4f4d\u5bf9\u624b\n${leaderboard.nextRivalName}\n\u518d\u52aa\u529b ${leaderboard.nextRivalGap} \u70b9\u8fdb\u5ea6\u5206\u5c31\u80fd\u8d85\u8fc7`
+                    : '\u4f60\u5df2\u7ecf\u5728\u699c\u9996\uff0c\u4fdd\u6301\u8282\u594f\u7ee7\u7eed\u95ef\u5173\u5427',
+            );
             return;
         }
 
@@ -990,7 +6871,11 @@ export class HomeSceneRoot extends Component {
         if (this.runtime?.currentPage === 'garden') {
             const progress = normalizeProgressionState(getProgressionState());
             if (canUpgradeGarden(progress)) {
-                this.handleGardenHeroTap();
+                const next = applyGardenUpgrade(progress);
+                setProgressionState(next);
+                const summary = buildGardenUpgradeSummary(next);
+                this.refreshHome();
+                this.showOverlay('status', `\u82b1\u623f\u5df2\u5347\u7ea7\n\u5f53\u524d Lv.${summary.currentLevel}  ${summary.currentName}`);
             } else {
                 this.startLevel();
             }
@@ -998,16 +6883,41 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime?.currentPage === 'challenge') {
-            this.openPage('home');
+            this.startChallenge();
             return;
         }
 
         if (this.runtime?.currentPage === 'codex') {
-            this.openPage('garden');
+            this.handleCodexPrimaryAction();
+            return;
+        }
+        if (this.runtime?.currentPage === 'inventory') {
+            this.confirmInventorySelection();
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'showcase') {
+            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            return;
+        }
+
+        if (this.runtime?.currentPage === 'leaderboard') {
+            void this.refreshLeaderboardPage();
             return;
         }
 
         this.startLevel();
+    }
+
+    private handleCodexTabLabelTap(event: EventTouch): void {
+        const currentTarget = (event as EventTouch & { currentTarget?: RuntimeInteractiveNode | null }).currentTarget ?? null;
+        const targetTab = currentTarget?.__huahuaCodexTabKey;
+        if (!targetTab) {
+            return;
+        }
+
+        this.stopEventBubble(event);
+        this.setCodexTab(targetTab);
     }
 
     private handleOverlayTap(): void {
@@ -1033,9 +6943,338 @@ export class HomeSceneRoot extends Component {
         setProgressionState({
             ...progress,
             currentPage: 'level',
+            activeChallenge: null,
             stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         openLevelScene();
+    }
+
+    private startChallenge(): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const route = getChallengeRoute(progress);
+        if (!route) {
+            this.showOverlay('challenge', this.buildChallengeOverlayText());
+            return;
+        }
+        setProgressionState({
+            ...progress,
+            currentPage: 'challenge',
+            activeChallenge: {
+                groupId: route.challengeGroupId ?? progress.challengeMenuGroupId,
+                challengeLevelId: route.challengeLevelId ?? '',
+                challengeOrderIndex: route.challengeOrderIndex ?? 0,
+                sourceLevelIndex: route.levelIndex,
+            },
+            challengeMenuGroupId: route.challengeGroupId ?? progress.challengeMenuGroupId,
+        });
+        openLevelScene();
+    }
+
+    private handleGardenSideLoopAction(): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const group = getChallengeCurrentGroup(progress);
+        const chest = group ? getClaimableChallengeChest(progress, group) : null;
+        if (chest) {
+            this.openPage('challenge');
+            this.handleChallengeRewardAction();
+            return;
+        }
+
+        if (this.runtime?.challenge.unlocked) {
+            this.openPage('challenge');
+            return;
+        }
+
+        this.showOverlay('challenge', this.buildChallengeOverlayText());
+    }
+
+    private selectGardenTheme(index: number, page: HomePageMode = 'garden'): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        setProgressionState({
+            ...progress,
+            currentPage: page,
+            flowerhouseState: {
+                ...progress.flowerhouseState,
+                selectedIndex: index,
+            },
+        });
+        this.refreshHome(true);
+    }
+
+    private replayGardenHeroAnimation(): void {
+        if (!this.runtime) {
+            return;
+        }
+        this.gardenHeroAnimation = {
+            key: `manual:garden:${this.runtime.gardenPage.themeId}:${this.runtime.gardenPage.litNodeCount}:${Date.now()}`,
+            mode: 'garden',
+            fromNodeCount: 0,
+            toNodeCount: this.runtime.gardenPage.litNodeCount,
+            startedAt: Date.now(),
+            durationMs: 1680,
+        };
+        this.renderDecorations();
+    }
+
+    private startShowcaseReplay(): void {
+        if (!this.runtime) {
+            return;
+        }
+        this.showcaseReplayTarget = this.showcaseViewMode === 'complete' ? 'complete' : 'current';
+        this.showcaseViewMode = 'replay';
+        this.showcaseReplayStartedAt = Date.now();
+        this.refreshHome();
+    }
+
+    private handleGardenSunBottleTap(): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const gardenPage = buildGardenPageSummary(progress);
+        const nextNode = gardenPage.nodeSummaries.find((entry) => entry.next) ?? null;
+        if (!nextNode) {
+            this.showOverlay('garden', '\u8fd9\u5ea7\u82b1\u56ed\u5df2\u5168\u90e8\u70b9\u4eae');
+            return;
+        }
+        if (progress.totalSunshine < nextNode.cost) {
+            this.showOverlay('garden', `\u9633\u5149\u4e0d\u8db3\n${nextNode.title}  \u8fd8\u9700 ${nextNode.cost - progress.totalSunshine} \u70b9\u9633\u5149`);
+            return;
+        }
+
+        const next = lightNextFlowerhouseNode(progress);
+        setProgressionState(next);
+        this.refreshHome(true);
+        this.showOverlay('garden', `\u5df2\u70b9\u4eae\n${nextNode.title}`);
+    }
+
+    private handleChallengeRewardAction(): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const group = getChallengeCurrentGroup(progress);
+        const chest = group ? getClaimableChallengeChest(progress, group) : null;
+        if (!group || !chest) {
+            this.startChallenge();
+            return;
+        }
+
+        if (chest.status === 'countdown') {
+            this.showOverlay('challenge', `${chest.title}\n\u89e3\u9501\u4e2d\uff0c\u8bf7\u7a0d\u540e\u56de\u6765\u5f00\u542f\u3002`);
+            return;
+        }
+
+        if (chest.status === 'claimable' && chest.rewardSummary.itemType === 'flower_seed') {
+            const next = activateSeedPouch(progress, chest.chestId);
+            setProgressionState(next);
+            this.refreshHome();
+            this.showOverlay('reward', `${chest.title}\n\u5df2\u5f00\u59cb\u89e3\u9501\uff0c\u7a0d\u540e\u53ef\u5f00\u542f\n${chest.rewardLabel}`);
+            return;
+        }
+
+        if (chest.status === 'ready' || (chest.status === 'claimable' && chest.rewardSummary.itemType !== 'flower_seed')) {
+            const reward = claimChallengeChestReward(progress, group.id, chest.chestId);
+            if (!reward) {
+                this.showOverlay('challenge', this.buildChallengeOverlayText());
+                return;
+            }
+            const nextPage = reward.reward.itemType === 'flower_seed' ? 'codex' : 'challenge';
+            setProgressionState(
+                reward.reward.itemType === 'flower_seed'
+                    ? {
+                          ...reward.nextProgress,
+                          currentPage: nextPage,
+                          codexTab: 'flower',
+                      }
+                    : {
+                          ...reward.nextProgress,
+                          currentPage: nextPage,
+                      },
+            );
+            this.refreshHome();
+            this.showOverlay(
+                'reward',
+                reward.reward.itemType === 'flower_seed'
+                    ? `\u793c\u76d2\u5f00\u542f\n${reward.reward.label}\n\u5df2\u8df3\u8f6c\u81f3\u56fe\u9274`
+                    : `\u793c\u76d2\u5f00\u542f\n${reward.reward.label}\n\u5df2\u5165\u5e93`,
+            );
+            return;
+        }
+
+        this.startChallenge();
+    }
+
+    private handleCodexRewardAction(): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const codex = buildCodexPageSummary(progress);
+        const pouch = codex.featuredSeedPouch;
+        if (!pouch) {
+            this.openPage('challenge');
+            return;
+        }
+
+        if (pouch.status === 'activatable') {
+            const next = activateSeedPouch(progress, pouch.chestId);
+            setProgressionState(next);
+            this.refreshHome();
+            this.showOverlay('reward', `${pouch.title}\n\u5df2\u5f00\u59cb\u89e3\u9501\n${pouch.rewardLabel}`);
+            return;
+        }
+
+        if (pouch.status === 'ready') {
+            const reward = claimChallengeChestReward(progress, pouch.groupId, pouch.chestId);
+            if (reward) {
+                setProgressionState(reward.nextProgress);
+                this.refreshHome();
+                this.showOverlay('reward', `\u5f00\u542f\u6210\u529f\n${reward.reward.label}\n\u53ef\u5728\u82b1\u79cd\u9875\u67e5\u770b`);
+                return;
+            }
+        }
+
+        if (pouch.status === 'countdown') {
+            this.showOverlay('codex', `${pouch.title}\n\u89e3\u9501\u4e2d\uff0c\u8bf7\u7a0d\u540e\u518d\u5f00\u542f`);
+            return;
+        }
+
+        this.openPage('challenge');
+    }
+
+    private handleCodexPrimaryAction(): void {
+        if (this.runtime?.codex.activeTab === 'garden') {
+            const progress = normalizeProgressionState(getProgressionState());
+            const gardenPage = buildGardenPageSummary(progress);
+            const codex = buildCodexPageSummary(progress);
+            if (gardenPage.unlockedSlotCount > 0) {
+                this.openPreferredFlowerInventory('codex');
+            } else if (codex.unlockedThemeCount > 1) {
+                this.openShowcasePage('codex', 'complete');
+            } else {
+                this.openPage('garden');
+            }
+            return;
+        }
+        this.handleCodexRewardAction();
+    }
+
+    private setCodexTab(tab: CodexHeroTabKey): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        setProgressionState({
+            ...progress,
+            codexTab: tab,
+            currentPage: 'codex',
+        });
+        this.refreshHome(true);
+    }
+
+    private openPreferredFlowerInventory(entryPage: HomePageMode): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const slotId = getPreferredFlowerInventorySlotId(progress);
+        if (!slotId) {
+            this.showOverlay('garden', '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u53ef\u7f16\u8f91\u82b1\u4f4d');
+            return;
+        }
+        this.openFlowerInventory(slotId, entryPage);
+    }
+
+    private openFlowerInventory(slotId: string, entryPage: HomePageMode): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const next = {
+            ...progress,
+            currentPage: 'inventory' as HomePageMode,
+            flowerInventory: {
+                slotId,
+                entryPage,
+            },
+        };
+        setProgressionState(next);
+        this.inventorySelectionIndex = 0;
+        this.refreshHome(true);
+    }
+
+    private resolveInventoryEntryPage(): HomePageMode {
+        const entryPage = normalizeProgressionState(getProgressionState()).flowerInventory.entryPage;
+        return entryPage === 'codex' ? 'codex' : 'garden';
+    }
+
+    private getInventoryRuntime(): FlowerInventorySummary | null {
+        return this.runtime?.inventory ?? buildFlowerInventorySummary(normalizeProgressionState(getProgressionState()));
+    }
+
+    private getSelectedInventoryItem(inventory: FlowerInventorySummary | null) {
+        if (!inventory || inventory.items.length === 0) {
+            return null;
+        }
+        const index = Math.max(0, Math.min(inventory.items.length - 1, this.inventorySelectionIndex));
+        return inventory.items[index] ?? null;
+    }
+
+    private cycleInventorySelection(): void {
+        const inventory = this.getInventoryRuntime();
+        if (!inventory || inventory.items.length === 0) {
+            this.openPage('challenge');
+            return;
+        }
+        this.inventorySelectionIndex = (this.inventorySelectionIndex + 1) % inventory.items.length;
+        this.refreshHome();
+    }
+
+    private confirmInventorySelection(): void {
+        const inventory = this.getInventoryRuntime();
+        if (!inventory) {
+            this.openPage(this.resolveInventoryEntryPage());
+            return;
+        }
+        if (!inventory.unlocked) {
+            this.showOverlay('garden', `\u8be5\u82b1\u4f4d\u5c1a\u672a\u89e3\u9501\n${inventory.slotTitle}`);
+            return;
+        }
+        if (inventory.items.length === 0) {
+            this.openPage('challenge');
+            return;
+        }
+        const selected = this.getSelectedInventoryItem(inventory);
+        if (!selected) {
+            return;
+        }
+        const next = assignFlowerToInventorySlot(normalizeProgressionState(getProgressionState()), inventory.slotId, selected.flowerId);
+        setProgressionState({
+            ...next,
+            currentPage: this.resolveInventoryEntryPage(),
+        });
+        this.refreshHome();
+        this.showOverlay('reward', `\u5df2\u79cd\u4e0a\n${selected.flowerName}`);
+    }
+
+    private openShowcasePage(returnPage: HomePageMode, mode: ShowcaseViewMode = 'complete'): void {
+        this.showcaseReturnPage = returnPage === 'codex' ? 'codex' : 'garden';
+        this.showcaseViewMode = mode;
+        this.showcaseReplayTarget = mode === 'complete' ? 'complete' : 'current';
+        this.showcaseReplayStartedAt = mode === 'replay' ? Date.now() : 0;
+        this.openPage('showcase');
+    }
+
+    private openCodexEntryPage(): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        setProgressionState({
+            ...progress,
+            currentPage: 'codex',
+            codexTab: 'flower',
+        });
+        this.refreshHome(true);
+    }
+
+    private async refreshLeaderboardPage(): Promise<void> {
+        this.leaderboardRefreshCount += 1;
+        this.leaderboardLastRefreshAt = Date.now();
+        await this.syncLeaderboardSnapshot();
+        const progress = normalizeProgressionState(getProgressionState());
+        setProgressionState({
+            ...progress,
+            currentPage: 'leaderboard',
+        });
+        this.refreshHome();
+        const leaderboard = this.runtime?.leaderboard;
+        this.showOverlay(
+            'status',
+            leaderboard
+                ? `\u699c\u5355\u5df2\u5237\u65b0\n\u5f53\u524d\u6392\u540d ${leaderboard.playerRank}\n${leaderboard.refreshedAtText}`
+                : '\u699c\u5355\u5df2\u5237\u65b0',
+        );
     }
 
     private openPage(page: HomePageMode): void {
@@ -1088,41 +7327,466 @@ export class HomeSceneRoot extends Component {
     }
 
     private buildCodexOverlayText(): string {
-        const progress = normalizeProgressionState(getProgressionState());
-        const ownedFlowerCount = Object.values(progress.collectionState.ownedFlowers).filter((count) => count > 0).length;
-        return `\u56fe\u9274\u7cfb\u7edf\n\u5df2\u6536\u85cf\u82b1\u79cd ${ownedFlowerCount} \u79cd\n\u82b1\u623f\u4e3b\u9898\u4e0e\u82b1\u79cd\u6536\u85cf\u6570\u636e\u5df2\u5e03\u5c40\n\u540e\u7eed\u5c06\u63a5\u72ec\u7acb\u9875\u9762`;
+        const codex = buildCodexPageSummary(normalizeProgressionState(getProgressionState()));
+        return `\u56fe\u9274\u7cfb\u7edf\n\u5df2\u6536\u85cf\u82b1\u79cd ${codex.ownedFlowerCount}/${codex.totalFlowerCount} \u79cd\n${codex.featuredSeedPouch ? `${codex.featuredSeedPouch.title}\uff1a${this.describeSeedPouchStatus(codex.featuredSeedPouch)}` : '\u5f53\u524d\u6ca1\u6709\u5f85\u9886\u82b1\u79cd\u793c\u76d2'}`;
     }
 
     private buildCommercialOverlayText(): string {
         const placements = LIVEOPS_CONFIG.placements.filter((placement) => placement.enabled);
-        return `\u5546\u4e1a\u5316\u914d\u7f6e\n${placements.map((placement) => `${placement.label}\uff1a${placement.rewardLabel}`).join('\n')}\nMock Reward ${LIVEOPS_CONFIG.fallbackToMockReward ? '\u5df2\u5f00\u542f' : '\u5df2\u5173\u95ed'}`;
+        const progress = normalizeProgressionState(getProgressionState());
+        const codexMilestone = getClaimableCodexMilestone(progress);
+        return `\u5546\u4e1a\u5316\u914d\u7f6e\n${placements.map((placement) => `${placement.label}\uff1a${placement.rewardLabel}`).join('\n')}\n${codexMilestone ? `\u53ef\u9886\u56fe\u9274\u9636\u6bb5\u5956\u52b1\uff1a${codexMilestone.rewardLabel}` : 'Mock Reward ' + (LIVEOPS_CONFIG.fallbackToMockReward ? '\u5df2\u5f00\u542f' : '\u5df2\u5173\u95ed')}`;
+    }
+
+    private claimCodexMilestone(milestone: CodexMilestoneRewardSummary): void {
+        const result = claimCodexMilestoneReward(normalizeProgressionState(getProgressionState()), milestone.milestoneId);
+        if (!result) {
+            return;
+        }
+        setProgressionState({
+            ...result.nextProgress,
+            currentPage: 'codex',
+            codexTab: milestone.category === 'garden' ? 'garden' : 'flower',
+        });
+        this.refreshHome();
+        this.showOverlay('reward', `\u56fe\u9274\u9636\u6bb5\u5956\u52b1\n${milestone.title}\n${result.reward.rewardLabel}`);
+    }
+
+    private async handleLeaderboardInvite(): Promise<void> {
+        const result = await runSharePlacement('\u82b1\u82b1\u82b1\u623f\u6bd4\u62fc', 'from=leaderboard');
+        trackPlatformEvent('leaderboard_invite', { source: result.source, success: result.success ? 1 : 0 });
+        this.showOverlay(
+            'status',
+            this.runtime?.leaderboard
+                ? `\u9080\u8bf7\u597d\u53cb\n\u4f60\u73b0\u5728\u6392\u7b2c ${this.runtime.leaderboard.playerRank}\n${result.message}`
+                : `\u9080\u8bf7\u597d\u53cb\n${result.message}`,
+        );
+    }
+
+    private async syncLeaderboardSnapshot(): Promise<void> {
+        if (!this.runtime?.leaderboard) {
+            return;
+        }
+        const me = this.runtime.leaderboard.entries.find((entry) => entry.isPlayer) ?? null;
+        if (!me) {
+            return;
+        }
+        await ensurePlatformIdentity('leaderboard');
+        await syncLeaderboardScore({
+            score: me.score,
+            level: me.level,
+            stars: me.stars,
+            gardenLit: me.gardenLit,
+            flowers: me.flowers,
+        });
+    }
+
+    private buildChallengeRewardPreviewText(chest: ChallengeChestSummary | null): string {
+        if (!chest) {
+            return `\u793c\u76d2\u5956\u52b1\n9 \u661f \u82b1\u79cd\u5305\n18 \u661f \u80a5\u6599\u76d2\n27 \u661f \u7a00\u6709\u82b1\u79cd`;
+        }
+
+        if (chest.status === 'countdown') {
+            return `${chest.title}\n\u89e3\u9501\u4e2d\uff0c\u7a0d\u540e\u53ef\u5f00\u542f\n${chest.rewardLabel}`;
+        }
+        if (chest.status === 'ready') {
+            return `${chest.title}\n\u5df2\u53ef\u5f00\u542f\n${chest.rewardLabel}`;
+        }
+        if (chest.status === 'claimable' && chest.rewardSummary.itemType === 'flower_seed') {
+            return `${chest.title}\n\u5df2\u8fbe\u6210 ${chest.starsRequired} \u661f\uff0c\u53ef\u6fc0\u6d3b\n${chest.rewardLabel}`;
+        }
+        return `${chest.title}\n\u5df2\u53ef\u9886\u53d6\n${chest.rewardLabel}`;
+    }
+
+    private buildChallengeHintText(challenge: ChallengeHomeSummary, chest: ChallengeChestSummary | null): string {
+        if (!chest) {
+            return challenge.hint;
+        }
+        if (chest.status === 'countdown') {
+            return `${challenge.hint}\n\u82b1\u79cd\u793c\u76d2\u89e3\u9501\u4e2d`;
+        }
+        if (chest.status === 'ready') {
+            return `${challenge.hint}\n\u70b9\u51fb\u5956\u52b1\u5361\u6253\u5f00${chest.title}`;
+        }
+        if (chest.status === 'claimable' && chest.rewardSummary.itemType === 'flower_seed') {
+            return `${challenge.hint}\n\u70b9\u51fb\u5956\u52b1\u5361\u6fc0\u6d3b${chest.title}`;
+        }
+        return `${challenge.hint}\n\u70b9\u51fb\u5956\u52b1\u5361\u9886\u53d6${chest.title}`;
+    }
+
+    private buildChallengeCtaText(challenge: ChallengeHomeSummary, chest: ChallengeChestSummary | null): string {
+        if (!challenge.unlocked) {
+            return '\u56de\u4e3b\u9875\u95ef\u5173\u89e3\u9501';
+        }
+        if (!chest) {
+            return '\u7ee7\u7eed\u8bd5\u70bc';
+        }
+        if (chest.status === 'ready') {
+            return `\u5f00\u542f ${chest.title}`;
+        }
+        if (chest.status === 'claimable' && chest.rewardSummary.itemType === 'flower_seed') {
+            return `\u6fc0\u6d3b ${chest.title}`;
+        }
+        if (chest.status === 'claimable') {
+            return `\u9886\u53d6 ${chest.title}`;
+        }
+        return '\u7ee7\u7eed\u8bd5\u70bc';
+    }
+
+    private buildGardenSideLoopText(challenge: ChallengeHomeSummary, chest: ChallengeChestSummary | null): string {
+        if (!challenge.unlocked) {
+            return `\u652f\u7ebf\u5165\u53e3\n\u8bd5\u70bc\u672a\u5f00\u542f\n${challenge.hint}`;
+        }
+        if (!chest) {
+            return `\u652f\u7ebf\u5165\u53e3\n\u53bb\u8bd5\u70bc  \u6536\u96c6\u661f\u661f\n${challenge.hint}`;
+        }
+        if (chest.status === 'countdown') {
+            return `\u652f\u7ebf\u5165\u53e3\n${chest.title} \u89e3\u9501\u4e2d\n${chest.rewardLabel}`;
+        }
+        if (chest.status === 'ready') {
+            return `\u652f\u7ebf\u5165\u53e3\n\u9886\u53d6\u793c\u76d2\uff1a${chest.title}\n${chest.rewardLabel}`;
+        }
+        if (chest.status === 'claimable' && chest.rewardSummary.itemType === 'flower_seed') {
+            return `\u652f\u7ebf\u5165\u53e3\n\u6fc0\u6d3b\u793c\u76d2\uff1a${chest.title}\n${chest.rewardLabel}`;
+        }
+        return `\u652f\u7ebf\u5165\u53e3\n\u9886\u53d6\u793c\u76d2\uff1a${chest.title}\n${chest.rewardLabel}`;
+    }
+
+    private buildInventoryLevelRailText(inventory: FlowerInventorySummary | null): string {
+        if (!inventory) {
+            return '\u82b1\u4f4d\u7f16\u8f91\n\u6682\u65e0\u53ef\u7528\u82b1\u4f4d';
+        }
+        const selected = this.getSelectedInventoryItem(inventory);
+        return `\u82b1\u4f4d\u7f16\u8f91\n${inventory.slotTitle}\n${selected ? `\u5f85\u79cd\uff1a${selected.flowerName} x${selected.count}` : '\u8fd8\u6ca1\u6709\u53ef\u9009\u82b1\u79cd'}`;
+    }
+
+    private buildInventoryRewardPreviewText(inventory: FlowerInventorySummary | null): string {
+        if (!inventory) {
+            return '\u82b1\u79cd\u5e93\u5b58\n\u6682\u65e0';
+        }
+        if (inventory.items.length === 0) {
+            return '\u82b1\u79cd\u5e93\u5b58\n\u8fd8\u6ca1\u6709\u82b1\u79cd\n\u70b9\u4e3b\u6309\u94ae\u53bb\u8bd5\u70bc';
+        }
+        const selected = this.getSelectedInventoryItem(inventory);
+        return `\u82b1\u79cd\u5019\u9009\n${selected?.flowerName ?? inventory.items[0].flowerName} x${selected?.count ?? inventory.items[0].count}\n\u70b9\u6309\u5207\u6362\u4e0b\u4e00\u6735`;
+    }
+
+    private buildInventoryHintText(inventory: FlowerInventorySummary | null): string {
+        if (!inventory) {
+            return '\u8fd4\u56de\u82b1\u623f\u540e\u91cd\u65b0\u9009\u62e9';
+        }
+        if (!inventory.unlocked) {
+            return `\u8be5\u82b1\u4f4d\u5c1a\u672a\u89e3\u9501\n\u8bf7\u5148\u63a8\u8fdb ${inventory.themeName}`;
+        }
+        if (inventory.items.length === 0) {
+            return '\u8fd8\u6ca1\u6709\u82b1\u79cd\n\u53ef\u4ece\u8bd5\u70bc\u793c\u76d2\u83b7\u5f97';
+        }
+        if (inventory.currentFlowerName) {
+            return `\u5f53\u524d\u5df2\u79cd\uff1a${inventory.currentFlowerName}\n\u70b9\u6b64\u5378\u4e0b\uff0c\u6216\u70b9\u4e3b\u6309\u94ae\u6539\u79cd`;
+        }
+        return '\u70b9\u4e3b\u6309\u94ae\u628a\u5f53\u524d\u9009\u4e2d\u82b1\u82b1\u653e\u8fdb\u82b1\u4f4d';
+    }
+
+    private buildInventoryCtaText(inventory: FlowerInventorySummary | null): string {
+        if (!inventory || inventory.items.length === 0) {
+            return '\u53bb\u8bd5\u70bc';
+        }
+        const selected = this.getSelectedInventoryItem(inventory);
+        if (!selected) {
+            return '\u53bb\u8bd5\u70bc';
+        }
+        return `\u653e\u5165 ${selected.flowerName}`;
+    }
+
+    private buildLeaderboardSummary(
+        progress: ReturnType<typeof normalizeProgressionState>,
+        challenge: ChallengeHomeSummary,
+        gardenPage: GardenPageSummary,
+        codex: CodexPageSummary,
+    ): LeaderboardSummary {
+        const playerLevel = progress.levelIndex + 1;
+        const playerScore =
+            playerLevel * 100 +
+            challenge.stars * 8 +
+            gardenPage.litNodeCount * 16 +
+            gardenPage.placedSlotCount * 22 +
+            codex.ownedFlowerCount * 12;
+        const baseEntries: Array<Omit<LeaderboardEntrySummary, 'rank'>> = [
+            {
+                name: '\u6211',
+                level: playerLevel,
+                stars: challenge.stars,
+                gardenLit: gardenPage.litNodeCount,
+                gardenTotal: gardenPage.totalNodeCount,
+                flowers: codex.ownedFlowerCount,
+                isPlayer: true,
+                score: playerScore,
+                chapterName: resolveChapterForLevelIndex(Math.max(0, playerLevel - 1))?.name ?? '\u6668\u5149\u5c0f\u9662',
+                statusLabel: `\u4e3b\u7ebf ${playerLevel}  \u661f\u7ea7 ${challenge.stars}  \u82b1\u56ed ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}`,
+                streakLabel: '\u672c\u5468\u8fde\u7eed\u95ef\u5173',
+            },
+        ];
+
+        const friendNames = ['\u6843\u6843', '\u5c0f\u6ee1', '\u963f\u6a58', '\u56e2\u5b50', '\u67da\u5b50'];
+        friendNames.forEach((name, index) => {
+            const wave = this.leaderboardRefreshCount + index * 3 + 1;
+            const scoreOffset = ((wave * 17) % 140) - 70;
+            const levelOffset = ((wave * 7) % 5) - 2;
+            const starOffset = ((wave * 11) % 7) - 3;
+            const gardenOffset = ((wave * 5) % 4) - 1;
+            const flowerOffset = ((wave * 13) % 3) - 1;
+            const level = Math.max(1, Math.min(getMainLevelCount(), playerLevel + levelOffset));
+            const stars = Math.max(0, Math.min(challenge.totalStars, challenge.stars + starOffset));
+            const gardenLit = Math.max(0, Math.min(gardenPage.totalNodeCount, gardenPage.litNodeCount + gardenOffset));
+            const flowers = Math.max(0, Math.min(codex.totalFlowerCount, codex.ownedFlowerCount + flowerOffset));
+            baseEntries.push({
+                name,
+                level,
+                stars,
+                gardenLit,
+                gardenTotal: gardenPage.totalNodeCount,
+                flowers,
+                isPlayer: false,
+                score: playerScore + scoreOffset + levelOffset * 25 + starOffset * 6 + gardenOffset * 10 + flowerOffset * 8,
+                chapterName: resolveChapterForLevelIndex(Math.max(0, level - 1))?.name ?? '\u6668\u5149\u5c0f\u9662',
+                statusLabel: `\u4e3b\u7ebf ${level}  \u661f\u7ea7 ${stars}  \u82b1\u56ed ${gardenLit}/${gardenPage.totalNodeCount}`,
+                streakLabel: index % 2 === 0 ? '\u82b1\u56ed\u51b2\u523a' : '\u661f\u7ea7\u8ffd\u5206',
+            });
+        });
+
+        const entries = baseEntries
+            .sort((a, b) => {
+                if (b.score !== a.score) {
+                    return b.score - a.score;
+                }
+                return b.level - a.level;
+            })
+            .map((entry, index) => ({
+                rank: index + 1,
+                ...entry,
+            }));
+
+        const playerRank = entries.find((entry) => entry.isPlayer)?.rank ?? 1;
+        const nextRival = entries
+            .filter((entry) => !entry.isPlayer && entry.rank < playerRank)
+            .sort((a, b) => b.rank - a.rank)[0] ?? null;
+        const playerBeatCount = Math.max(0, entries.length - playerRank);
+        const refreshMinute = new Date(this.leaderboardLastRefreshAt).getMinutes().toString().padStart(2, '0');
+        const refreshSecond = new Date(this.leaderboardLastRefreshAt).getSeconds().toString().padStart(2, '0');
+
+        return {
+            entries,
+            playerRank,
+            refreshCount: this.leaderboardRefreshCount,
+            refreshedAtText: `\u521a\u521a\u5237\u65b0 ${refreshMinute}:${refreshSecond}`,
+            nextRivalName: nextRival?.name ?? null,
+            nextRivalGap: nextRival ? Math.max(1, nextRival.score - playerScore + 1) : 0,
+            friendCount: entries.length,
+            weeklyRewardLabel: playerRank <= 1 ? '\u672c\u5468\u7b2c1\uff1a\u7a00\u6709\u82b1\u79cd' : playerRank <= 3 ? '\u672c\u5468\u524d3\uff1a\u82b1\u79cd\u793c\u76d2' : '\u672c\u5468\u53c2\u4e0e\uff1a\u80a5\u6599\u8865\u7ed9',
+            playerBeatCount,
+        };
+    }
+
+    private buildLeaderboardLevelRailText(leaderboard: LeaderboardSummary | null): string {
+        if (!leaderboard) {
+            return '\u597d\u53cb\u6392\u884c\n\u6682\u65e0\u699c\u5355\u6570\u636e';
+        }
+        const lines = leaderboard.entries.slice(0, 2).map((entry) => {
+            const name = entry.isPlayer ? '\u6211' : entry.name;
+            return `${entry.rank}. ${name}  \u4e3b\u7ebf${entry.level}  \u661f${entry.stars}  \u82b1\u56ed${entry.gardenLit}/${entry.gardenTotal}`;
+        });
+        return `\u597d\u53cb\u6392\u884c\n${lines.join('\n')}`;
+    }
+
+    private buildLeaderboardRewardPreviewText(leaderboard: LeaderboardSummary | null): string {
+        if (!leaderboard) {
+            return '\u6211\u7684\u8fdb\u5ea6\n\u6682\u65e0';
+        }
+        const me = leaderboard.entries.find((entry) => entry.isPlayer) ?? leaderboard.entries[0] ?? null;
+        if (!me) {
+            return '\u6211\u7684\u8fdb\u5ea6\n\u6682\u65e0';
+        }
+        return `\u6211\u7684\u6392\u4f4d\u5361\n#${me.rank}  \u5f97\u5206 ${me.score}\n\u82b1\u56ed ${me.gardenLit}/${me.gardenTotal}  \u82b1\u79cd ${me.flowers}  \u5df2\u8d85\u8fc7 ${leaderboard.playerBeatCount} \u4f4d`;
+    }
+
+    private buildLeaderboardHintText(leaderboard: LeaderboardSummary | null): string {
+        if (!leaderboard) {
+            return '\u70b9\u4e3b\u6309\u94ae\u5237\u65b0\u699c\u5355';
+        }
+        if (!leaderboard.nextRivalName) {
+            return `${leaderboard.weeklyRewardLabel}\n${leaderboard.refreshedAtText}\n\u4f60\u5df2\u7ecf\u5728\u699c\u9996\uff0c\u8bb0\u5f97\u9080\u8bf7\u597d\u53cb\u4e00\u8d77\u73a9`;
+        }
+        return `${leaderboard.weeklyRewardLabel}\n${leaderboard.refreshedAtText}\n\u4e0b\u4e00\u4f4d\uff1a${leaderboard.nextRivalName}  \u8fd8\u5dee ${leaderboard.nextRivalGap} \u5206`;
+    }
+
+    private buildCodexFlowerLevelRailText(codex: CodexPageSummary): string {
+        const lines = codex.flowerEntries.slice(0, 3).map((entry, index) => {
+            const rarityText = entry.rarity === 'rare' ? 'SR' : 'R';
+            return `${index + 1}. ${entry.flowerName}  ${rarityText}  ${entry.statusLabel}`;
+        });
+        return `\u82b1\u79cd\u5217\u8868\n${lines.join('\n')}`;
+    }
+
+    private buildCodexFlowerRewardPreviewText(codex: CodexPageSummary): string {
+        if (!codex.featuredSeedPouch) {
+            return `\u8bd5\u70bc\u5165\u53e3\n\u5f53\u524d\u6ca1\u6709\u5f85\u9886\u79cd\u5b50\u888b\n\u70b9\u6309\u53bb\u8bd5\u70bc\u6536\u96c6\u661f\u661f`;
+        }
+
+        const pouch = codex.featuredSeedPouch;
+        return `${pouch.title}\n${this.describeSeedPouchStatus(pouch)}\n${pouch.rewardLabel}`;
+    }
+
+    private buildCodexFlowerHintText(codex: CodexPageSummary): string {
+        const missingRare = codex.flowerEntries.filter((entry) => entry.rarity === 'rare' && !entry.owned).length;
+        return `\u8bd5\u70bc\u5165\u53e3\n\u672a\u6536\u5f55\u82b1\u79cd ${codex.totalFlowerCount - codex.ownedFlowerCount}\n${missingRare > 0 ? `\u8fd8\u6709 ${missingRare} \u6735\u7a00\u6709\u82b1\u79cd\u5f85\u5f00\u542f` : '\u7a00\u6709\u82b1\u79cd\u5df2\u5165\u5e93'}`;
+    }
+
+    private buildCodexFlowerCtaText(codex: CodexPageSummary): string {
+        const pouch = codex.featuredSeedPouch;
+        if (!pouch) {
+            return '\u53bb\u8bd5\u70bc';
+        }
+        if (pouch.status === 'ready') {
+            return `\u5f00\u542f ${pouch.title}`;
+        }
+        if (pouch.status === 'activatable') {
+            return `\u6fc0\u6d3b ${pouch.title}`;
+        }
+        return '\u53bb\u8bd5\u70bc';
+    }
+
+    private buildCodexGardenLevelRailText(codex: CodexPageSummary, gardenPage: GardenPageSummary): string {
+        const lines = codex.gardenEntries.slice(0, 3).map((entry, index) => {
+            const prefix = entry.themeId === gardenPage.themeId ? '\u25b6' : `${index + 1}.`;
+            return `${prefix} ${entry.themeName}  ${entry.statusLabel}`;
+        });
+        return `\u4e3b\u9898\u5217\u8868\n${lines.join('\n')}`;
+    }
+
+    private buildCodexGardenRewardPreviewText(codex: CodexPageSummary, gardenPage: GardenPageSummary): string {
+        const slotPreview =
+            gardenPage.slotSummaries.length > 0
+                ? gardenPage.slotSummaries
+                      .map((slot) => `${slot.title}\uff1a${slot.placedFlowerName ?? (slot.unlocked ? '\u5f85\u79cd\u690d' : '\u672a\u89e3\u9501')}`)
+                      .join('\n')
+                : '\u6682\u65e0\u82b1\u4f4d';
+        return `\u5f53\u524d\u82b1\u4f4d\n${slotPreview}`;
+    }
+
+    private buildCodexGardenHintText(codex: CodexPageSummary, gardenPage: GardenPageSummary): string {
+        return `\u770b\u5168\u666f\n${gardenPage.themeName}  \u63d2\u753b ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}\n\u82b1\u623f ${codex.unlockedThemeCount}/${codex.totalThemeCount}  \u80a5\u6599 ${codex.fertilizerCount}`;
+    }
+
+    private buildCodexGardenCtaText(codex: CodexPageSummary, gardenPage: GardenPageSummary): string {
+        if (gardenPage.unlockedSlotCount > 0) {
+            return '\u53bb\u79cd\u82b1';
+        }
+        return codex.unlockedThemeCount > 1 ? '\u770b\u5168\u666f' : '\u7ee7\u7eed\u95ef\u5173';
+    }
+
+    private buildLeaderboardEntryOverlayText(entry: LeaderboardEntrySummary): string {
+        return `${entry.rank}. ${entry.name}\n${entry.chapterName}\n${entry.statusLabel}\n${entry.streakLabel}`;
+    }
+
+    private describeSeedPouchStatus(codexSeedPouch: CodexPageSummary['featuredSeedPouch']): string {
+        if (!codexSeedPouch) {
+            return '\u6682\u65e0\u79cd\u5b50\u888b';
+        }
+        if (codexSeedPouch.status === 'ready') {
+            return '\u5df2\u53ef\u5f00\u542f';
+        }
+        if (codexSeedPouch.status === 'countdown') {
+            return `\u89e3\u9501\u4e2d ${this.formatCountdownMs(codexSeedPouch.remainingMs)}`;
+        }
+        if (codexSeedPouch.status === 'activatable') {
+            return `\u5df2\u8fbe\u6210 ${codexSeedPouch.targetStars} \u661f\uff0c\u53ef\u6fc0\u6d3b`;
+        }
+        if (codexSeedPouch.status === 'claimed') {
+            return '\u5df2\u9886\u53d6';
+        }
+        return `\u8fd8\u5dee ${codexSeedPouch.remainingStars} \u661f`;
+    }
+
+    private formatCountdownMs(ms: number): string {
+        const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+        const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+        const seconds = String(totalSeconds % 60).padStart(2, '0');
+        return `${minutes}:${seconds}`;
+    }
+
+    private isComponentAlive(): boolean {
+        const self = this as Component & { isValid?: boolean };
+        const hostNode = (this.node as (Node & { isValid?: boolean }) | null) ?? null;
+        return !this.isTornDown && self.isValid !== false && !!hostNode && hostNode.isValid !== false;
+    }
+
+    private isNodeAvailable(node: Node | null): node is Node {
+        const maybeNode = node as (Node & { isValid?: boolean }) | null;
+        return !!maybeNode && maybeNode.isValid !== false;
     }
 
     private resolveHomePageMode(page: AppPage): HomePageMode {
-        if (page === 'garden' || page === 'challenge' || page === 'codex') {
+        if (page === 'garden' || page === 'challenge' || page === 'codex' || page === 'showcase' || page === 'leaderboard' || page === 'inventory') {
             return page;
         }
         return 'home';
     }
 
-    private toTopLeftPoint(node: Node, event: EventTouch): Vec3 {
-        const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
-        const size = transform.contentSize;
-        const ui = event.getUILocation();
-        const local = transform.convertToNodeSpaceAR(new Vec3(ui.x, ui.y, 0));
-        return new Vec3(local.x + size.width / 2, size.height / 2 - local.y, 0);
+    private findNodeRectHit<T extends { rect: RectLike }>(node: Node | null, event: EventTouch, entries: readonly T[]): T | null {
+        const canvasTransform = this.canvasNode?.getComponent(UITransform) ?? null;
+        return findHitInNodeRects(
+            canvasTransform,
+            node,
+            event,
+            entries,
+            (entry) => entry.rect,
+        );
     }
 
-    private isPointInRect(point: Vec3, rect: RectLayout): boolean {
-        return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height;
+    private isNodeRectHit(node: Node | null, event: EventTouch, rect: RectLike): boolean {
+        const canvasTransform = this.canvasNode?.getComponent(UITransform) ?? null;
+        return isTouchInsideNodeRect(canvasTransform, node, event, rect);
+    }
+
+    private stopEventBubble(event: EventTouch): void {
+        const mutableEvent = event as EventTouch & {
+            propagationImmediateStopped?: boolean;
+            propagationStopped?: boolean;
+        };
+        mutableEvent.propagationStopped = true;
+        mutableEvent.propagationImmediateStopped = true;
     }
 
     private syncDebugState(): void {
         const globalState = globalThis as HomeDebugGlobal;
+        const codexTabRects =
+            this.runtime?.currentPage === 'codex' && this.chapterTabsRoot && this.gardenHeroRoot
+                ? (() => {
+                      const tabsSize = this.getNodeSize(this.chapterTabsRoot);
+                      const heroSize = this.getNodeSize(this.gardenHeroRoot);
+                      return this.codexTabRects.map((tab) => ({
+                          ...tab,
+                          rect: {
+                              x: tab.rect.x + (tabsSize.width - heroSize.width) / 2,
+                              y: tab.rect.y + heroSize.height + 12,
+                              width: tab.rect.width,
+                              height: tab.rect.height,
+                          },
+                      }));
+                  })()
+                : this.codexTabRects;
         globalState.__huahuaHomeDebug = {
             overlayKind: this.overlayKind,
             overlayText: this.overlayText,
             currentPage: this.runtime?.currentPage ?? 'home',
+            headerActionRects: this.headerActionRects,
+            tabRects: this.tabRects,
+            gardenHeroActionRects: this.gardenHeroActionRects,
+            gardenThemeRects: this.gardenThemeRects,
+            codexTabRects,
+            leaderboardEntryRects: this.leaderboardEntryRects,
+            showcaseReturnPage: this.showcaseReturnPage,
+            showcaseViewMode: this.showcaseViewMode,
             runtime: this.runtime,
         };
     }

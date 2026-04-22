@@ -43,6 +43,13 @@ export function buildMainHudText(levelIndex: number, chapterName: string, remain
     };
 }
 
+export function formatLevelTimer(totalSeconds: number): string {
+    const safeSeconds = Math.max(0, Math.ceil(totalSeconds));
+    const minutes = String(Math.floor(safeSeconds / 60)).padStart(2, '0');
+    const seconds = String(safeSeconds % 60).padStart(2, '0');
+    return `${minutes}:${seconds}`;
+}
+
 export function getOverlayCopy(state: OverlayState): string {
     switch (state) {
         case 'fail':

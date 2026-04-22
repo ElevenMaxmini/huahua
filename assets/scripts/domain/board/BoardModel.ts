@@ -13,7 +13,7 @@ export interface BoardDefinition {
 export class BoardModel {
     public readonly rows: number;
     public readonly cols: number;
-    public readonly showCoordinates: boolean;
+    public showCoordinates: boolean;
     private readonly cells: BoardCellData[][];
     private readonly regionStyleMap: Record<string, { color: string }>;
 

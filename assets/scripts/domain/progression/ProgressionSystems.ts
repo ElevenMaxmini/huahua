@@ -1,12 +1,17 @@
 import { CHAPTER_DEFINITIONS, ChapterDefinition } from '../chapter/ChapterDefinition';
-import { getMainLevelCount, LevelDefinition } from '../level/LevelDefinition';
+import { findMainLevelIndexById, getMainLevelCount, getMainLevelDefinitionById, LevelDefinition } from '../level/LevelDefinition';
 import { ChallengeGroupDefinition } from './ChallengeConfig';
 import {
+    ActiveLevelRoute,
+    ActiveChallengeState,
     ChallengeGroupProgressState,
+    ChallengeLevelResultState,
     CollectionState,
     createCollectionState,
     createDailyTaskState,
+    createFlowerInventoryState,
     createFlowerhouseState,
+    CodexTabKey,
     DailyTaskId,
     DailyTaskState,
     FlowerhouseState,
@@ -104,12 +109,116 @@ export interface ChallengeHomeSummary {
     hint: string;
 }
 
+export interface ChallengeChestRewardSummary {
+    itemType: 'flower_seed' | 'fertilizer' | 'coins';
+    itemId: string;
+    count: number;
+    label: string;
+}
+
+export interface ChallengeChestSummary {
+    chestId: string;
+    title: string;
+    status: 'locked' | 'claimable' | 'countdown' | 'ready' | 'claimed';
+    starsRequired: number;
+    currentStars: number;
+    remainingStars: number;
+    progress: number;
+    rewardLabel: string;
+    rewardSummary: ChallengeChestRewardSummary;
+    groupId: string;
+}
+
+export interface SeedPouchSummary {
+    chestId: string;
+    title: string;
+    status: 'locked' | 'activatable' | 'countdown' | 'ready' | 'claimed';
+    currentStars: number;
+    targetStars: number;
+    remainingStars: number;
+    remainingMs: number;
+    rewardLabel: string;
+    flowerNames: string[];
+    groupId: string;
+}
+
+export interface CodexPageSummary {
+    activeTab: CodexTabKey;
+    ownedFlowerCount: number;
+    totalFlowerCount: number;
+    unlockedThemeCount: number;
+    totalThemeCount: number;
+    fertilizerCount: number;
+    fertilizerLabel: string;
+    highlightedFlowers: string[];
+    featuredSeedPouch: SeedPouchSummary | null;
+    flowerEntries: CodexFlowerEntrySummary[];
+    gardenEntries: CodexGardenEntrySummary[];
+}
+
+export interface CodexFlowerEntrySummary {
+    flowerId: string;
+    flowerName: string;
+    rarity: 'common' | 'rare';
+    owned: boolean;
+    count: number;
+    sourceLabel: string;
+    statusLabel: string;
+    growthStage: 1 | 2 | 3;
+}
+
+export interface CodexGardenEntrySummary {
+    themeId: string;
+    themeName: string;
+    subtitle: string;
+    unlocked: boolean;
+    litNodeCount: number;
+    totalNodeCount: number;
+    unlockedSlotCount: number;
+    totalSlotCount: number;
+    placedSlotCount: number;
+    ownedFlowerPreview: string[];
+    statusLabel: string;
+}
+
+export interface ChallengeRuntimeSummary {
+    groupId: string;
+    groupName: string;
+    challengeLevelId: string;
+    sourceLevelId: string;
+    orderIndex: number;
+    totalCount: number;
+    timeLimit: number;
+    time2Star: number;
+    time3Star: number;
+    bestStars: number;
+    groupStars: number;
+    totalStars: number;
+}
+
+export interface ChallengeSettlement {
+    stars: number;
+    bestStars: number;
+    totalStarsBefore: number;
+    totalStarsAfter: number;
+    elapsedMs: number;
+    nextLevelOrderIndex: number | null;
+}
+
 export interface FlowerhouseSlotSummary {
     slotId: string;
     title: string;
     unlocked: boolean;
     placedFlowerId: string | null;
     placedFlowerName: string | null;
+}
+
+export interface GardenNodeSummary {
+    nodeId: string;
+    title: string;
+    cost: number;
+    lit: boolean;
+    next: boolean;
 }
 
 export interface GardenPageSummary {
@@ -129,13 +238,91 @@ export interface GardenPageSummary {
     placedSlotCount: number;
     ownedFlowerCount: number;
     ownedFlowerPreview: string[];
+    nodeSummaries: GardenNodeSummary[];
     slotSummaries: FlowerhouseSlotSummary[];
+}
+
+export interface FlowerInventoryItemSummary {
+    flowerId: string;
+    flowerName: string;
+    rarity: 'common' | 'rare';
+    count: number;
+    recommended: boolean;
+}
+
+export interface FlowerInventorySummary {
+    themeId: string;
+    themeName: string;
+    slotId: string;
+    slotTitle: string;
+    unlocked: boolean;
+    currentFlowerId: string | null;
+    currentFlowerName: string | null;
+    ownedFlowerCount: number;
+    recommendedTagsLabel: string;
+    selectedFlowerId: string | null;
+    selectedFlowerName: string | null;
+    currentFlowerGrowthLabel: string;
+    fertilizerLabel: string;
+    canFertilize: boolean;
+    items: FlowerInventoryItemSummary[];
+}
+
+export interface FlowerGrowthSummary {
+    flowerId: string;
+    stage: 1 | 2 | 3;
+    exp: number;
+    nextStageExp: number | null;
+    stageLabel: string;
+    isMaxStage: boolean;
+}
+
+export interface CodexMilestoneRewardSummary {
+    milestoneId: string;
+    category: 'flower' | 'garden';
+    title: string;
+    target: number;
+    current: number;
+    rewardType: 'coins' | 'sunshine';
+    rewardValue: number;
+    rewardLabel: string;
+    claimable: boolean;
+    claimed: boolean;
+}
+
+export interface UseFertilizerResult {
+    nextProgress: ProgressionState;
+    flowerName: string;
+    fertilizerName: string;
+    beforeStage: 1 | 2 | 3;
+    afterStage: 1 | 2 | 3;
+    stageLabel: string;
 }
 
 interface FlowerCatalogEntry {
     id: string;
     name: string;
     rarity: 'common' | 'rare';
+}
+
+interface FertilizerCatalogEntry {
+    id: string;
+    name: string;
+    exp: number;
+}
+
+interface ChallengeChestDropDefinition {
+    itemType: 'flower_seed' | 'fertilizer' | 'coins';
+    itemId: string;
+    count: number;
+}
+
+interface ChallengeChestDefinition {
+    id: string;
+    name: string;
+    type: 'seed' | 'fertilizer' | 'coins';
+    rarity: 'common' | 'rare' | 'standard';
+    drop: ChallengeChestDropDefinition;
 }
 
 interface FlowerhouseNodeDefinition {
@@ -177,6 +364,87 @@ const FLOWER_CATALOG: FlowerCatalogEntry[] = [
     { id: 'starlight-iris', name: '\u661f\u5149\u9e22\u5c3e', rarity: 'rare' },
 ];
 
+const FERTILIZER_CATALOG: FertilizerCatalogEntry[] = [
+    { id: 'fertilizer-basic', name: '\u57fa\u7840\u80a5\u6599', exp: 1 },
+    { id: 'fertilizer-bloom', name: '\u76db\u5f00\u80a5\u6599', exp: 2 },
+];
+
+const FLOWER_STAGE_THRESHOLDS = [0, 2, 5] as const;
+
+const CODEX_MILESTONES = [
+    {
+        milestoneId: 'codex-flower-02',
+        category: 'flower',
+        target: 2,
+        rewardType: 'coins',
+        rewardValue: 30,
+        title: '\u82b1\u79cd\u6536\u85cf 2/5',
+    },
+    {
+        milestoneId: 'codex-flower-04',
+        category: 'flower',
+        target: 4,
+        rewardType: 'coins',
+        rewardValue: 60,
+        title: '\u82b1\u79cd\u6536\u85cf 4/5',
+    },
+    {
+        milestoneId: 'codex-garden-04',
+        category: 'garden',
+        target: 4,
+        rewardType: 'sunshine',
+        rewardValue: 18,
+        title: '\u82b1\u56ed\u70b9\u4eae 4 \u683c',
+    },
+    {
+        milestoneId: 'codex-garden-08',
+        category: 'garden',
+        target: 8,
+        rewardType: 'sunshine',
+        rewardValue: 28,
+        title: '\u82b1\u56ed\u70b9\u4eae 8 \u683c',
+    },
+] as const;
+
+const CHALLENGE_CHEST_DEFINITIONS: ChallengeChestDefinition[] = [
+    {
+        id: 'seed-common-01',
+        name: '\u82b1\u79cd\u793c\u76d2',
+        type: 'seed',
+        rarity: 'common',
+        drop: {
+            itemType: 'flower_seed',
+            itemId: 'sunbloom-mini',
+            count: 1,
+        },
+    },
+    {
+        id: 'fertilizer-box-01',
+        name: '\u80a5\u6599\u793c\u76d2',
+        type: 'fertilizer',
+        rarity: 'standard',
+        drop: {
+            itemType: 'fertilizer',
+            itemId: 'fertilizer-basic',
+            count: 2,
+        },
+    },
+    {
+        id: 'seed-rare-01',
+        name: '\u7a00\u6709\u82b1\u79cd\u793c\u76d2',
+        type: 'seed',
+        rarity: 'rare',
+        drop: {
+            itemType: 'flower_seed',
+            itemId: 'rose-sunrise',
+            count: 1,
+        },
+    },
+];
+
+const SEED_POUCH_UNLOCK_MS_COMMON = 30 * 60 * 1000;
+const SEED_POUCH_UNLOCK_MS_RARE = 60 * 60 * 1000;
+
 const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
     {
         id: 'dawn-yard',
@@ -186,16 +454,16 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
         unlockPlayerLevel: 1,
         initialLitNodeCount: 1,
         nodes: [
-            { id: 'grass', title: '\u5ead\u524d\u8349\u4e1b', costSunshine: 0 },
-            { id: 'arch', title: '\u5976\u6cb9\u5c0f\u5c4b', costSunshine: 10 },
+            { id: 'grass', title: '\u5ead\u524d\u8349\u4e1b', costSunshine: 8 },
+            { id: 'arch', title: '\u85e4\u8513\u5c0f\u5c4b', costSunshine: 10 },
             { id: 'bench', title: '\u6668\u5149\u753b\u67b6', costSunshine: 12 },
             { id: 'path', title: '\u77f3\u677f\u82b1\u5f84', costSunshine: 14 },
             { id: 'flowerbed', title: '\u53f3\u4fa7\u82b1\u5883', costSunshine: 17 },
             { id: 'bloom', title: '\u5de6\u4fa7\u82b1\u5883', costSunshine: 20 },
         ],
         slots: [
-            { slotId: 'chapter-01-slot-01', title: '\u524d\u666f\u82b1\u4f4d', unlockAfterNodeId: 'path' },
-            { slotId: 'chapter-01-slot-02', title: '\u4e3b\u666f\u82b1\u4f4d', unlockAfterNodeId: 'flowerbed' },
+            { slotId: 'chapter-01-slot-01', title: '\u95e8\u524d\u82b1\u4f4d', unlockAfterNodeId: 'path' },
+            { slotId: 'chapter-01-slot-02', title: '\u82b1\u623f\u4e3b\u82b1\u4f4d', unlockAfterNodeId: 'flowerbed' },
         ],
     },
     {
@@ -274,7 +542,9 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
     const normalized: ProgressionState = {
         ...progress,
         currentPage: progress.currentPage ?? 'level',
+        codexTab: progress.codexTab === 'garden' ? 'garden' : 'flower',
         levelIndex: Math.max(0, Number(progress.levelIndex) || 0),
+        activeChallenge: normalizeActiveChallenge(progress.activeChallenge),
         challengeMenuGroupId: progress.challengeMenuGroupId || CHALLENGE_GROUPS[0]?.id || '',
         unlockedLevelCount: Math.max(1, Number(progress.unlockedLevelCount) || 1),
         coins: Math.max(0, Number(progress.coins) || 0),
@@ -292,6 +562,10 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
         levelMistakes: Math.max(0, Number(progress.levelMistakes) || 0),
         dailyTasks: normalizeDailyTaskState(progress.dailyTasks, todayKey),
         flowerhouseState: normalizeFlowerhouseState(progress.flowerhouseState),
+        flowerInventory: {
+            slotId: progress.flowerInventory?.slotId || createFlowerInventoryState().slotId,
+            entryPage: progress.flowerInventory?.entryPage || createFlowerInventoryState().entryPage,
+        },
         collectionState: normalizeCollectionState(progress.collectionState),
         tutorialProgress: {
             completed: !!progress.tutorialProgress?.completed,
@@ -584,14 +858,462 @@ export function buildChallengeHomeSummary(
     };
 }
 
+export function getChallengeStars(progress: ProgressionState, group: ChallengeGroupDefinition): number {
+    const normalized = normalizeProgressionState(progress);
+    return normalized.collectionState.challengeProgress[group.id]?.stars ?? 0;
+}
+
+export function getClaimableChallengeChest(
+    progress: ProgressionState,
+    group: ChallengeGroupDefinition,
+): ChallengeChestSummary | null {
+    const normalized = normalizeProgressionState(progress);
+    const currentStars = getChallengeStars(normalized, group);
+    const nextChest = group.starChests.find(
+        (chest) => currentStars >= chest.stars && !normalized.collectionState.claimedChests[chest.chestId],
+    );
+    if (!nextChest) {
+        return null;
+    }
+    return buildChallengeChestSummary(normalized, group, nextChest.chestId);
+}
+
+export function getFeaturedSeedPouchSummary(progress: ProgressionState): SeedPouchSummary | null {
+    const normalized = normalizeProgressionState(progress);
+    for (const group of CHALLENGE_GROUPS) {
+        for (const starChest of group.starChests) {
+            const chest = getChallengeChestDefinition(starChest.chestId);
+            if (chest?.type !== 'seed' || normalized.collectionState.claimedChests[starChest.chestId]) {
+                continue;
+            }
+            return buildSeedPouchSummary(normalized, group.id, starChest.chestId);
+        }
+    }
+    return null;
+}
+
+export function buildCodexPageSummary(progress: ProgressionState): CodexPageSummary {
+    const normalized = normalizeProgressionState(progress);
+    const gardenPage = buildGardenPageSummary(normalized);
+    const ownedFlowers = FLOWER_CATALOG.filter((flower) => (normalized.collectionState.ownedFlowers[flower.id] ?? 0) > 0);
+    const fertilizerEntries = Object.entries(normalized.collectionState.fertilizerStock).filter(([, count]) => count > 0);
+    const fertilizerLabel =
+        fertilizerEntries.length > 0
+            ? fertilizerEntries
+                  .map(([fertilizerId, count]) => `${getFertilizerCatalogEntry(fertilizerId)?.name ?? fertilizerId} x${count}`)
+                  .join(' / ')
+            : '\u6682\u65e0\u80a5\u6599';
+    const flowerEntries = FLOWER_CATALOG.map((flower) => {
+        const count = normalized.collectionState.ownedFlowers[flower.id] ?? 0;
+        const sourceChest = getChallengeChestDefinitionsForFlower(flower.id)[0] ?? null;
+        const growth = buildFlowerGrowthSummary(normalized, flower.id);
+        return {
+            flowerId: flower.id,
+            flowerName: flower.name,
+            rarity: flower.rarity,
+            owned: count > 0,
+            count,
+            sourceLabel: sourceChest?.name ?? '\u540e\u7eed\u82b1\u79cd',
+            statusLabel:
+                count > 0
+                    ? `${growth.stageLabel}  x${count}`
+                    : sourceChest
+                      ? '\u8bd5\u70bc\u793c\u76d2'
+                      : '\u5f85\u5f00\u542f',
+            growthStage: growth.stage,
+        } satisfies CodexFlowerEntrySummary;
+    }).sort((a, b) => {
+        if (a.owned !== b.owned) {
+            return a.owned ? -1 : 1;
+        }
+        const rarityGap = getFlowerRarityWeight(b.rarity) - getFlowerRarityWeight(a.rarity);
+        if (rarityGap !== 0) {
+            return rarityGap;
+        }
+        return a.flowerName.localeCompare(b.flowerName);
+    });
+    const gardenEntries = FLOWERHOUSE_THEME_DEFINITIONS.map((theme) => {
+        const themeProgress = getFlowerhouseThemeProgress(theme, normalized.flowerhouseState.progress[theme.id]);
+        const unlocked = isFlowerhouseThemeUnlocked(normalized, theme);
+        const slotPlacements = normalized.flowerhouseState.slotPlacements[theme.id] ?? {};
+        const slotSummaries = theme.slots.map((slot) => {
+            const slotUnlocked = isFlowerhouseSlotUnlocked(theme, themeProgress, slot);
+            return {
+                unlocked: slotUnlocked,
+                placedFlowerId: slotPlacements[slot.slotId] || '',
+            };
+        });
+        const ownedFlowerPreview = Object.values(slotPlacements)
+            .map((flowerId) => getFlowerCatalogEntry(flowerId)?.name ?? '')
+            .filter((name) => !!name)
+            .slice(0, 3);
+
+        return {
+            themeId: theme.id,
+            themeName: theme.name,
+            subtitle: theme.subtitle,
+            unlocked,
+            litNodeCount: themeProgress,
+            totalNodeCount: theme.nodes.length,
+            unlockedSlotCount: slotSummaries.filter((slot) => slot.unlocked).length,
+            totalSlotCount: slotSummaries.length,
+            placedSlotCount: slotSummaries.filter((slot) => !!slot.placedFlowerId).length,
+            ownedFlowerPreview,
+            statusLabel: unlocked
+                ? `\u63d2\u753b ${themeProgress}/${theme.nodes.length}  \u82b1\u4f4d ${slotSummaries.filter((slot) => slot.unlocked).length}/${slotSummaries.length}`
+                : `\u82b1\u623f Lv.${theme.unlockGardenLevel} \u6216 \u4e3b\u7ebf ${theme.unlockPlayerLevel} \u89e3\u9501`,
+        } satisfies CodexGardenEntrySummary;
+    });
+
+    return {
+        activeTab: normalized.codexTab,
+        ownedFlowerCount: ownedFlowers.length,
+        totalFlowerCount: FLOWER_CATALOG.length,
+        unlockedThemeCount: gardenPage.unlockedThemeCount,
+        totalThemeCount: gardenPage.totalThemeCount,
+        fertilizerCount: fertilizerEntries.reduce((total, [, count]) => total + count, 0),
+        fertilizerLabel,
+        highlightedFlowers: ownedFlowers.slice(0, 4).map((flower) => flower.name),
+        featuredSeedPouch: getFeaturedSeedPouchSummary(normalized),
+        flowerEntries,
+        gardenEntries,
+    };
+}
+
+export function activateSeedPouch(progress: ProgressionState, chestId: string, now = Date.now()): ProgressionState {
+    const normalized = normalizeProgressionState(progress);
+    const summary = getFeaturedSeedPouchSummary({
+        ...normalized,
+        collectionState: normalized.collectionState,
+    });
+    const targetSummary =
+        summary?.chestId === chestId
+            ? summary
+            : buildSeedPouchSummary(normalized, getChallengeGroupIdForChest(chestId) ?? '', chestId);
+    if (!targetSummary || targetSummary.status !== 'activatable') {
+        return normalized;
+    }
+
+    return normalizeProgressionState({
+        ...normalized,
+        collectionState: {
+            ...normalized.collectionState,
+            seedPouches: {
+                ...normalized.collectionState.seedPouches,
+                [chestId]: {
+                    activatedAt: now,
+                    unlockAt: now + getSeedPouchDurationMs(chestId),
+                },
+            },
+        },
+    });
+}
+
+export function claimChallengeChestReward(
+    progress: ProgressionState,
+    groupId: string,
+    chestId: string,
+): { nextProgress: ProgressionState; reward: ChallengeChestRewardSummary } | null {
+    const normalized = normalizeProgressionState(progress);
+    const group = getChallengeGroupById(groupId);
+    const chestSummary = buildChallengeChestSummary(normalized, group, chestId);
+    if (!group || !chestSummary) {
+        return null;
+    }
+
+    const chest = getChallengeChestDefinition(chestId);
+    if (!chest) {
+        return null;
+    }
+    if (chest.type === 'seed' && chestSummary.status !== 'ready') {
+        return null;
+    }
+    if (chest.type !== 'seed' && chestSummary.status !== 'claimable') {
+        return null;
+    }
+
+    const nextCollectionState: CollectionState = {
+        ...normalized.collectionState,
+        ownedFlowers: { ...normalized.collectionState.ownedFlowers },
+        flowerExp: { ...normalized.collectionState.flowerExp },
+        fertilizerStock: { ...normalized.collectionState.fertilizerStock },
+        claimedChests: {
+            ...normalized.collectionState.claimedChests,
+            [chestId]: true,
+        },
+        challengeProgress: {
+            ...normalized.collectionState.challengeProgress,
+            [group.id]: {
+                ...normalized.collectionState.challengeProgress[group.id],
+                claimedChestIds: {
+                    ...(normalized.collectionState.challengeProgress[group.id]?.claimedChestIds ?? {}),
+                    [chestId]: true,
+                },
+                levelResults: {
+                    ...(normalized.collectionState.challengeProgress[group.id]?.levelResults ?? {}),
+                },
+            },
+        },
+        seedPouches: {
+            ...normalized.collectionState.seedPouches,
+            [chestId]: {
+                activatedAt: 0,
+                unlockAt: 0,
+            },
+        },
+    };
+
+    if (chest.drop.itemType === 'flower_seed') {
+        nextCollectionState.ownedFlowers[chest.drop.itemId] =
+            (nextCollectionState.ownedFlowers[chest.drop.itemId] ?? 0) + chest.drop.count;
+    } else if (chest.drop.itemType === 'fertilizer') {
+        nextCollectionState.fertilizerStock[chest.drop.itemId] =
+            (nextCollectionState.fertilizerStock[chest.drop.itemId] ?? 0) + chest.drop.count;
+    }
+
+    return {
+        nextProgress: normalizeProgressionState({
+            ...normalized,
+            collectionState: nextCollectionState,
+        }),
+        reward: buildChallengeRewardSummary(chest.drop),
+    };
+}
+
+export function getChallengeGroupById(groupId: string): ChallengeGroupDefinition | null {
+    return CHALLENGE_GROUPS.find((group) => group.id === groupId) ?? null;
+}
+
+export function getChallengeCurrentGroup(progress: ProgressionState): ChallengeGroupDefinition | null {
+    return getChallengeGroupById(progress.challengeMenuGroupId) ?? CHALLENGE_GROUPS[0] ?? null;
+}
+
+export function getChallengeLevelResult(
+    progress: ProgressionState,
+    groupId: string,
+    challengeLevelId: string,
+): ChallengeLevelResultState | null {
+    const normalized = normalizeProgressionState(progress);
+    return normalized.collectionState.challengeProgress[groupId]?.levelResults[challengeLevelId] ?? null;
+}
+
+export function getChallengeLevelStars(progress: ProgressionState, groupId: string, challengeLevelId: string): number {
+    return getChallengeLevelResult(progress, groupId, challengeLevelId)?.stars ?? 0;
+}
+
+export function getChallengeCompletedCount(progress: ProgressionState, group: ChallengeGroupDefinition): number {
+    return group.levels.reduce((count, level) => {
+        return getChallengeLevelStars(progress, group.id, level.challengeLevelId) > 0 ? count + 1 : count;
+    }, 0);
+}
+
+export function getNextPlayableChallengeIndex(progress: ProgressionState, group: ChallengeGroupDefinition): number {
+    const firstIncomplete = group.levels.findIndex((level) => getChallengeLevelStars(progress, group.id, level.challengeLevelId) === 0);
+    return firstIncomplete >= 0 ? firstIncomplete : Math.max(0, group.levels.length - 1);
+}
+
+export function getChallengeRoute(
+    progress: ProgressionState,
+    groupId = progress.challengeMenuGroupId,
+    challengeIndex?: number,
+): ActiveLevelRoute | null {
+    const normalized = normalizeProgressionState(progress);
+    const group = getChallengeGroupById(groupId) ?? getChallengeCurrentGroup(normalized);
+    if (!group || !isChallengeGroupUnlocked(normalized, group)) {
+        return null;
+    }
+
+    const orderIndex = clamp(
+        typeof challengeIndex === 'number' ? challengeIndex : getNextPlayableChallengeIndex(normalized, group),
+        0,
+        Math.max(0, group.levels.length - 1),
+    );
+    const challenge = group.levels[orderIndex];
+    const levelIndex = findMainLevelIndexById(challenge.sourceLevelId);
+    if (levelIndex < 0) {
+        return null;
+    }
+
+    return {
+        source: 'challenge',
+        levelIndex,
+        challengeGroupId: group.id,
+        challengeLevelId: challenge.challengeLevelId,
+        challengeOrderIndex: orderIndex,
+    };
+}
+
+export function buildChallengeRuntimeSummary(
+    progress: ProgressionState,
+    route: ActiveLevelRoute,
+): ChallengeRuntimeSummary | null {
+    if (route.source !== 'challenge' || !route.challengeGroupId || typeof route.challengeOrderIndex !== 'number') {
+        return null;
+    }
+
+    const normalized = normalizeProgressionState(progress);
+    const group = getChallengeGroupById(route.challengeGroupId);
+    const challenge = group?.levels[route.challengeOrderIndex];
+    if (!group || !challenge) {
+        return null;
+    }
+
+    return {
+        groupId: group.id,
+        groupName: group.name,
+        challengeLevelId: challenge.challengeLevelId,
+        sourceLevelId: challenge.sourceLevelId,
+        orderIndex: route.challengeOrderIndex,
+        totalCount: group.levels.length,
+        timeLimit: challenge.timeLimit,
+        time2Star: challenge.time2Star,
+        time3Star: challenge.time3Star,
+        bestStars: getChallengeLevelStars(normalized, group.id, challenge.challengeLevelId),
+        groupStars: normalized.collectionState.challengeProgress[group.id]?.stars ?? 0,
+        totalStars: group.totalStars,
+    };
+}
+
+export function calculateChallengeStars(
+    progress: ProgressionState,
+    route: ActiveLevelRoute,
+    elapsedMs: number,
+    usedLamp: boolean,
+    usedReveal: boolean,
+): number {
+    if (route.source !== 'challenge' || !route.challengeGroupId || typeof route.challengeOrderIndex !== 'number') {
+        return 0;
+    }
+
+    const group = getChallengeGroupById(route.challengeGroupId);
+    const challenge = group?.levels[route.challengeOrderIndex];
+    if (!group || !challenge) {
+        return 0;
+    }
+
+    let stars = 0;
+    const elapsedSeconds = elapsedMs / 1000;
+    if (elapsedSeconds <= challenge.timeLimit) {
+        stars = 1;
+    }
+    if (elapsedSeconds <= challenge.time2Star) {
+        stars = 2;
+    }
+    if (elapsedSeconds <= challenge.time3Star) {
+        stars = 3;
+    }
+    if (usedLamp) {
+        stars = Math.min(stars, challenge.starPenalty.lampMaxStars);
+    }
+    if (usedReveal) {
+        stars = Math.min(stars, challenge.starPenalty.revealMaxStars);
+    }
+    return stars;
+}
+
+export function applyChallengeSettlement(
+    progress: ProgressionState,
+    route: ActiveLevelRoute,
+    elapsedMs: number,
+    usedLamp: boolean,
+    usedReveal: boolean,
+): { nextProgress: ProgressionState; settlement: ChallengeSettlement } | null {
+    if (route.source !== 'challenge' || !route.challengeGroupId || typeof route.challengeOrderIndex !== 'number') {
+        return null;
+    }
+
+    const normalized = normalizeProgressionState(progress);
+    const group = getChallengeGroupById(route.challengeGroupId);
+    const challenge = group?.levels[route.challengeOrderIndex];
+    if (!group || !challenge) {
+        return null;
+    }
+
+    const totalStarsBefore = normalized.collectionState.challengeProgress[group.id]?.stars ?? 0;
+    const bestBefore = getChallengeLevelStars(normalized, group.id, challenge.challengeLevelId);
+    const stars = calculateChallengeStars(normalized, route, elapsedMs, usedLamp, usedReveal);
+    const bestStars = Math.max(bestBefore, stars);
+    const existingResult = getChallengeLevelResult(normalized, group.id, challenge.challengeLevelId);
+    const levelResults = {
+        ...(normalized.collectionState.challengeProgress[group.id]?.levelResults ?? {}),
+        [challenge.challengeLevelId]: {
+            stars: bestStars,
+            usedLamp,
+            usedReveal,
+            completedAt: Date.now(),
+        } satisfies ChallengeLevelResultState,
+    };
+    const totalStarsAfter = group.levels.reduce((total, level) => {
+        if (level.challengeLevelId === challenge.challengeLevelId) {
+            return total + bestStars;
+        }
+        return total + (levelResults[level.challengeLevelId]?.stars ?? 0);
+    }, 0);
+
+    const nextProgress = normalizeProgressionState({
+        ...normalized,
+        currentPage: 'challenge',
+        activeChallenge: null,
+        challengeMenuGroupId: group.id,
+        collectionState: {
+            ...normalized.collectionState,
+            challengeProgress: {
+                ...normalized.collectionState.challengeProgress,
+                [group.id]: {
+                    stars: totalStarsAfter,
+                    claimedChestIds: {
+                        ...(normalized.collectionState.challengeProgress[group.id]?.claimedChestIds ?? {}),
+                    },
+                    levelResults,
+                },
+            },
+        },
+    });
+
+    const nextLevelOrderIndex =
+        route.challengeOrderIndex + 1 < group.levels.length ? route.challengeOrderIndex + 1 : null;
+
+    void existingResult;
+    return {
+        nextProgress,
+        settlement: {
+            stars,
+            bestStars,
+            totalStarsBefore,
+            totalStarsAfter,
+            elapsedMs,
+            nextLevelOrderIndex,
+        },
+    };
+}
+
+export function getChallengeSourceLevel(route: ActiveLevelRoute): LevelDefinition | null {
+    if (route.source !== 'challenge' || !route.challengeGroupId || typeof route.challengeOrderIndex !== 'number') {
+        return null;
+    }
+    const group = getChallengeGroupById(route.challengeGroupId);
+    const challenge = group?.levels[route.challengeOrderIndex];
+    if (!challenge) {
+        return null;
+    }
+    return getMainLevelDefinitionById(challenge.sourceLevelId);
+}
+
 export function buildGardenPageSummary(progress: ProgressionState): GardenPageSummary {
     const normalized = normalizeProgressionState(progress);
     const selectedTheme = getSelectedFlowerhouseTheme(normalized);
-    const themeProgress = Math.max(
-        0,
-        Math.min(selectedTheme.nodes.length, Number(normalized.flowerhouseState.progress[selectedTheme.id]) || 0),
+    const themeProgress = getFlowerhouseThemeProgress(
+        selectedTheme,
+        normalized.flowerhouseState.progress[selectedTheme.id],
     );
     const nextNode = selectedTheme.nodes[themeProgress] ?? null;
+    const nodeSummaries = selectedTheme.nodes.map((node, index) => ({
+        nodeId: node.id,
+        title: node.title,
+        cost: node.costSunshine,
+        lit: index < themeProgress,
+        next: index === themeProgress,
+    }));
     const slotPlacements = normalized.flowerhouseState.slotPlacements[selectedTheme.id] ?? {};
     const slotSummaries = selectedTheme.slots.map((slot) => {
         const unlocked = isFlowerhouseSlotUnlocked(selectedTheme, themeProgress, slot);
@@ -639,7 +1361,283 @@ export function buildGardenPageSummary(progress: ProgressionState): GardenPageSu
         placedSlotCount: slotSummaries.filter((slot) => !!slot.placedFlowerId).length,
         ownedFlowerCount: Object.values(normalized.collectionState.ownedFlowers).filter((count) => count > 0).length,
         ownedFlowerPreview,
+        nodeSummaries,
         slotSummaries,
+    };
+}
+
+export function lightNextFlowerhouseNode(progress: ProgressionState): ProgressionState {
+    const normalized = normalizeProgressionState(progress);
+    const theme = getSelectedFlowerhouseTheme(normalized);
+    const currentProgress = getFlowerhouseThemeProgress(theme, normalized.flowerhouseState.progress[theme.id]);
+    const nextNode = theme.nodes[currentProgress] ?? null;
+    if (!nextNode || normalized.totalSunshine < nextNode.costSunshine) {
+        return normalized;
+    }
+
+    return normalizeProgressionState({
+        ...normalized,
+        totalSunshine: Math.max(0, normalized.totalSunshine - nextNode.costSunshine),
+        flowerhouseState: {
+            ...normalized.flowerhouseState,
+            progress: {
+                ...normalized.flowerhouseState.progress,
+                [theme.id]: currentProgress + 1,
+            },
+        },
+    });
+}
+
+export function getPreferredFlowerInventorySlotId(progress: ProgressionState): string | null {
+    const gardenPage = buildGardenPageSummary(progress);
+    const unlockedSlot = gardenPage.slotSummaries.find((slot) => slot.unlocked);
+    return unlockedSlot?.slotId ?? gardenPage.slotSummaries[0]?.slotId ?? null;
+}
+
+export function buildFlowerInventorySummary(
+    progress: ProgressionState,
+    slotId = progress.flowerInventory.slotId,
+): FlowerInventorySummary | null {
+    const normalized = normalizeProgressionState(progress);
+    const theme = getSelectedFlowerhouseTheme(normalized);
+    const gardenPage = buildGardenPageSummary(normalized);
+    const slot = gardenPage.slotSummaries.find((entry) => entry.slotId === slotId) ?? gardenPage.slotSummaries[0] ?? null;
+    if (!slot) {
+        return null;
+    }
+
+    const themeSlot = theme.slots.find((entry) => entry.slotId === slot.slotId) ?? null;
+    const slotTitle = themeSlot?.title ?? slot.title;
+    const prefersRare = /主|星光|玻璃/.test(slotTitle);
+    const recommendedTagsLabel = prefersRare ? '\u7a00\u6709 / \u4e3b\u82b1\u4f4d' : '\u5e38\u89c1 / \u70b9\u7f00\u82b1\u4f4d';
+    const items = FLOWER_CATALOG.filter((flower) => (normalized.collectionState.ownedFlowers[flower.id] ?? 0) > 0)
+        .sort((a, b) => {
+            const recommendedGap =
+                Number((prefersRare && a.rarity === 'rare') || (!prefersRare && a.rarity !== 'rare')) -
+                Number((prefersRare && b.rarity === 'rare') || (!prefersRare && b.rarity !== 'rare'));
+            if (recommendedGap !== 0) {
+                return recommendedGap > 0 ? -1 : 1;
+            }
+            const rarityGap = getFlowerRarityWeight(b.rarity) - getFlowerRarityWeight(a.rarity);
+            if (rarityGap !== 0) {
+                return rarityGap;
+            }
+            return a.name.localeCompare(b.name);
+        })
+        .map((flower) => ({
+            flowerId: flower.id,
+            flowerName: flower.name,
+            rarity: flower.rarity,
+            count: normalized.collectionState.ownedFlowers[flower.id] ?? 0,
+            recommended: prefersRare ? flower.rarity === 'rare' : flower.rarity !== 'rare',
+        }));
+    const currentGrowth = slot.placedFlowerId ? buildFlowerGrowthSummary(normalized, slot.placedFlowerId) : null;
+    const fertilizerEntries = FERTILIZER_CATALOG.filter(
+        (fertilizer) => (normalized.collectionState.fertilizerStock[fertilizer.id] ?? 0) > 0,
+    );
+    const fertilizerLabel =
+        fertilizerEntries.length > 0
+            ? fertilizerEntries.map((entry) => `${entry.name} x${normalized.collectionState.fertilizerStock[entry.id] ?? 0}`).join(' / ')
+            : '\u6682\u65e0\u80a5\u6599';
+
+    return {
+        themeId: theme.id,
+        themeName: theme.name,
+        slotId: slot.slotId,
+        slotTitle: slot.title,
+        unlocked: slot.unlocked,
+        currentFlowerId: slot.placedFlowerId,
+        currentFlowerName: slot.placedFlowerName,
+        ownedFlowerCount: items.length,
+        recommendedTagsLabel,
+        selectedFlowerId: items[0]?.flowerId ?? null,
+        selectedFlowerName: items[0]?.flowerName ?? null,
+        currentFlowerGrowthLabel: currentGrowth?.stageLabel ?? '\u5f85\u79cd\u690d',
+        fertilizerLabel,
+        canFertilize: !!slot.placedFlowerId && fertilizerEntries.length > 0 && !(currentGrowth?.isMaxStage ?? false),
+        items,
+    };
+}
+
+export function assignFlowerToInventorySlot(
+    progress: ProgressionState,
+    slotId: string,
+    flowerId: string,
+): ProgressionState {
+    const normalized = normalizeProgressionState(progress);
+    const summary = buildFlowerInventorySummary(normalized, slotId);
+    if (!summary || !summary.unlocked || !flowerId || (normalized.collectionState.ownedFlowers[flowerId] ?? 0) <= 0) {
+        return normalized;
+    }
+
+    return normalizeProgressionState({
+        ...normalized,
+        flowerhouseState: {
+            ...normalized.flowerhouseState,
+            slotPlacements: {
+                ...normalized.flowerhouseState.slotPlacements,
+                [summary.themeId]: {
+                    ...(normalized.flowerhouseState.slotPlacements[summary.themeId] ?? {}),
+                    [slotId]: flowerId,
+                },
+            },
+        },
+    });
+}
+
+export function clearFlowerInventorySlot(progress: ProgressionState, slotId: string): ProgressionState {
+    const normalized = normalizeProgressionState(progress);
+    const summary = buildFlowerInventorySummary(normalized, slotId);
+    if (!summary || !summary.unlocked) {
+        return normalized;
+    }
+
+    return normalizeProgressionState({
+        ...normalized,
+        flowerhouseState: {
+            ...normalized.flowerhouseState,
+            slotPlacements: {
+                ...normalized.flowerhouseState.slotPlacements,
+                [summary.themeId]: {
+                    ...(normalized.flowerhouseState.slotPlacements[summary.themeId] ?? {}),
+                    [slotId]: '',
+                },
+            },
+        },
+    });
+}
+
+export function buildFlowerGrowthSummary(progress: ProgressionState, flowerId: string): FlowerGrowthSummary {
+    const normalized = normalizeProgressionState(progress);
+    const exp = Math.max(0, Number(normalized.collectionState.flowerExp[flowerId]) || 0);
+    const stage = getFlowerGrowthStage(exp);
+    return {
+        flowerId,
+        stage,
+        exp,
+        nextStageExp: stage === 1 ? FLOWER_STAGE_THRESHOLDS[1] : stage === 2 ? FLOWER_STAGE_THRESHOLDS[2] : null,
+        stageLabel:
+            stage >= 3
+                ? '\u5df2\u57f9\u80b2 Lv3'
+                : stage === 2
+                  ? '\u6210\u957f\u4e2d Lv2'
+                  : '\u5df2\u6536\u85cf Lv1',
+        isMaxStage: stage >= 3,
+    };
+}
+
+export function getClaimableCodexMilestone(
+    progress: ProgressionState,
+    category?: CodexMilestoneRewardSummary['category'],
+): CodexMilestoneRewardSummary | null {
+    return buildCodexMilestones(progress, category).find((milestone) => milestone.claimable) ?? null;
+}
+
+export function getNextCodexMilestone(
+    progress: ProgressionState,
+    category?: CodexMilestoneRewardSummary['category'],
+): CodexMilestoneRewardSummary | null {
+    return buildCodexMilestones(progress, category).find((milestone) => !milestone.claimed) ?? null;
+}
+
+export function claimCodexMilestoneReward(
+    progress: ProgressionState,
+    milestoneId: string,
+): { nextProgress: ProgressionState; reward: CodexMilestoneRewardSummary } | null {
+    const normalized = normalizeProgressionState(progress);
+    const milestone = buildCodexMilestones(normalized).find((entry) => entry.milestoneId === milestoneId) ?? null;
+    if (!milestone || !milestone.claimable) {
+        return null;
+    }
+
+    const nextCollectionState: CollectionState = {
+        ...normalized.collectionState,
+        ownedFlowers: { ...normalized.collectionState.ownedFlowers },
+        flowerExp: { ...normalized.collectionState.flowerExp },
+        fertilizerStock: { ...normalized.collectionState.fertilizerStock },
+        codexMilestoneClaims: {
+            ...normalized.collectionState.codexMilestoneClaims,
+            [milestone.milestoneId]: true,
+        },
+        claimedChests: { ...normalized.collectionState.claimedChests },
+        challengeProgress: { ...normalized.collectionState.challengeProgress },
+        seedPouches: { ...normalized.collectionState.seedPouches },
+    };
+
+    const nextProgress = normalizeProgressionState({
+        ...normalized,
+        coins: milestone.rewardType === 'coins' ? normalized.coins + milestone.rewardValue : normalized.coins,
+        totalSunshine:
+            milestone.rewardType === 'sunshine' ? normalized.totalSunshine + milestone.rewardValue : normalized.totalSunshine,
+        lifetimeSunshine:
+            milestone.rewardType === 'sunshine'
+                ? normalized.lifetimeSunshine + milestone.rewardValue
+                : normalized.lifetimeSunshine,
+        collectionState: nextCollectionState,
+    });
+
+    return {
+        nextProgress,
+        reward: {
+            ...milestone,
+            claimable: false,
+            claimed: true,
+        },
+    };
+}
+
+export function useFertilizerOnFlower(
+    progress: ProgressionState,
+    slotId: string,
+): UseFertilizerResult | null {
+    const normalized = normalizeProgressionState(progress);
+    const summary = buildFlowerInventorySummary(normalized, slotId);
+    const flowerId = summary?.currentFlowerId ?? null;
+    if (!summary || !flowerId) {
+        return null;
+    }
+
+    const before = buildFlowerGrowthSummary(normalized, flowerId);
+    if (before.isMaxStage) {
+        return null;
+    }
+
+    const fertilizer = getPreferredFertilizer(normalized);
+    if (!fertilizer) {
+        return null;
+    }
+
+    const nextCollectionState: CollectionState = {
+        ...normalized.collectionState,
+        ownedFlowers: { ...normalized.collectionState.ownedFlowers },
+        flowerExp: { ...normalized.collectionState.flowerExp },
+        fertilizerStock: {
+            ...normalized.collectionState.fertilizerStock,
+            [fertilizer.id]: Math.max(0, (normalized.collectionState.fertilizerStock[fertilizer.id] ?? 0) - 1),
+        },
+        codexMilestoneClaims: { ...normalized.collectionState.codexMilestoneClaims },
+        claimedChests: { ...normalized.collectionState.claimedChests },
+        challengeProgress: { ...normalized.collectionState.challengeProgress },
+        seedPouches: { ...normalized.collectionState.seedPouches },
+    };
+    nextCollectionState.flowerExp[flowerId] = Math.min(
+        FLOWER_STAGE_THRESHOLDS[FLOWER_STAGE_THRESHOLDS.length - 1],
+        (nextCollectionState.flowerExp[flowerId] ?? 0) + fertilizer.exp,
+    );
+
+    const nextProgress = normalizeProgressionState({
+        ...normalized,
+        collectionState: nextCollectionState,
+    });
+    const after = buildFlowerGrowthSummary(nextProgress, flowerId);
+
+    return {
+        nextProgress,
+        flowerName: getFlowerCatalogEntry(flowerId)?.name ?? flowerId,
+        fertilizerName: fertilizer.name,
+        beforeStage: before.stage,
+        afterStage: after.stage,
+        stageLabel: after.stageLabel,
     };
 }
 
@@ -667,6 +1665,19 @@ function normalizeDailyTaskState(taskState: DailyTaskState | undefined, todayKey
     };
 }
 
+function normalizeActiveChallenge(state: ActiveChallengeState | null | undefined): ActiveChallengeState | null {
+    if (!state || !state.groupId || !state.challengeLevelId) {
+        return null;
+    }
+
+    return {
+        groupId: state.groupId,
+        challengeLevelId: state.challengeLevelId,
+        challengeOrderIndex: Math.max(0, Number(state.challengeOrderIndex) || 0),
+        sourceLevelIndex: Math.max(0, Number(state.sourceLevelIndex) || 0),
+    };
+}
+
 function normalizeFlowerhouseState(state: FlowerhouseState | undefined): FlowerhouseState {
     if (!state) {
         return createFlowerhouseState();
@@ -691,6 +1702,7 @@ function normalizeCollectionState(state: CollectionState | undefined): Collectio
         ownedFlowers: { ...state.ownedFlowers },
         flowerExp: { ...state.flowerExp },
         fertilizerStock: { ...state.fertilizerStock },
+        codexMilestoneClaims: { ...state.codexMilestoneClaims },
         claimedChests: { ...state.claimedChests },
         challengeProgress: Object.fromEntries(
             Object.keys(defaults.challengeProgress).map((groupId) => [
@@ -745,8 +1757,178 @@ function getFlowerCatalogEntry(flowerId: string): FlowerCatalogEntry | null {
     return FLOWER_CATALOG.find((entry) => entry.id === flowerId) ?? null;
 }
 
+function getFertilizerCatalogEntry(fertilizerId: string): FertilizerCatalogEntry | null {
+    return FERTILIZER_CATALOG.find((entry) => entry.id === fertilizerId) ?? null;
+}
+
+function getPreferredFertilizer(progress: ProgressionState): FertilizerCatalogEntry | null {
+    return [...FERTILIZER_CATALOG]
+        .sort((a, b) => b.exp - a.exp)
+        .find((entry) => (progress.collectionState.fertilizerStock[entry.id] ?? 0) > 0) ?? null;
+}
+
+function getChallengeChestDefinition(chestId: string): ChallengeChestDefinition | null {
+    return CHALLENGE_CHEST_DEFINITIONS.find((entry) => entry.id === chestId) ?? null;
+}
+
+function getChallengeChestDefinitionsForFlower(flowerId: string): ChallengeChestDefinition[] {
+    return CHALLENGE_CHEST_DEFINITIONS.filter(
+        (entry) => entry.drop.itemType === 'flower_seed' && entry.drop.itemId === flowerId,
+    );
+}
+
+function getChallengeGroupIdForChest(chestId: string): string | null {
+    for (const group of CHALLENGE_GROUPS) {
+        if (group.starChests.some((chest) => chest.chestId === chestId)) {
+            return group.id;
+        }
+    }
+    return null;
+}
+
+function getChallengeStarChest(group: ChallengeGroupDefinition | null, chestId: string) {
+    return group?.starChests.find((chest) => chest.chestId === chestId) ?? null;
+}
+
+function getSeedPouchDurationMs(chestId: string): number {
+    const chest = getChallengeChestDefinition(chestId);
+    return chest?.rarity === 'rare' ? SEED_POUCH_UNLOCK_MS_RARE : SEED_POUCH_UNLOCK_MS_COMMON;
+}
+
+function buildChallengeRewardSummary(drop: ChallengeChestDropDefinition): ChallengeChestRewardSummary {
+    if (drop.itemType === 'flower_seed') {
+        return {
+            ...drop,
+            label: `${getFlowerCatalogEntry(drop.itemId)?.name ?? drop.itemId} x${drop.count}`,
+        };
+    }
+    if (drop.itemType === 'fertilizer') {
+        return {
+            ...drop,
+            label: `${getFertilizerCatalogEntry(drop.itemId)?.name ?? drop.itemId} x${drop.count}`,
+        };
+    }
+    return {
+        ...drop,
+        label: `\u91d1\u5e01 x${drop.count}`,
+    };
+}
+
+function buildChallengeChestSummary(
+    progress: ProgressionState,
+    group: ChallengeGroupDefinition | null,
+    chestId: string,
+): ChallengeChestSummary | null {
+    const normalized = normalizeProgressionState(progress);
+    const chest = getChallengeChestDefinition(chestId);
+    const starChest = getChallengeStarChest(group, chestId);
+    if (!group || !chest || !starChest) {
+        return null;
+    }
+
+    const currentStars = getChallengeStars(normalized, group);
+    const pouchRecord = normalized.collectionState.seedPouches[chestId];
+    const now = Date.now();
+    let status: ChallengeChestSummary['status'] = 'locked';
+    if (normalized.collectionState.claimedChests[chestId]) {
+        status = 'claimed';
+    } else if (chest.type === 'seed' && pouchRecord?.unlockAt && now < pouchRecord.unlockAt) {
+        status = 'countdown';
+    } else if (chest.type === 'seed' && pouchRecord?.unlockAt && now >= pouchRecord.unlockAt) {
+        status = 'ready';
+    } else if (currentStars >= starChest.stars) {
+        status = 'claimable';
+    }
+
+    return {
+        chestId,
+        title: chest.name,
+        status,
+        starsRequired: starChest.stars,
+        currentStars,
+        remainingStars: Math.max(0, starChest.stars - currentStars),
+        progress: clamp(currentStars / Math.max(1, starChest.stars), 0, 1),
+        rewardLabel: buildChallengeRewardSummary(chest.drop).label,
+        rewardSummary: buildChallengeRewardSummary(chest.drop),
+        groupId: group.id,
+    };
+}
+
+function buildSeedPouchSummary(progress: ProgressionState, groupId: string, chestId: string): SeedPouchSummary | null {
+    const normalized = normalizeProgressionState(progress);
+    const group = getChallengeGroupById(groupId);
+    const chestSummary = buildChallengeChestSummary(normalized, group, chestId);
+    const chest = getChallengeChestDefinition(chestId);
+    if (!group || !chestSummary || !chest || chest.type !== 'seed') {
+        return null;
+    }
+
+    const pouchRecord = normalized.collectionState.seedPouches[chestId] ?? { activatedAt: 0, unlockAt: 0 };
+    const now = Date.now();
+    let status: SeedPouchSummary['status'] = 'locked';
+    if (chestSummary.status === 'claimed') {
+        status = 'claimed';
+    } else if (pouchRecord.unlockAt && now < pouchRecord.unlockAt) {
+        status = 'countdown';
+    } else if (pouchRecord.unlockAt && now >= pouchRecord.unlockAt) {
+        status = 'ready';
+    } else if (chestSummary.status === 'claimable') {
+        status = 'activatable';
+    }
+
+    const rewardFlower = getFlowerCatalogEntry(chest.drop.itemId);
+    return {
+        chestId,
+        title: chest.name,
+        status,
+        currentStars: chestSummary.currentStars,
+        targetStars: chestSummary.starsRequired,
+        remainingStars: chestSummary.remainingStars,
+        remainingMs: pouchRecord.unlockAt ? Math.max(0, pouchRecord.unlockAt - now) : 0,
+        rewardLabel: chestSummary.rewardLabel,
+        flowerNames: rewardFlower ? [rewardFlower.name] : [],
+        groupId: group.id,
+    };
+}
+
 function getFlowerRarityWeight(rarity: FlowerCatalogEntry['rarity']): number {
     return rarity === 'rare' ? 2 : 1;
+}
+
+function buildCodexMilestones(
+    progress: ProgressionState,
+    category?: CodexMilestoneRewardSummary['category'],
+): CodexMilestoneRewardSummary[] {
+    const normalized = normalizeProgressionState(progress);
+    const ownedFlowerCount = FLOWER_CATALOG.filter((flower) => (normalized.collectionState.ownedFlowers[flower.id] ?? 0) > 0).length;
+    const totalLitNodeCount = FLOWERHOUSE_THEME_DEFINITIONS.reduce((count, theme) => {
+        return count + getFlowerhouseThemeProgress(theme, normalized.flowerhouseState.progress[theme.id]);
+    }, 0);
+    return CODEX_MILESTONES.filter((milestone) => !category || milestone.category === category).map((milestone) => {
+        const current = milestone.category === 'flower' ? ownedFlowerCount : totalLitNodeCount;
+        const claimed = !!normalized.collectionState.codexMilestoneClaims[milestone.milestoneId];
+        const rewardLabel =
+            milestone.rewardType === 'coins'
+                ? `\u91d1\u5e01 +${milestone.rewardValue}`
+                : `\u9633\u5149 +${milestone.rewardValue}`;
+        return {
+            ...milestone,
+            current,
+            rewardLabel,
+            claimable: !claimed && current >= milestone.target,
+            claimed,
+        };
+    });
+}
+
+function getFlowerGrowthStage(exp: number): 1 | 2 | 3 {
+    if (exp >= FLOWER_STAGE_THRESHOLDS[2]) {
+        return 3;
+    }
+    if (exp >= FLOWER_STAGE_THRESHOLDS[1]) {
+        return 2;
+    }
+    return 1;
 }
 
 function getSelectedFlowerhouseTheme(progress: ProgressionState): FlowerhouseThemeDefinition {
@@ -767,6 +1949,12 @@ function getSelectedFlowerhouseTheme(progress: ProgressionState): FlowerhouseThe
 
 function isFlowerhouseThemeUnlocked(progress: ProgressionState, theme: FlowerhouseThemeDefinition): boolean {
     return progress.gardenLevel >= theme.unlockGardenLevel || progress.unlockedLevelCount >= theme.unlockPlayerLevel;
+}
+
+function getFlowerhouseThemeProgress(theme: FlowerhouseThemeDefinition, storedProgress: unknown): number {
+    const numericProgress = Number(storedProgress);
+    const safeProgress = Number.isFinite(numericProgress) ? numericProgress : 0;
+    return Math.max(theme.initialLitNodeCount, Math.min(theme.nodes.length, safeProgress));
 }
 
 function isFlowerhouseSlotUnlocked(

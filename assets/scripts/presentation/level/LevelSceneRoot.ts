@@ -6,6 +6,8 @@ import { BoardRules } from '../../domain/board/BoardRules';
 import { getLevelIndexInChapter, resolveChapterForLevelIndex } from '../../domain/chapter/ChapterDefinition';
 import { getMainLevelCount, getMainLevelDefinition, getTutorialLevelDefinition, LevelDefinition, toBoardDefinition } from '../../domain/level/LevelDefinition';
 import { getEntryLevelRoute } from '../../domain/progression/LaunchFlow';
+import { getRewardedCoinMultiplier, getRewardedReviveLife } from '../../domain/progression/CommercialConfig';
+import { runRewardedPlacement, trackPlatformEvent } from '../../domain/platform/PlatformServices';
 import {
     ActiveLevelRoute,
     getProgressionState,
@@ -17,11 +19,20 @@ import {
 } from '../../domain/progression/ProgressionState';
 import {
     MAIN_LEVEL_STAMINA_COST,
+    ChallengeRuntimeSummary,
+    ChallengeSettlement,
+    DAILY_TASK_DEFINITIONS,
+    applyChallengeSettlement,
     applyMainLevelRuntimeInventory,
     applyMainLevelSettlement,
+    buildChallengeRuntimeSummary,
     buildDailyTaskSummary,
     buildMainLevelSettlement,
     buildMainLevelToolState,
+    claimDailyTaskRewards,
+    getClaimableDailyReward,
+    getGardenBonuses,
+    getChallengeSourceLevel,
     normalizeProgressionState,
 } from '../../domain/progression/ProgressionSystems';
 import {
@@ -42,7 +53,7 @@ import { BoardView } from '../board/BoardView';
 import { drawSunflowerArt } from '../board/SunflowerArt';
 import { LevelChromeRenderer } from './LevelChromeRenderer';
 import { LevelInputController } from './LevelInputController';
-import { buildMainHudText, buildTutorialHudText } from './LevelHudText';
+import { buildMainHudText, buildTutorialHudText, formatLevelTimer } from './LevelHudText';
 import {
     buildFormalRuntimeLayout as buildFormalRuntimeLayoutModel,
     buildTutorialRuntimeLayout as buildTutorialRuntimeLayoutModel,
@@ -51,9 +62,9 @@ import {
     TutorialRuntimeLayout,
 } from './LevelRuntimeLayout';
 import {
-    getCanvasLocalTouchPoint as getCanvasLocalTouchPointModel,
+    getCanvasTopLeftTouchPoints as getCanvasTopLeftTouchPointsModel,
     isTouchInsideCanvasRect as isTouchInsideCanvasRectModel,
-} from './LevelTouchUtils';
+} from '../shared/TouchHitTest';
 import { OverlayState } from './LevelTypes';
 
 const { ccclass } = _decorator;
@@ -77,11 +88,48 @@ interface FormalRewardSettlement {
     chapterProgress: string;
 }
 
+interface ChallengeState {
+    startedAt: number;
+    usedLamp: boolean;
+    usedReveal: boolean;
+    summary: ChallengeRuntimeSummary;
+}
+
+type OverlayActionKey =
+    | 'tutorial-continue'
+    | 'formal-rewarded'
+    | 'formal-next'
+    | 'challenge-return'
+    | 'fail-revive'
+    | 'fail-retry'
+    | 'daily-task-claim'
+    | 'daily-task-close';
+
+interface OverlayActionTarget {
+    key: OverlayActionKey;
+    label: string;
+    rect: RectLayout;
+    primary: boolean;
+}
+
+type FormalToolActionKey = 'clear' | 'reveal' | 'hint' | 'coordinate';
+
+interface FormalToolActionTarget {
+    key: FormalToolActionKey;
+    rect: RectLayout;
+    disabled?: boolean;
+}
+
+interface DailyTaskCardTarget {
+    rect: RectLayout;
+}
+
 const OVERLAY_RUNTIME_LABEL_NAMES = [
     'OverlayEyebrowLabel',
     'OverlayTitleLabel',
     'OverlayBodyLabel',
     'OverlayCtaLabel',
+    'OverlaySecondaryCtaLabel',
     'OverlaySunTitleLabel',
     'OverlaySunValueLabel',
     'OverlayCoinTitleLabel',
@@ -127,16 +175,26 @@ export class LevelSceneRoot extends Component {
     private levelMistakes = 0;
     private overlayState: OverlayState = 'none';
     private formalSettlement: FormalRewardSettlement | null = null;
+    private challengeSettlement: ChallengeSettlement | null = null;
+    private challengeState: ChallengeState | null = null;
+    private overlayActions: OverlayActionTarget[] = [];
+    private formalToolActions: FormalToolActionTarget[] = [];
+    private dailyTaskCardTarget: DailyTaskCardTarget | null = null;
+    private pendingGardenGuide = false;
     private message = '';
     private lastTutorialOverlayAnimationAt = 0;
     private lastInputDebug: Record<string, unknown> = {};
+    private inputHistoryDebug: Array<Record<string, unknown>> = [];
+    private inputDebugSequence = 0;
     private formalWinPending = false;
     private formalWinTimer: ReturnType<typeof setTimeout> | null = null;
+    private coordinatesEnabled = true;
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
         hasBoard: () => this.boardModel !== null,
         isOverlayActive: () => this.overlayState !== 'none' || this.formalWinPending,
-        handleOverlayTap: () => this.handleOverlayTap(),
+        handleOverlayTap: (event) => this.handleOverlayTap(event),
+        handleHudTap: (event) => this.handleHudTap(event),
         isTutorialSkipHit: (event) => this.isTutorialSkipHit(event),
         handleTutorialSkip: () => {
             markTutorialSkipped();
@@ -184,6 +242,19 @@ export class LevelSceneRoot extends Component {
     }
 
     update(): void {
+        if (
+            this.currentRoute?.source === 'challenge' &&
+            this.overlayState === 'none' &&
+            !this.formalWinPending &&
+            this.getChallengeRemainingSeconds() <= 0
+        ) {
+            this.overlayState = 'fail';
+            this.message = '\u8bd5\u70bc\u8d85\u65f6\u3002';
+            this.refreshHud();
+            this.syncDebugState();
+            return;
+        }
+
         if (this.overlayState !== 'tutorial-complete') {
             return;
         }
@@ -403,6 +474,8 @@ export class LevelSceneRoot extends Component {
     }
 
     private drawHudPanels(): void {
+        this.formalToolActions = [];
+        this.dailyTaskCardTarget = null;
         if (this.currentRoute?.source === 'tutorial') {
             const canvasTransform = this.canvasNode?.getComponent(UITransform);
             const canvasWidth = canvasTransform?.contentSize.width ?? 720;
@@ -422,7 +495,7 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
-        if (this.currentRoute?.source === 'main' && this.currentLevel) {
+        if ((this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') && this.currentLevel) {
             const progress = normalizeProgressionState(getProgressionState());
             const canvasTransform = this.canvasNode?.getComponent(UITransform);
             const canvasWidth = canvasTransform?.contentSize.width ?? 720;
@@ -446,8 +519,21 @@ export class LevelSceneRoot extends Component {
                 stamina: progress.stamina,
                 maxStamina: progress.maxStamina,
                 taskSummary: buildDailyTaskSummary(progress),
+                taskTitle: this.currentRoute.source === 'challenge' ? '\u8bd5\u70bc\u8ba1\u65f6' : undefined,
+                taskHeadline:
+                    this.currentRoute.source === 'challenge'
+                        ? `${formatLevelTimer(this.getChallengeRemainingSeconds())}  /  ${this.challengeState?.summary.bestStars ?? 0}\u661f\u6700\u4f73`
+                        : undefined,
+                taskDetail:
+                    this.currentRoute.source === 'challenge'
+                        ? `${this.challengeState?.summary.groupName ?? '\u8bd5\u70bc'} ${((this.challengeState?.summary.orderIndex ?? 0) + 1)}/${this.challengeState?.summary.totalCount ?? 1}`
+                        : undefined,
+                bottleHintText: this.getFormalBottleHintText(),
+                coordinatesEnabled: this.coordinatesEnabled,
                 ...buildMainLevelToolState(progress, progress.levelIndex),
             });
+            this.syncFormalToolTargets(layout, progress);
+            this.syncDailyTaskCardTarget(layout);
             return;
         }
 
@@ -505,6 +591,12 @@ export class LevelSceneRoot extends Component {
         progress =
             route.source === 'main'
                 ? applyMainLevelRuntimeInventory(progress, route.levelIndex)
+                : route.source === 'challenge'
+                  ? {
+                        ...progress,
+                        currentPage: 'challenge',
+                        levelMistakes: 0,
+                    }
                 : {
                       ...progress,
                       levelMistakes: 0,
@@ -514,26 +606,55 @@ export class LevelSceneRoot extends Component {
         this.currentLevel =
             route.source === 'tutorial'
                 ? getTutorialLevelDefinition(route.tutorialLevelIndex ?? 0)
-                : getMainLevelDefinition(route.levelIndex);
+                : route.source === 'challenge'
+                  ? getChallengeSourceLevel(route) ?? getMainLevelDefinition(route.levelIndex)
+                  : getMainLevelDefinition(route.levelIndex);
         this.tutorialFlow = route.source === 'tutorial' ? createTutorialFlow(route.tutorialLevelIndex ?? 0) : null;
+        this.challengeState =
+            route.source === 'challenge'
+                ? {
+                      startedAt: Date.now(),
+                      usedLamp: false,
+                      usedReveal: false,
+                      summary: buildChallengeRuntimeSummary(progress, route) ?? {
+                          groupId: route.challengeGroupId ?? '',
+                          groupName: '\u8bd5\u70bc',
+                          challengeLevelId: route.challengeLevelId ?? '',
+                          sourceLevelId: this.currentLevel?.levelId ?? '',
+                          orderIndex: route.challengeOrderIndex ?? 0,
+                          totalCount: 1,
+                          timeLimit: 180,
+                          time2Star: 120,
+                          time3Star: 75,
+                          bestStars: 0,
+                          groupStars: 0,
+                          totalStars: 3,
+                      },
+                  }
+                : null;
         this.boardModel = BoardModel.fromDefinition(toBoardDefinition(this.currentLevel));
         this.lives = progress.maxLives;
         this.sunshine = 0;
         this.levelMistakes = 0;
         this.overlayState = 'none';
+        this.overlayActions = [];
         this.clearPendingFormalWin();
         this.formalSettlement = null;
+        this.challengeSettlement = null;
+        this.pendingGardenGuide = false;
         this.applyRuntimeLayout();
         this.message =
             route.source === 'tutorial'
                 ? '\u53cc\u51fb\u627e\u5230\u82b1\u82b1\uff0c\u70b9\u51fb\u6807\u8bb0 X\u3002'
+                : route.source === 'challenge'
+                  ? '\u8ba1\u65f6\u8bd5\u70bc\uff1a\u53cc\u51fb\u627e\u82b1\uff0c\u5355\u51fb\u6807\u8bb0 X\u3002'
                 : '\u70b9\u51fb\u6807\u8bb0 X\uff0c\u53cc\u51fb\u786e\u8ba4\u82b1\u82b1\u3002';
         this.inputController.dispose();
 
         this.boardView?.bind(this.boardModel);
         this.boardView?.refresh();
 
-        if (route.source === 'main') {
+        if (route.source === 'main' || route.source === 'challenge') {
             this.playInitialSunReleases();
         }
 
@@ -574,15 +695,25 @@ export class LevelSceneRoot extends Component {
 
     private recordInputDebug(phase: string, event: EventTouch): void {
         const location = event.getUILocation();
-        const topLeft = this.getCanvasTopLeftTouchPoint(event);
+        const topLeftCandidates = this.getCanvasTopLeftTouchPoints(event);
+        const topLeft = topLeftCandidates[0] ?? null;
         this.lastInputDebug = {
+            seq: ++this.inputDebugSequence,
             phase,
             ui: { x: Math.round(location.x), y: Math.round(location.y) },
             topLeft: topLeft ? { x: Math.round(topLeft.x), y: Math.round(topLeft.y) } : null,
+            topLeftCandidates: topLeftCandidates.map((point) => ({
+                x: Math.round(point.x),
+                y: Math.round(point.y),
+            })),
             skipHit: this.isTutorialSkipHit(event),
             primaryHit: this.isTutorialPrimaryButtonHit(event),
             cellHit: this.findCellAtTouch(event),
         };
+        this.inputHistoryDebug.push(this.lastInputDebug);
+        if (this.inputHistoryDebug.length > 12) {
+            this.inputHistoryDebug.splice(0, this.inputHistoryDebug.length - 12);
+        }
         this.syncDebugState();
     }
 
@@ -601,10 +732,13 @@ export class LevelSceneRoot extends Component {
             message: this.message,
             progression: {
                 levelIndex: progress.levelIndex,
+                currentPage: progress.currentPage,
+                pendingGardenGuide: this.pendingGardenGuide,
                 unlockedLevelCount: progress.unlockedLevelCount,
                 coins: progress.coins,
                 stamina: progress.stamina,
                 maxStamina: progress.maxStamina,
+                lives: this.lives,
                 totalSunshine: progress.totalSunshine,
                 lifetimeSunshine: progress.lifetimeSunshine,
                 bottleSunshine: progress.totalSunshine + this.sunshine,
@@ -614,7 +748,21 @@ export class LevelSceneRoot extends Component {
                 dailyTaskSummary: buildDailyTaskSummary(progress),
                 toolState: buildMainLevelToolState(progress, progress.levelIndex),
             },
+            challenge: this.challengeState
+                ? {
+                      elapsedMs: Math.max(0, Date.now() - this.challengeState.startedAt),
+                      remainingSeconds: this.getChallengeRemainingSeconds(),
+                      settlement: this.challengeSettlement,
+                      summary: this.challengeState.summary,
+                  }
+                : null,
             touchTargets: this.getDebugTouchTargets(),
+            overlayActions: this.overlayActions.map((action) => ({
+                key: action.key,
+                label: action.label,
+                rect: action.rect,
+                primary: action.primary,
+            })),
             board: this.boardModel
                 ? {
                       rows: this.boardModel.rows,
@@ -625,6 +773,7 @@ export class LevelSceneRoot extends Component {
                   }
                 : null,
             lastInput: this.lastInputDebug,
+            inputHistory: this.inputHistoryDebug,
         };
     }
 
@@ -684,30 +833,181 @@ export class LevelSceneRoot extends Component {
                       height: Math.round(tutorialLayout.primaryButton.height),
                   }
                 : null,
+            bottleShortcut: this.getFormalBottlePrimaryRect(),
+            bottleShortcutMode: this.getFormalBottleShortcutMode(),
             boardRect,
             cells,
         };
     }
 
-    private getCanvasLocalTouchPoint(event: EventTouch): Vec3 | null {
-        return getCanvasLocalTouchPointModel(this.canvasNode?.getComponent(UITransform) ?? null, event);
+    private getCanvasTopLeftTouchPoint(event: EventTouch): { x: number; y: number } | null {
+        return this.getCanvasTopLeftTouchPoints(event)[0] ?? null;
     }
 
-    private getCanvasTopLeftTouchPoint(event: EventTouch): { x: number; y: number } | null {
-        const canvasTransform = this.canvasNode?.getComponent(UITransform);
-        const canvasPoint = this.getCanvasLocalTouchPoint(event);
-        if (!canvasTransform || !canvasPoint) {
-            return null;
-        }
-
-        return {
-            x: canvasPoint.x + canvasTransform.contentSize.width / 2,
-            y: canvasTransform.contentSize.height / 2 - canvasPoint.y,
-        };
+    private getCanvasTopLeftTouchPoints(event: EventTouch): Array<{ x: number; y: number }> {
+        return getCanvasTopLeftTouchPointsModel(this.canvasNode?.getComponent(UITransform) ?? null, event);
     }
 
     private isTouchInsideCanvasRect(event: EventTouch, rect: RectLayout): boolean {
         return isTouchInsideCanvasRectModel(this.canvasNode?.getComponent(UITransform) ?? null, event, rect);
+    }
+
+    private handleHudTap(event: EventTouch): boolean {
+        const toolTarget = this.findFormalToolHit(event);
+        if (toolTarget) {
+            return this.handleFormalToolTap(toolTarget.key, !!toolTarget.disabled);
+        }
+
+        if (
+            this.dailyTaskCardTarget &&
+            this.overlayState === 'none' &&
+            !this.formalWinPending &&
+            this.isTouchInsideCanvasRect(event, this.dailyTaskCardTarget.rect)
+        ) {
+            this.openDailyTaskOverlay();
+            return true;
+        }
+
+        const bottleRect = this.getFormalBottlePrimaryRect();
+        if (!bottleRect || !this.isTouchInsideCanvasRect(event, bottleRect)) {
+            return false;
+        }
+
+        const shortcutMode = this.getFormalBottleShortcutMode();
+        if (shortcutMode === 'garden') {
+            patchProgressionState({
+                currentPage: 'garden',
+            });
+            openHomeScene();
+            return true;
+        }
+
+        if (shortcutMode === 'home') {
+            patchProgressionState({
+                currentPage: this.currentRoute?.source === 'challenge' ? 'challenge' : 'home',
+            });
+            openHomeScene();
+            return true;
+        }
+
+        return false;
+    }
+
+    private syncDailyTaskCardTarget(layout: FormalRuntimeLayout): void {
+        const gap = 12 * layout.scale;
+        const cardWidth = (layout.bottle.width - gap) / 2;
+        this.dailyTaskCardTarget = {
+            rect: {
+                x: Math.round(layout.bottle.x + cardWidth + gap),
+                y: Math.round(layout.bottle.y + 4 * layout.scale),
+                width: Math.round(cardWidth),
+                height: Math.round(62 * layout.scale),
+            },
+        };
+    }
+
+    private syncFormalToolTargets(layout: FormalRuntimeLayout, progress = normalizeProgressionState(getProgressionState())): void {
+        const utilitySize = 54 * layout.scale;
+        const buttonWidth = Math.min(86 * layout.scale, (layout.tools.width - utilitySize * 2 - 42 * layout.scale) / 2);
+        const gap = (layout.tools.width - utilitySize * 2 - buttonWidth * 2) / 3;
+        const startX = layout.tools.x;
+        const topY = layout.tools.y;
+        const revealX = startX + utilitySize + gap;
+        const hintX = revealX + buttonWidth + gap;
+        const coordX = hintX + buttonWidth + gap;
+        const utilityTop = topY + 8 * layout.scale;
+        const revealLocked = !buildMainLevelToolState(progress, progress.levelIndex).revealLocked ? false : true;
+
+        this.formalToolActions = [
+            {
+                key: 'clear',
+                rect: {
+                    x: Math.round(startX),
+                    y: Math.round(utilityTop),
+                    width: Math.round(utilitySize),
+                    height: Math.round(utilitySize + 32 * layout.scale),
+                },
+            },
+            {
+                key: 'reveal',
+                rect: {
+                    x: Math.round(revealX),
+                    y: Math.round(topY),
+                    width: Math.round(buttonWidth),
+                    height: Math.round(100 * layout.scale),
+                },
+                disabled: revealLocked || progress.revealStock <= 0,
+            },
+            {
+                key: 'hint',
+                rect: {
+                    x: Math.round(hintX),
+                    y: Math.round(topY),
+                    width: Math.round(buttonWidth),
+                    height: Math.round(100 * layout.scale),
+                },
+                disabled: progress.hintStock <= 0,
+            },
+            {
+                key: 'coordinate',
+                rect: {
+                    x: Math.round(coordX),
+                    y: Math.round(utilityTop),
+                    width: Math.round(utilitySize),
+                    height: Math.round(utilitySize + 32 * layout.scale),
+                },
+            },
+        ];
+    }
+
+    private findFormalToolHit(event: EventTouch): FormalToolActionTarget | null {
+        if (this.formalToolActions.length === 0) {
+            return null;
+        }
+        for (const target of this.formalToolActions) {
+            if (this.isTouchInsideCanvasRect(event, target.rect)) {
+                return target;
+            }
+        }
+        return null;
+    }
+
+    private handleFormalToolTap(key: FormalToolActionKey, disabled: boolean): boolean {
+        if (!this.boardModel || this.currentRoute?.source === 'tutorial' || this.overlayState !== 'none' || this.formalWinPending) {
+            return false;
+        }
+
+        if (key === 'clear') {
+            this.clearCurrentBoard();
+            return true;
+        }
+        if (key === 'coordinate') {
+            this.coordinatesEnabled = !this.coordinatesEnabled;
+            this.boardModel.showCoordinates = this.coordinatesEnabled;
+            this.message = this.coordinatesEnabled ? '\u5df2\u663e\u793a\u68cb\u76d8\u5750\u6807\u3002' : '\u5df2\u9690\u85cf\u68cb\u76d8\u5750\u6807\u3002';
+            this.refreshBoardAndHud();
+            return true;
+        }
+        if (disabled) {
+            if (key === 'reveal') {
+                this.message = buildMainLevelToolState(normalizeProgressionState(getProgressionState()), getProgressionState().levelIndex).revealLocked
+                    ? '\u76f4\u663e\u9053\u5177\u7b2c 4 \u5173\u89e3\u9501\u3002'
+                    : '\u5f53\u524d\u6ca1\u6709\u53ef\u7528\u76f4\u663e\u6b21\u6570\u3002';
+            } else if (key === 'hint') {
+                this.message = '\u5f53\u524d\u6ca1\u6709\u53ef\u7528\u706f\u6ce1\u6b21\u6570\u3002';
+            }
+            this.refreshHud();
+            return true;
+        }
+        if (key === 'hint') {
+            this.useHintLamp();
+            return true;
+        }
+        if (key === 'reveal') {
+            this.useRevealFlower();
+            return true;
+        }
+        return false;
     }
 
     private isTutorialSkipHit(event: EventTouch): boolean {
@@ -747,6 +1047,43 @@ export class LevelSceneRoot extends Component {
         return layout ? this.isTouchInsideCanvasRect(event, layout.primaryButton) : false;
     }
 
+    private getFormalBottleHintText(): string {
+        return '\u53bb\u82b1\u623f';
+    }
+
+    private getFormalBottleShortcutMode(): 'garden' | 'home' | null {
+        if (this.currentRoute?.source !== 'main' && this.currentRoute?.source !== 'challenge') {
+            return null;
+        }
+        return 'garden';
+    }
+
+    private getFormalBottlePrimaryRect(): RectLayout | null {
+        if ((this.currentRoute?.source !== 'main' && this.currentRoute?.source !== 'challenge') || !this.currentLevel) {
+            return null;
+        }
+
+        const canvasTransform = this.canvasNode?.getComponent(UITransform);
+        if (!canvasTransform) {
+            return null;
+        }
+
+        const layout = this.buildFormalRuntimeLayout(
+            canvasTransform.contentSize.width,
+            canvasTransform.contentSize.height,
+            this.currentLevel.board.rows,
+            this.currentLevel.board.cols,
+        );
+        const gap = 12 * layout.scale;
+        const cardWidth = (layout.bottle.width - gap) / 2;
+        return {
+            x: Math.round(layout.bottle.x),
+            y: Math.round(layout.bottle.y + 4 * layout.scale),
+            width: Math.round(cardWidth),
+            height: Math.round(62 * layout.scale),
+        };
+    }
+
     private toggleBlocked(row: number, col: number, forcedValue?: boolean, updateMessage = true): void {
         if (!this.boardModel) {
             return;
@@ -759,6 +1096,7 @@ export class LevelSceneRoot extends Component {
 
         const nextBlocked = typeof forcedValue === 'boolean' ? forcedValue : cell.state !== 'blocked';
         this.boardModel.setCellState(row, col, nextBlocked ? 'blocked' : 'empty');
+        this.guideLayer?.setGuideConfig(null);
         if (updateMessage) {
             this.message = nextBlocked ? '\u5df2\u6807\u8bb0 X\u3002' : '\u5df2\u53d6\u6d88 X\u3002';
         }
@@ -792,12 +1130,13 @@ export class LevelSceneRoot extends Component {
         }
 
         this.boardModel.setCellState(row, col, 'flower');
+        this.guideLayer?.setGuideConfig(null);
         this.message = '\u627e\u5230\u4e00\u6735\u82b1\u3002';
         this.advanceTutorialFlow();
         this.refreshBoardAndHud();
         this.boardView?.triggerFlowerBloom(row, col);
 
-        if (this.currentRoute?.source === 'main') {
+        if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
             this.playSunRelease(row, col);
         }
 
@@ -832,7 +1171,7 @@ export class LevelSceneRoot extends Component {
     }
 
     private scheduleFormalWinSettlement(): void {
-        if (this.formalWinPending || this.overlayState === 'win') {
+        if (this.formalWinPending || this.overlayState === 'win' || this.overlayState === 'challenge-win') {
             return;
         }
 
@@ -841,11 +1180,15 @@ export class LevelSceneRoot extends Component {
         this.formalWinTimer = setTimeout(() => {
             this.formalWinTimer = null;
             this.formalWinPending = false;
-            if (this.currentRoute?.source !== 'main' || !this.boardModel || !BoardRules.isSolved(this.boardModel)) {
+            if ((this.currentRoute?.source !== 'main' && this.currentRoute?.source !== 'challenge') || !this.boardModel || !BoardRules.isSolved(this.boardModel)) {
                 this.syncDebugState();
                 return;
             }
-            this.completeFormalWin();
+            if (this.currentRoute?.source === 'challenge') {
+                this.completeChallengeWin();
+            } else {
+                this.completeFormalWin();
+            }
         }, FORMAL_WIN_SETTLEMENT_DELAY_MS);
     }
 
@@ -872,10 +1215,31 @@ export class LevelSceneRoot extends Component {
         const nextProgress = applyMainLevelSettlement(progress, this.currentLevel, this.levelMistakes);
         setProgressionState(nextProgress);
         this.sunshine = 0;
-        if (chapter && shouldForceGardenGuide(nextProgress, chapter.id, levelIndexInChapter)) {
-            patchProgressionState({ gardenGuideLevel5Shown: true });
+        this.pendingGardenGuide = !!(chapter && shouldForceGardenGuide(nextProgress, chapter.id, levelIndexInChapter));
+
+        this.refreshHud();
+        this.syncDebugState();
+    }
+
+    private completeChallengeWin(): void {
+        if (this.overlayState === 'challenge-win' || !this.currentRoute || !this.challengeState) {
+            return;
         }
 
+        const settlementResult = applyChallengeSettlement(
+            getProgressionState(),
+            this.currentRoute,
+            Math.max(0, Date.now() - this.challengeState.startedAt),
+            this.challengeState.usedLamp,
+            this.challengeState.usedReveal,
+        );
+        if (!settlementResult) {
+            return;
+        }
+
+        this.overlayState = 'challenge-win';
+        this.challengeSettlement = settlementResult.settlement;
+        setProgressionState(settlementResult.nextProgress);
         this.refreshHud();
         this.syncDebugState();
     }
@@ -888,37 +1252,215 @@ export class LevelSceneRoot extends Component {
         this.formalWinPending = false;
     }
 
-    private handleOverlayTap(): void {
-        if (this.overlayState === 'fail') {
-            this.loadCurrentRoute();
+    public handleOverlayTap(event?: EventTouch): void {
+        const action = event ? this.findOverlayActionAtTouch(event) ?? this.getDefaultOverlayAction() : this.getDefaultOverlayAction();
+        this.handleOverlayAction(action);
+    }
+
+    public handleOverlayAction(action?: OverlayActionKey | null): void {
+        const targetAction = action ?? this.getDefaultOverlayAction();
+        if (!targetAction) {
             return;
         }
 
-        if (this.overlayState === 'tutorial-complete') {
+        if (targetAction === 'tutorial-continue') {
             markTutorialCompleted();
             this.loadCurrentRoute();
             return;
         }
 
-        if (this.overlayState === 'win') {
-            const progress = getProgressionState();
-            const normalized = normalizeProgressionState(progress);
-            if (normalized.stamina < MAIN_LEVEL_STAMINA_COST) {
-                patchProgressionState({
-                    currentPage: 'home',
-                });
-                openHomeScene();
-                return;
-            }
-            const nextLevelIndex = progress.levelIndex + 1 >= getMainLevelCount() ? 0 : progress.levelIndex + 1;
-            patchProgressionState({
-                currentPage: 'level',
-                levelIndex: nextLevelIndex,
-                unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(getMainLevelCount(), progress.levelIndex + 2)),
-                stamina: Math.max(0, normalized.stamina - MAIN_LEVEL_STAMINA_COST),
-            });
-            this.loadCurrentRoute();
+        if (targetAction === 'formal-rewarded') {
+            this.claimFormalRewardedCoins();
+            return;
         }
+
+        if (targetAction === 'formal-next') {
+            this.advanceFromFormalWin();
+            return;
+        }
+
+        if (targetAction === 'challenge-return') {
+            patchProgressionState({
+                currentPage: 'challenge',
+            });
+            openHomeScene();
+            return;
+        }
+
+        if (targetAction === 'daily-task-claim') {
+            this.claimDailyTaskOverlayRewards();
+            return;
+        }
+
+        if (targetAction === 'daily-task-close') {
+            this.closeDailyTaskOverlay();
+            return;
+        }
+
+        if (targetAction === 'fail-revive') {
+            this.reviveFromFailOverlay();
+            return;
+        }
+
+        this.loadCurrentRoute();
+    }
+
+    private getDefaultOverlayAction(): OverlayActionKey | null {
+        if (this.overlayState === 'tutorial-complete') {
+            return 'tutorial-continue';
+        }
+        if (this.overlayState === 'win') {
+            return 'formal-next';
+        }
+        if (this.overlayState === 'challenge-win') {
+            return 'challenge-return';
+        }
+        if (this.overlayState === 'daily-task') {
+            return 'daily-task-close';
+        }
+        if (this.overlayState === 'fail') {
+            return 'fail-retry';
+        }
+        return null;
+    }
+
+    private findOverlayActionAtTouch(event: EventTouch): OverlayActionKey | null {
+        const touchPoint = this.getCanvasTopLeftTouchPoint(event);
+        if (!touchPoint) {
+            return null;
+        }
+        const action = this.overlayActions.find(
+            (entry) =>
+                touchPoint.x >= entry.rect.x &&
+                touchPoint.x <= entry.rect.x + entry.rect.width &&
+                touchPoint.y >= entry.rect.y &&
+                touchPoint.y <= entry.rect.y + entry.rect.height,
+        );
+        return action?.key ?? null;
+    }
+
+    private advanceFromFormalWin(): void {
+        if (this.overlayState !== 'win') {
+            return;
+        }
+
+        if (this.pendingGardenGuide) {
+            patchProgressionState({
+                currentPage: 'garden',
+                gardenGuideLevel5Shown: true,
+            });
+            this.pendingGardenGuide = false;
+            openHomeScene();
+            return;
+        }
+
+        const progress = getProgressionState();
+        const normalized = normalizeProgressionState(progress);
+        if (normalized.stamina < MAIN_LEVEL_STAMINA_COST) {
+            patchProgressionState({
+                currentPage: 'home',
+            });
+            openHomeScene();
+            return;
+        }
+
+        const nextLevelIndex = progress.levelIndex + 1 >= getMainLevelCount() ? 0 : progress.levelIndex + 1;
+        patchProgressionState({
+            currentPage: 'level',
+            levelIndex: nextLevelIndex,
+            unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(getMainLevelCount(), progress.levelIndex + 2)),
+            stamina: Math.max(0, normalized.stamina - MAIN_LEVEL_STAMINA_COST),
+        });
+        this.loadCurrentRoute();
+    }
+
+    private claimFormalRewardedCoins(): void {
+        if (this.overlayState !== 'win' || !this.currentLevel) {
+            return;
+        }
+        void this.claimFormalRewardedCoinsAsync();
+    }
+
+    private reviveFromFailOverlay(): void {
+        if (this.overlayState !== 'fail' || this.currentRoute?.source === 'challenge') {
+            return;
+        }
+        void this.reviveFromFailOverlayAsync();
+    }
+
+    private async claimFormalRewardedCoinsAsync(): Promise<void> {
+        const rewardResult = await runRewardedPlacement('win-rewarded-coins');
+        trackPlatformEvent('formal_rewarded_claim', { source: rewardResult.source, success: rewardResult.success ? 1 : 0 });
+        if (rewardResult.success && this.currentLevel) {
+            const extraCoin = Math.max(0, this.currentLevel.coinReward ?? 0) * Math.max(0, getRewardedCoinMultiplier() - 1);
+            if (extraCoin > 0) {
+                patchProgressionState({
+                    coins: getProgressionState().coins + extraCoin,
+                });
+            }
+        }
+        this.message = rewardResult.message;
+        this.advanceFromFormalWin();
+    }
+
+    private async reviveFromFailOverlayAsync(): Promise<void> {
+        const rewardResult = await runRewardedPlacement('fail-revive-life');
+        trackPlatformEvent('fail_revive_claim', { source: rewardResult.source, success: rewardResult.success ? 1 : 0 });
+        if (!rewardResult.success) {
+            this.message = rewardResult.message;
+            this.refreshHud();
+            this.syncDebugState();
+            return;
+        }
+
+        const maxLives = normalizeProgressionState(getProgressionState()).maxLives;
+        this.lives = Math.min(maxLives, this.lives + getRewardedReviveLife());
+        this.overlayState = 'none';
+        this.message = rewardResult.message;
+        this.refreshHud();
+        this.syncDebugState();
+    }
+
+    private openDailyTaskOverlay(): void {
+        if (this.currentRoute?.source !== 'main' || this.overlayState !== 'none' || this.formalWinPending) {
+            return;
+        }
+        this.overlayState = 'daily-task';
+        this.refreshHud();
+        this.syncDebugState();
+    }
+
+    private closeDailyTaskOverlay(): void {
+        if (this.overlayState !== 'daily-task') {
+            return;
+        }
+        this.overlayState = 'none';
+        this.refreshHud();
+        this.syncDebugState();
+    }
+
+    private claimDailyTaskOverlayRewards(): void {
+        if (this.overlayState !== 'daily-task') {
+            return;
+        }
+        const progress = normalizeProgressionState(getProgressionState());
+        const reward = getClaimableDailyReward(progress);
+        if (reward.count <= 0) {
+            this.message = '今日任务还没有可领取奖励。';
+            this.overlayState = 'none';
+            this.refreshHud();
+            this.syncDebugState();
+            return;
+        }
+        const next = claimDailyTaskRewards(progress);
+        setProgressionState(next);
+        this.message =
+            `领取今日奖励：阳光 +${reward.rewardSun}` +
+            (reward.rewardCoin ? `，金币 +${reward.rewardCoin}` : '') +
+            (reward.rewardStamina ? `，体力 +${reward.rewardStamina}` : '');
+        this.overlayState = 'none';
+        this.refreshHud();
+        this.syncDebugState();
     }
 
     private playInitialSunReleases(): void {
@@ -929,6 +1471,134 @@ export class LevelSceneRoot extends Component {
         this.currentLevel.preset.flowers.forEach((flower, index) => {
             this.playSunRelease(flower.row, flower.col, index * 130);
         });
+    }
+
+    private clearCurrentBoard(): void {
+        if (!this.currentLevel) {
+            return;
+        }
+
+        this.clearPendingFormalWin();
+        this.formalWinPending = false;
+        this.overlayState = 'none';
+        this.sunshine = 0;
+        this.message = '\u5df2\u6e05\u7a7a\u68cb\u76d8\u3002';
+        this.boardModel = BoardModel.fromDefinition(toBoardDefinition(this.currentLevel));
+        this.boardModel.showCoordinates = this.coordinatesEnabled;
+        this.boardView?.bind(this.boardModel);
+        this.guideLayer?.bind(this.boardModel);
+        this.guideLayer?.setGuideConfig(null);
+        this.refreshBoardAndHud();
+        if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
+            this.playInitialSunReleases();
+        }
+    }
+
+    private useHintLamp(): void {
+        if (!this.boardModel || !this.currentLevel) {
+            return;
+        }
+
+        const progress = normalizeProgressionState(getProgressionState());
+        if (progress.hintStock <= 0) {
+            this.message = '\u5f53\u524d\u6ca1\u6709\u53ef\u7528\u706f\u6ce1\u6b21\u6570\u3002';
+            this.refreshHud();
+            return;
+        }
+
+        const uniqueTargets = new Map<string, { row: number; col: number }>();
+        for (const flower of this.currentLevel.solution.flowers) {
+            const solutionCell = this.boardModel.getCell(flower.row, flower.col);
+            if (solutionCell.state !== 'flower') {
+                continue;
+            }
+
+            for (let col = 0; col < this.boardModel.cols; col += 1) {
+                if (col === flower.col) {
+                    continue;
+                }
+                const cell = this.boardModel.getCell(flower.row, col);
+                if (cell.state !== 'flower') {
+                    uniqueTargets.set(`${flower.row},${col}`, { row: flower.row, col });
+                }
+            }
+
+            for (let row = 0; row < this.boardModel.rows; row += 1) {
+                if (row === flower.row) {
+                    continue;
+                }
+                const cell = this.boardModel.getCell(row, flower.col);
+                if (cell.state !== 'flower') {
+                    uniqueTargets.set(`${row},${flower.col}`, { row, col: flower.col });
+                }
+            }
+        }
+
+        const targets = Array.from(uniqueTargets.values());
+        if (targets.length === 0) {
+            this.message = '\u5f53\u524d\u6ca1\u6709\u53ef\u7ee7\u7eed\u6392\u9664\u7684\u683c\u5b50\u3002';
+            this.refreshHud();
+            return;
+        }
+
+        patchProgressionState({
+            hintStock: Math.max(0, progress.hintStock - 1),
+        });
+        if (this.challengeState) {
+            this.challengeState.usedLamp = true;
+        }
+        this.guideLayer?.setGuideConfig({
+            focusCells: targets,
+            pulseCells: targets,
+        });
+        this.message = `\u706f\u6ce1\u63d0\u793a\uff1a\u5df2\u6807\u51fa ${targets.length} \u4e2a\u53ef\u7ee7\u7eed\u6309\u884c\u5217\u89c4\u5219\u6392\u9664\u7684\u683c\u5b50\u3002`;
+        this.refreshHud();
+    }
+
+    private useRevealFlower(): void {
+        if (!this.boardModel || !this.currentLevel) {
+            return;
+        }
+
+        const progress = normalizeProgressionState(getProgressionState());
+        const toolState = buildMainLevelToolState(progress, progress.levelIndex);
+        if (toolState.revealLocked) {
+            this.message = '\u76f4\u663e\u9053\u5177\u7b2c 4 \u5173\u89e3\u9501\u3002';
+            this.refreshHud();
+            return;
+        }
+        if (progress.revealStock <= 0) {
+            this.message = '\u5f53\u524d\u6ca1\u6709\u53ef\u7528\u76f4\u663e\u6b21\u6570\u3002';
+            this.refreshHud();
+            return;
+        }
+
+        const target = this.currentLevel.solution.flowers.find((flower) => this.boardModel?.getCell(flower.row, flower.col).state !== 'flower') ?? null;
+        if (!target) {
+            this.message = '\u5f53\u524d\u6ca1\u6709\u53ef\u76f4\u663e\u7684\u82b1\u4f4d\u3002';
+            this.refreshHud();
+            return;
+        }
+
+        patchProgressionState({
+            revealStock: Math.max(0, progress.revealStock - 1),
+        });
+        if (this.challengeState) {
+            this.challengeState.usedReveal = true;
+        }
+
+        this.boardModel.setCellState(target.row, target.col, 'flower');
+        this.boardView?.triggerFlowerBloom(target.row, target.col);
+        this.guideLayer?.setGuideConfig({
+            focusCells: [{ row: target.row, col: target.col }],
+            pulseCells: [{ row: target.row, col: target.col }],
+        });
+        if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
+            this.playSunRelease(target.row, target.col);
+        }
+        this.message = '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
+        this.refreshBoardAndHud();
+        this.checkWin();
     }
 
     private playSunRelease(row: number, col: number, delayMs = 0): void {
@@ -958,7 +1628,7 @@ export class LevelSceneRoot extends Component {
     }
 
     private getBottleTargetWorld(): Vec3 | null {
-        if (this.currentRoute?.source === 'main' && this.currentLevel && this.canvasNode) {
+        if ((this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') && this.currentLevel && this.canvasNode) {
             const canvasTransform = this.canvasNode.getComponent(UITransform);
             if (!canvasTransform) {
                 return null;
@@ -996,8 +1666,8 @@ export class LevelSceneRoot extends Component {
 
         const layout = this.getBoardLayout();
         const canvasTransform = this.canvasNode?.getComponent(UITransform);
-        const touchPoint = this.getCanvasTopLeftTouchPoint(event);
-        if (!layout || !canvasTransform || !touchPoint) {
+        const touchPoints = this.getCanvasTopLeftTouchPoints(event);
+        if (!layout || !canvasTransform || touchPoints.length === 0) {
             return null;
         }
 
@@ -1006,17 +1676,19 @@ export class LevelSceneRoot extends Component {
         const gridLeft = boardCenterCanvas.x + canvasTransform.contentSize.width / 2 + layout.startX;
         const gridTop = canvasTransform.contentSize.height / 2 - boardCenterCanvas.y - layout.startY;
 
-        for (let row = 0; row < this.boardModel.rows; row += 1) {
-            for (let col = 0; col < this.boardModel.cols; col += 1) {
-                const x = gridLeft + col * (layout.cellSize + layout.gap);
-                const y = gridTop + row * (layout.cellSize + layout.gap);
-                if (
-                    touchPoint.x >= x &&
-                    touchPoint.x <= x + layout.cellSize &&
-                    touchPoint.y >= y &&
-                    touchPoint.y <= y + layout.cellSize
-                ) {
-                    return { row, col };
+        for (const touchPoint of touchPoints) {
+            for (let row = 0; row < this.boardModel.rows; row += 1) {
+                for (let col = 0; col < this.boardModel.cols; col += 1) {
+                    const x = gridLeft + col * (layout.cellSize + layout.gap);
+                    const y = gridTop + row * (layout.cellSize + layout.gap);
+                    if (
+                        touchPoint.x >= x &&
+                        touchPoint.x <= x + layout.cellSize &&
+                        touchPoint.y >= y &&
+                        touchPoint.y <= y + layout.cellSize
+                    ) {
+                        return { row, col };
+                    }
                 }
             }
         }
@@ -1133,7 +1805,15 @@ export class LevelSceneRoot extends Component {
             const progress = normalizeProgressionState(getProgressionState());
             const chapter = resolveChapterForLevelIndex(progress.levelIndex);
             const remainingFlowers = Math.max(0, (this.currentLevel?.solution.flowers.length ?? 0) - this.boardModel.countFlowers());
-            const mainHud = buildMainHudText(progress.levelIndex, chapter?.name ?? '\u6668\u5149\u5c0f\u9662', remainingFlowers);
+            const displayLevelIndex =
+                this.currentRoute.source === 'challenge'
+                    ? this.challengeState?.summary.orderIndex ?? 0
+                    : progress.levelIndex;
+            const displayChapterName =
+                this.currentRoute.source === 'challenge'
+                    ? this.challengeState?.summary.groupName ?? '\u6668\u5149\u8bd5\u70bc'
+                    : chapter?.name ?? '\u6668\u5149\u5c0f\u9662';
+            const mainHud = buildMainHudText(displayLevelIndex, displayChapterName, remainingFlowers);
             this.headerLabel && (this.headerLabel.string = mainHud.header);
             this.chapterLabel && (this.chapterLabel.string = '');
             this.ruleLabel && (this.ruleLabel.string = '');
@@ -1166,11 +1846,13 @@ export class LevelSceneRoot extends Component {
         const graphics = this.overlayRoot.getComponent(Graphics) ?? this.overlayRoot.addComponent(Graphics);
         graphics.clear();
         this.hideOverlayRuntimeLabels();
+        this.overlayActions = [];
 
         if (!active) {
             if (this.statusLabel) {
                 this.statusLabel.node.active = false;
             }
+            this.syncDebugState();
             return;
         }
 
@@ -1192,7 +1874,18 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (this.overlayState === 'challenge-win') {
+            this.drawChallengeWinOverlay(graphics, width);
+            return;
+        }
+
+        if (this.overlayState === 'daily-task') {
+            this.drawDailyTaskOverlay(graphics, width);
+            return;
+        }
+
         this.drawFailOverlay(graphics, width);
+        this.syncDebugState();
     }
 
     private drawTutorialCompleteOverlay(graphics: Graphics, width: number): void {
@@ -1200,6 +1893,7 @@ export class LevelSceneRoot extends Component {
         const cardHeight = 508;
         const cardX = -cardWidth / 2;
         const cardY = -cardHeight / 2 + 16;
+        const ctaRect = { x: cardX + (cardWidth - 244) / 2, y: cardY + 44, width: 244, height: 58 };
         this.drawPrototypeTutorialCard(graphics, cardX, cardY, cardWidth, cardHeight);
         this.drawOverlayFlower(graphics, 0, cardY + cardHeight - 154, 230);
 
@@ -1217,7 +1911,8 @@ export class LevelSceneRoot extends Component {
             false,
             new Color(84, 72, 61, 255),
         );
-        this.drawPrototypeTutorialCta(graphics, cardX + (cardWidth - 244) / 2, cardY + 44, 244, 58, '\u8fdb\u5165\u5173\u5361');
+        this.drawPrototypeTutorialCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u8fdb\u5165\u5173\u5361');
+        this.registerOverlayAction('tutorial-continue', '\u8fdb\u5165\u5173\u5361', ctaRect, true);
     }
 
     private drawFormalWinOverlay(graphics: Graphics, width: number): void {
@@ -1261,7 +1956,62 @@ export class LevelSceneRoot extends Component {
             62,
             new Color(244, 142, 166, 255),
         );
-        this.drawOverlayCta(graphics, cardX + 54, cardY + 34, cardWidth - 108, 52, this.getFormalWinCtaLabel());
+        const buttonGap = 14;
+        const buttonWidth = (cardWidth - 108 - buttonGap) / 2;
+        const rewardedRect = { x: cardX + 54, y: cardY + 34, width: buttonWidth, height: 52 };
+        const nextRect = { x: rewardedRect.x + buttonWidth + buttonGap, y: cardY + 34, width: buttonWidth, height: 52 };
+        this.drawOverlayCta(graphics, rewardedRect.x, rewardedRect.y, rewardedRect.width, rewardedRect.height, '3\u500d\u91d1\u5e01');
+        this.drawOverlayGhostCta(graphics, nextRect.x, nextRect.y, nextRect.width, nextRect.height, this.getFormalWinCtaLabel());
+        this.registerOverlayAction('formal-rewarded', '3\u500d\u91d1\u5e01', rewardedRect, true);
+        this.registerOverlayAction('formal-next', this.getFormalWinCtaLabel(), nextRect, false);
+    }
+
+    private drawChallengeWinOverlay(graphics: Graphics, width: number): void {
+        const summary = this.challengeState?.summary;
+        const settlement = this.challengeSettlement;
+        const cardWidth = Math.min(width - 72, 510);
+        const cardHeight = 442;
+        const cardX = -cardWidth / 2;
+        const cardY = -cardHeight / 2 + 20;
+        this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
+
+        this.setOverlayLabel('OverlayEyebrowLabel', '\u8bd5\u70bc\u901a\u5173', -(cardWidth - 84) / 2, cardY + cardHeight - 46, cardWidth - 84, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.drawOverlayFlower(graphics, 0, cardY + cardHeight - 124, 132);
+        this.setOverlayLabel('OverlayTitleLabel', `${settlement?.stars ?? 0} \u661f\u901a\u5173`, -(cardWidth - 72) / 2, cardY + cardHeight - 202, cardWidth - 72, 38, 30, 38, true, new Color(78, 62, 48, 255));
+        this.setOverlayLabel(
+            'OverlayBodyLabel',
+            `${summary?.groupName ?? '\u8bd5\u70bc'} ${((summary?.orderIndex ?? 0) + 1)}/${summary?.totalCount ?? 1}\n\u672c\u7ec4\u603b\u661f ${(settlement?.totalStarsAfter ?? summary?.groupStars ?? 0)}/${summary?.totalStars ?? 0}`,
+            -(cardWidth - 86) / 2,
+            cardY + cardHeight - 246,
+            cardWidth - 86,
+            44,
+            18,
+            24,
+            false,
+            new Color(137, 121, 101, 255),
+        );
+
+        const rewardPanelX = cardX + 42;
+        const rewardPanelY = cardY + 106;
+        const rewardPanelWidth = cardWidth - 84;
+        const rewardPanelHeight = 88;
+        graphics.fillColor = new Color(255, 248, 238, 238);
+        graphics.roundRect(rewardPanelX, rewardPanelY, rewardPanelWidth, rewardPanelHeight, 24);
+        graphics.fill();
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(231, 217, 197, 210);
+        graphics.roundRect(rewardPanelX + 0.5, rewardPanelY + 0.5, rewardPanelWidth - 1, rewardPanelHeight - 1, 24);
+        graphics.stroke();
+
+        const chipGap = 12;
+        const chipWidth = (rewardPanelWidth - 34 - chipGap * 2) / 3;
+        const chipY = rewardPanelY + 13;
+        this.drawRewardChip(graphics, 'OverlaySun', '\u672c\u6b21\u661f\u7ea7', `${settlement?.stars ?? 0}`, rewardPanelX + 17, chipY, chipWidth, 62, new Color(255, 217, 93, 255));
+        this.drawRewardChip(graphics, 'OverlayCoin', '\u6700\u4f73\u6210\u7ee9', `${settlement?.bestStars ?? 0}`, rewardPanelX + 17 + chipWidth + chipGap, chipY, chipWidth, 62, new Color(246, 178, 72, 255));
+        this.drawRewardChip(graphics, 'OverlayFlower', '\u5269\u4f59\u65f6\u95f4', formatLevelTimer(this.getChallengeRemainingSeconds()), rewardPanelX + 17 + (chipWidth + chipGap) * 2, chipY, chipWidth, 62, new Color(244, 142, 166, 255));
+        const ctaRect = { x: cardX + 54, y: cardY + 34, width: cardWidth - 108, height: 52 };
+        this.drawOverlayCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u8fd4\u56de\u8bd5\u70bc');
+        this.registerOverlayAction('challenge-return', '\u8fd4\u56de\u8bd5\u70bc', ctaRect, true);
     }
 
     private drawFailOverlay(graphics: Graphics, width: number): void {
@@ -1272,10 +2022,23 @@ export class LevelSceneRoot extends Component {
         this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
 
         this.setOverlayLabel('OverlayEyebrowLabel', '\u518d\u8bd5\u4e00\u6b21', -(cardWidth - 80) / 2, cardY + cardHeight - 44, cardWidth - 80, 24, 18, 24, true, new Color(141, 128, 111, 255));
-        this.setOverlayLabel('OverlayTitleLabel', '\u6311\u6218\u5931\u8d25', -(cardWidth - 72) / 2, cardY + cardHeight - 92, cardWidth - 72, 38, 30, 38, true, new Color(78, 62, 48, 255));
+        this.setOverlayLabel(
+            'OverlayTitleLabel',
+            this.currentRoute?.source === 'challenge' ? '\u8bd5\u70bc\u5931\u8d25' : '\u6311\u6218\u5931\u8d25',
+            -(cardWidth - 72) / 2,
+            cardY + cardHeight - 92,
+            cardWidth - 72,
+            38,
+            30,
+            38,
+            true,
+            new Color(78, 62, 48, 255),
+        );
         this.setOverlayLabel(
             'OverlayBodyLabel',
-            '\u70b9\u51fb\u91cd\u5f00\u672c\u5173\uff0c\u4fdd\u7559\u89c4\u5219\u63d0\u793a\u7ee7\u7eed\u7ec3\u4e60\u3002',
+            this.currentRoute?.source === 'challenge'
+                ? '\u8d85\u65f6\u6216\u8bef\u89e6\u90fd\u4f1a\u8ba9\u8fd9\u6b21\u8bd5\u70bc\u5931\u8d25\uff0c\u70b9\u51fb\u91cd\u5f00\u7ee7\u7eed\u6311\u6218\u3002'
+                : '\u53ef\u4ee5\u9009\u62e9\u5e7f\u544a\u8865 1 \u5fc3\u7ee7\u7eed\uff0c\u4e5f\u53ef\u4ee5\u76f4\u63a5\u91cd\u5f00\u672c\u5173\u3002',
             -(cardWidth - 86) / 2,
             cardY + 92,
             cardWidth - 86,
@@ -1285,26 +2048,121 @@ export class LevelSceneRoot extends Component {
             false,
             new Color(117, 98, 77, 255),
         );
-        this.drawOverlayCta(graphics, cardX + 54, cardY + 30, cardWidth - 108, 50, '\u91cd\u5f00\u672c\u5173');
+        if (this.currentRoute?.source === 'challenge') {
+            const ctaRect = { x: cardX + 54, y: cardY + 30, width: cardWidth - 108, height: 50 };
+            this.drawOverlayCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u91cd\u5f00\u672c\u5173');
+            this.registerOverlayAction('fail-retry', '\u91cd\u5f00\u672c\u5173', ctaRect, true);
+            return;
+        }
+
+        const buttonGap = 12;
+        const buttonWidth = (cardWidth - 108 - buttonGap) / 2;
+        const reviveRect = { x: cardX + 54, y: cardY + 30, width: buttonWidth, height: 50 };
+        const retryRect = { x: reviveRect.x + buttonWidth + buttonGap, y: cardY + 30, width: buttonWidth, height: 50 };
+        this.drawOverlayCta(graphics, reviveRect.x, reviveRect.y, reviveRect.width, reviveRect.height, '\u5e7f\u544a\u8865\u5fc3');
+        this.drawOverlayGhostCta(graphics, retryRect.x, retryRect.y, retryRect.width, retryRect.height, '\u91cd\u5f00\u672c\u5173');
+        this.registerOverlayAction('fail-revive', '\u5e7f\u544a\u8865\u5fc3', reviveRect, true);
+        this.registerOverlayAction('fail-retry', '\u91cd\u5f00\u672c\u5173', retryRect, false);
+    }
+
+    private drawDailyTaskOverlay(graphics: Graphics, width: number): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        const reward = getClaimableDailyReward(progress);
+        const bonuses = getGardenBonuses(progress.gardenLevel);
+        const cardWidth = Math.min(width - 64, 560);
+        const cardHeight = 508;
+        const cardX = -cardWidth / 2;
+        const cardY = -cardHeight / 2 + 16;
+        const listX = cardX + 34;
+        const listWidth = cardWidth - 68;
+        const rowHeight = 74;
+        const rowGap = 12;
+        const listTopInset = 160;
+        this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
+
+        this.setOverlayLabel('OverlayEyebrowLabel', '\u4eca\u65e5\u4efb\u52a1', -(cardWidth - 84) / 2, cardY + cardHeight - 48, cardWidth - 84, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.setOverlayLabel('OverlayTitleLabel', '\u4eca\u65e5\u76ee\u6807', -(cardWidth - 72) / 2, cardY + cardHeight - 96, cardWidth - 72, 38, 30, 38, true, new Color(78, 62, 48, 255));
+        this.setOverlayLabel(
+            'OverlayBodyLabel',
+            reward.count > 0 ? `\u5df2\u6709 ${reward.count} \u4efd\u5956\u52b1\u53ef\u9886` : '\u5b8c\u6210\u4efb\u52a1\u540e\u53ef\u9886\u5956\u52b1',
+            -(cardWidth - 86) / 2,
+            cardY + cardHeight - 132,
+            cardWidth - 86,
+            20,
+            15,
+            20,
+            false,
+            new Color(137, 121, 101, 255),
+        );
+
+        DAILY_TASK_DEFINITIONS.forEach((task, index) => {
+            const rowY = cardY + cardHeight - listTopInset - (index + 1) * rowHeight - index * rowGap;
+            const progressValue = Math.min(task.target, progress.dailyTasks.progress[task.id]);
+            const done = progress.dailyTasks.progress[task.id] >= task.target;
+            const claimed = !!progress.dailyTasks.claimed[task.id];
+            const status = claimed ? '\u5df2\u9886' : done ? '\u53ef\u9886' : '\u8fdb\u5ea6';
+            const rowFill = claimed ? new Color(247, 243, 236, 255) : new Color(255, 248, 238, 242);
+            graphics.fillColor = rowFill;
+            graphics.roundRect(listX, rowY, listWidth, rowHeight, 22);
+            graphics.fill();
+            graphics.lineWidth = 1.2;
+            graphics.strokeColor = new Color(231, 217, 197, 206);
+            graphics.roundRect(listX + 0.5, rowY + 0.5, listWidth - 1, rowHeight - 1, 22);
+            graphics.stroke();
+
+            const statusColor = claimed ? new Color(203, 193, 179, 255) : done ? new Color(255, 107, 107, 255) : new Color(240, 177, 88, 255);
+            graphics.fillColor = statusColor;
+            graphics.roundRect(listX + 18, rowY + 42, 42, 20, 10);
+            graphics.fill();
+            this.setOverlayLabel(`DailyTaskStatus${index}`, status, listX + 18, rowY + 45, 42, 14, 10, 14, true, new Color(255, 255, 255, 255));
+            this.setOverlayLabel(`DailyTaskTitle${index}`, task.title, listX + 72, rowY + 38, 248, 24, 18, 24, true, new Color(78, 62, 48, 255));
+            this.setOverlayLabel(
+                `DailyTaskProgress${index}`,
+                `${progressValue}/${task.target}`,
+                listX + listWidth - 88,
+                rowY + 38,
+                64,
+                24,
+                18,
+                24,
+                true,
+                done ? new Color(39, 160, 93, 255) : new Color(137, 121, 101, 255),
+            );
+            const rewardText =
+                `\u5956\u52b1\uff1a\u9633\u5149 +${task.rewardSun + bonuses.taskSunBonus}` +
+                (task.rewardCoin ? `\uff0c\u91d1\u5e01 +${task.rewardCoin}` : '') +
+                (task.rewardStamina ? `\uff0c\u4f53\u529b +${task.rewardStamina}` : '');
+            this.setOverlayLabel(`DailyTaskReward${index}`, rewardText, listX + 72, rowY + 16, listWidth - 96, 18, 13, 18, false, new Color(117, 98, 77, 255));
+        });
+
+        const buttonGap = 12;
+        const buttonWidth = (cardWidth - 108 - buttonGap) / 2;
+        const primaryRect = { x: cardX + 54, y: cardY + 34, width: buttonWidth, height: 52 };
+        const secondaryRect = { x: primaryRect.x + buttonWidth + buttonGap, y: cardY + 34, width: buttonWidth, height: 52 };
+        const primaryLabel = reward.count > 0 ? '\u9886\u53d6\u5956\u52b1' : '\u7ee7\u7eed\u5173\u5361';
+        this.drawOverlayCta(graphics, primaryRect.x, primaryRect.y, primaryRect.width, primaryRect.height, primaryLabel);
+        this.drawOverlayGhostCta(graphics, secondaryRect.x, secondaryRect.y, secondaryRect.width, secondaryRect.height, '\u5173\u95ed');
+        this.registerOverlayAction(reward.count > 0 ? 'daily-task-claim' : 'daily-task-close', primaryLabel, primaryRect, true);
+        this.registerOverlayAction('daily-task-close', '\u5173\u95ed', secondaryRect, false);
     }
 
     private drawOverlayCard(graphics: Graphics, x: number, y: number, width: number, height: number): void {
-        graphics.fillColor = new Color(92, 63, 38, 26);
+        graphics.fillColor = new Color(110, 80, 52, 22);
         graphics.ellipse(x + width / 2, y - 10, width * 0.42, 16);
         graphics.fill();
 
-        graphics.fillColor = new Color(255, 255, 252, 250);
+        graphics.fillColor = new Color(255, 253, 249, 250);
         graphics.roundRect(x, y, width, height, 30);
         graphics.fill();
         graphics.lineWidth = 1.5;
-        graphics.strokeColor = new Color(231, 217, 197, 238);
+        graphics.strokeColor = new Color(231, 220, 203, 238);
         graphics.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, 30);
         graphics.stroke();
 
-        graphics.fillColor = new Color(255, 248, 238, 150);
+        graphics.fillColor = new Color(251, 234, 239, 104);
         graphics.circle(x + 38, y + height - 38, 13);
         graphics.fill();
-        graphics.fillColor = new Color(245, 235, 221, 120);
+        graphics.fillColor = new Color(236, 246, 231, 108);
         graphics.circle(x + width - 42, y + height - 48, 10);
         graphics.fill();
     }
@@ -1346,14 +2204,42 @@ export class LevelSceneRoot extends Component {
     }
 
     private drawOverlayCta(graphics: Graphics, x: number, y: number, width: number, height: number, label: string): void {
-        graphics.fillColor = new Color(255, 212, 90, 255);
+        graphics.fillColor = new Color(255, 214, 103, 255);
         graphics.roundRect(x, y, width, height, height / 2);
         graphics.fill();
         graphics.lineWidth = 1.2;
-        graphics.strokeColor = new Color(242, 194, 72, 210);
+        graphics.strokeColor = new Color(242, 194, 76, 210);
         graphics.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, height / 2);
         graphics.stroke();
         this.setOverlayLabel('OverlayCtaLabel', label, x, y + 8, width, height - 16, 22, 28, true, new Color(255, 255, 255, 255));
+    }
+
+    private drawOverlayGhostCta(graphics: Graphics, x: number, y: number, width: number, height: number, label: string): void {
+        graphics.fillColor = new Color(250, 244, 235, 246);
+        graphics.roundRect(x, y, width, height, height / 2);
+        graphics.fill();
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(231, 217, 197, 220);
+        graphics.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, height / 2);
+        graphics.stroke();
+        this.setOverlayLabel('OverlaySecondaryCtaLabel', label, x, y + 8, width, height - 16, 20, 28, true, new Color(103, 85, 68, 255));
+    }
+
+    private registerOverlayAction(key: OverlayActionKey, label: string, rect: RectLayout, primary: boolean): void {
+        const canvasTransform = this.canvasNode?.getComponent(UITransform);
+        const canvasWidth = canvasTransform?.contentSize.width ?? 720;
+        const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
+        this.overlayActions.push({
+            key,
+            label,
+            primary,
+            rect: {
+                x: Math.round(rect.x + canvasWidth / 2),
+                y: Math.round(canvasHeight / 2 - (rect.y + rect.height)),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+            },
+        });
     }
 
     private drawRewardChip(
@@ -1432,11 +2318,8 @@ export class LevelSceneRoot extends Component {
         if (!this.overlayRoot) {
             return;
         }
-        OVERLAY_RUNTIME_LABEL_NAMES.forEach((name) => {
-            const node = this.overlayRoot?.getChildByName(name);
-            if (node) {
-                node.active = false;
-            }
+        this.overlayRoot.children.forEach((node) => {
+            node.active = false;
         });
     }
 
@@ -1460,8 +2343,18 @@ export class LevelSceneRoot extends Component {
     }
 
     private getFormalWinCtaLabel(): string {
+        if (this.pendingGardenGuide) {
+            return '\u53bb\u82b1\u623f';
+        }
         const progress = getProgressionState();
         return progress.levelIndex + 1 >= getMainLevelCount() ? '\u56de\u5230\u9996\u5173' : '\u4e0b\u4e00\u5173';
+    }
+
+    private getChallengeRemainingSeconds(): number {
+        if (!this.challengeState) {
+            return 0;
+        }
+        return Math.max(0, this.challengeState.summary.timeLimit - (Date.now() - this.challengeState.startedAt) / 1000);
     }
 
 }

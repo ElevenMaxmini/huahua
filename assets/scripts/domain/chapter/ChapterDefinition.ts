@@ -18,6 +18,24 @@ export const CHAPTER_DEFINITIONS: ChapterDefinition[] = [
         runtimeLevelCount: 20,
         gardenThemeTitle: '\u6668\u5149\u5c0f\u9662',
     },
+    {
+        id: 'chapter-02',
+        chapterIndex: 2,
+        name: '\u9732\u53f0\u82b1\u5c45',
+        themeId: 'terrace-house',
+        mainLevelCount: 15,
+        runtimeLevelCount: 15,
+        gardenThemeTitle: '\u9732\u53f0\u82b1\u5c45',
+    },
+    {
+        id: 'chapter-03',
+        chapterIndex: 3,
+        name: '\u73bb\u7483\u82b1\u56ed',
+        themeId: 'glass-garden',
+        mainLevelCount: 15,
+        runtimeLevelCount: 15,
+        gardenThemeTitle: '\u73bb\u7483\u82b1\u56ed',
+    },
 ];
 
 export function getChapterDefinition(chapterIndex: number): ChapterDefinition | null {
