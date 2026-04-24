@@ -181,6 +181,19 @@ interface GardenHeroAnimationState {
     durationMs: number;
 }
 
+interface GardenSunReleaseParticle {
+    startX: number;
+    startY: number;
+    controlX: number;
+    controlY: number;
+    endX: number;
+    endY: number;
+    startedAt: number;
+    durationMs: number;
+    size: number;
+    seed: number;
+}
+
 interface GardenThemeRenderCache {
     themeId: string;
     framesRequested: boolean;
@@ -302,6 +315,7 @@ export class HomeSceneRoot extends Component {
     private gardenHeroArtworkRoot: Node | null = null;
     private gardenHeroArtworkContentRoot: Node | null = null;
     private gardenHeroArtworkOverlayRoot: Node | null = null;
+    private gardenHeroFxRoot: Node | null = null;
     private chapterTabsRoot: Node | null = null;
     private levelRailRoot: Node | null = null;
     private rewardPreviewRoot: Node | null = null;
@@ -355,6 +369,10 @@ export class HomeSceneRoot extends Component {
     private lastDecorRenderAt = 0;
     private gardenHeroAnimation: GardenHeroAnimationState | null = null;
     private gardenSunBottleRect: RectLayout | null = null;
+    private gardenSunReleaseParticles: GardenSunReleaseParticle[] = [];
+    private gardenSunReleaseValue = 0;
+    private gardenSunReleaseStartedAt = 0;
+    private gardenSunReleaseDurationMs = 0;
     private gardenToastAnchorNode: Node | null = null;
     private gardenToastAnchorRect: RectLayout | null = null;
     private gardenThemeRenderCaches: Record<string, GardenThemeRenderCache> = {};
@@ -1434,6 +1452,7 @@ export class HomeSceneRoot extends Component {
         this.drawHintCard();
         this.drawPrimaryActionCard();
         this.drawOverlay();
+        this.drawGardenSunReleaseFx();
     }
 
     private drawBackdrop(): void {
@@ -2446,14 +2465,7 @@ export class HomeSceneRoot extends Component {
         const innerY = bodyY + bodyHeight * 0.08;
         const innerWidth = bodyWidth * 0.8;
         const innerHeight = bodyHeight * 0.84;
-        const sunSpots = [
-            { x: 0.28, y: 0.78 },
-            { x: 0.63, y: 0.8 },
-            { x: 0.47, y: 0.6 },
-            { x: 0.24, y: 0.47 },
-            { x: 0.69, y: 0.48 },
-            { x: 0.48, y: 0.33 },
-        ];
+        const sunSpots = this.getGardenBottleSunSpots(this.getGardenBottleVisibleSunCount());
 
         graphics.fillColor = new Color(0, 0, 0, 16);
         graphics.ellipse(bodyX + bodyWidth / 2, bodyY - bodyHeight * 0.08, bodyWidth * 0.34, bodyHeight * 0.07);
@@ -2531,14 +2543,15 @@ export class HomeSceneRoot extends Component {
         graphics.roundRect(bodyX + bodyWidth * 0.3, bodyY + bodyHeight * 0.16, Math.max(1.2 * unit, bodyWidth * 0.055), bodyHeight * 0.56, 1 * unit);
         graphics.fill();
 
-        sunSpots.slice(0, Math.min(6, Math.max(0, this.runtime.totalSunshine))).forEach((spot, index) => {
-            const pulse = 0.96 + Math.sin(Date.now() / 520 + index * 1.27) * 0.045;
+        sunSpots.forEach((spot, index) => {
+            const pulse = 0.97 + Math.sin(Date.now() / 640 + index * 1.27) * 0.05;
+            const driftAngle = Date.now() / 2200 + index * 0.84;
             this.drawMiniSunshineGlyph(
                 graphics,
-                innerX + innerWidth * spot.x,
-                innerY + innerHeight * spot.y,
+                innerX + innerWidth * spot.x + Math.cos(driftAngle) * 1.2 * unit,
+                innerY + innerHeight * spot.y + Math.sin(driftAngle * 1.08) * 0.9 * unit,
                 Math.max(3.2 * unit, bottleWidthInner * 0.098) * pulse,
-                Date.now() / 2200 + index * 0.72,
+                Date.now() / 1800 + index * 0.72,
             );
         });
 
@@ -3603,6 +3616,30 @@ export class HomeSceneRoot extends Component {
             : null;
     }
 
+    private ensureGardenHeroFxRoot(): Node | null {
+        const host = this.getGardenHeroArtworkHost();
+        if (!this.isComponentAlive() || !this.isNodeAvailable(host)) {
+            return null;
+        }
+        if (!this.isNodeAvailable(this.gardenHeroFxRoot)) {
+            this.gardenHeroFxRoot = null;
+        }
+        if (!this.gardenHeroFxRoot) {
+            const fxRoot = new Node('GardenHeroFxRoot');
+            fxRoot.layer = host.layer;
+            fxRoot.parent = host;
+            fxRoot.addComponent(UITransform);
+            fxRoot.addComponent(Graphics);
+            this.gardenHeroFxRoot = fxRoot;
+        }
+        if (this.gardenHeroFxRoot.parent !== host) {
+            this.gardenHeroFxRoot.layer = host.layer;
+            this.gardenHeroFxRoot.parent = host;
+        }
+        this.gardenHeroFxRoot.setSiblingIndex(Math.max(0, host.children.length - 1));
+        return this.gardenHeroFxRoot;
+    }
+
     private ensureDawnYardSpriteNode(key: DawnYardArtKey, frame: SpriteFrame): Node | null {
         if (!this.isComponentAlive()) {
             return null;
@@ -3636,6 +3673,8 @@ export class HomeSceneRoot extends Component {
 
     private hideGardenHeroArtwork(): void {
         this.isNodeAvailable(this.gardenHeroArtworkRoot) && (this.gardenHeroArtworkRoot.active = false);
+        const fxGraphics = this.gardenHeroFxRoot?.getComponent(Graphics) ?? null;
+        fxGraphics?.clear();
     }
 
     private getDawnYardLayerLayout(key: DawnYardArtKey, variant: 'card' | 'portrait' = 'card'): DawnYardLayerLayout {
@@ -3868,6 +3907,174 @@ export class HomeSceneRoot extends Component {
             bottleHeight: 64 * unit,
             progressBarWidth,
         };
+    }
+
+    private getGardenBottleSunSpots(count: number): Array<{ x: number; y: number }> {
+        const clampedCount = Math.max(0, Math.min(6, count));
+        const rows: Array<Array<{ x: number; y: number }>> = [
+            [
+                { x: 0.35, y: 0.28 },
+                { x: 0.65, y: 0.28 },
+            ],
+            [
+                { x: 0.26, y: 0.48 },
+                { x: 0.5, y: 0.5 },
+                { x: 0.74, y: 0.48 },
+            ],
+            [{ x: 0.5, y: 0.7 }],
+        ];
+        const result: Array<{ x: number; y: number }> = [];
+        for (const row of rows) {
+            for (const spot of row) {
+                if (result.length >= clampedCount) {
+                    return result;
+                }
+                result.push(spot);
+            }
+        }
+        return result;
+    }
+
+    private getGardenBottleVisibleSunCount(): number {
+        if (!this.runtime) {
+            return 0;
+        }
+        const releaseCost = this.isGardenSunReleaseActive() ? this.gardenSunReleaseValue : 0;
+        return Math.max(0, Math.min(6, this.runtime.totalSunshine - releaseCost));
+    }
+
+    private isGardenSunReleaseActive(): boolean {
+        return this.gardenSunReleaseParticles.length > 0 && Date.now() - this.gardenSunReleaseStartedAt <= this.gardenSunReleaseDurationMs + 120;
+    }
+
+    private getGardenSunReleaseTargetRect(): RectLayout | null {
+        if (!this.runtime) {
+            return null;
+        }
+        const nextNodeIndex = this.runtime.gardenPage.nodeSummaries.findIndex((entry) => entry.next);
+        if (nextNodeIndex < 0) {
+            return null;
+        }
+        const key = this.getResolvedGardenThemeAssetBundle(this.runtime.gardenPage.themeId).manifest.showcaseElementOrder[nextNodeIndex] ?? null;
+        if (!key) {
+            return null;
+        }
+        const artRect = this.getGardenHeroPrototypeLayout(this.getNodeSize(this.gardenHeroRoot!)).artRect;
+        const bounds = this.getDawnYardNodeBounds(key);
+        return {
+            x: artRect.x + artRect.width * bounds.left,
+            y: artRect.y + artRect.height * bounds.top,
+            width: artRect.width * (bounds.right - bounds.left),
+            height: artRect.height * (bounds.bottom - bounds.top),
+        };
+    }
+
+    private triggerGardenSunReleaseAnimation(cost: number): void {
+        if (!this.gardenHeroRoot || !this.runtime || cost <= 0) {
+            return;
+        }
+        const size = this.getNodeSize(this.gardenHeroRoot);
+        const layout = this.getGardenHeroPrototypeLayout(size);
+        const targetRect = this.getGardenSunReleaseTargetRect();
+        if (!targetRect) {
+            return;
+        }
+
+        const bottleCardX = layout.bottleX + 2 * layout.unit;
+        const bottleCardY = layout.bottleY + layout.bottleHeight - 5 * layout.unit - 50 * layout.unit;
+        const bottleWidthInner = 38 * layout.unit;
+        const bottleHeightInner = 50 * layout.unit;
+        const bodyX = bottleCardX + bottleWidthInner * 0.08;
+        const bodyY = bottleCardY;
+        const bodyWidth = bottleWidthInner * 0.84;
+        const bodyHeight = bottleHeightInner * 0.73;
+        const mouthX = bottleCardX + bottleWidthInner * 0.5;
+        const mouthY = bottleCardY + bottleHeightInner * 0.84;
+        const releaseCount = Math.max(1, Math.min(3, cost));
+        const durationMs = 720;
+        const particles: GardenSunReleaseParticle[] = [];
+        for (let index = 0; index < releaseCount; index += 1) {
+            const spread = releaseCount === 1 ? 0 : (index - (releaseCount - 1) / 2) / Math.max(1, releaseCount - 1);
+            const startX = mouthX + spread * bodyWidth * 0.12;
+            const startY = mouthY - Math.abs(spread) * 2 * layout.unit;
+            const endX = targetRect.x + targetRect.width * (0.5 + spread * 0.12);
+            const endY = targetRect.y + targetRect.height * (0.42 - Math.abs(spread) * 0.06);
+            particles.push({
+                startX,
+                startY,
+                controlX: (startX + endX) / 2 + spread * 18 * layout.unit,
+                controlY: Math.max(targetRect.y - 18 * layout.unit, startY - 40 * layout.unit - Math.abs(spread) * 10 * layout.unit),
+                endX,
+                endY,
+                startedAt: Date.now() + index * 70,
+                durationMs: durationMs - index * 40,
+                size: Math.max(4.8 * layout.unit, 6.8 * layout.unit - index * 0.5 * layout.unit),
+                seed: index * 0.91 + cost * 0.27,
+            });
+        }
+        this.gardenSunReleaseParticles = particles;
+        this.gardenSunReleaseValue = cost;
+        this.gardenSunReleaseStartedAt = Date.now();
+        this.gardenSunReleaseDurationMs = durationMs;
+    }
+
+    private drawGardenSunReleaseFx(): void {
+        const fxRoot = this.ensureGardenHeroFxRoot();
+        const graphics = fxRoot?.getComponent(Graphics) ?? null;
+        if (!graphics || !this.gardenHeroRoot) {
+            return;
+        }
+        graphics.clear();
+        if (!this.runtime || this.gardenSunReleaseParticles.length === 0) {
+            return;
+        }
+
+        const now = Date.now();
+        let activeCount = 0;
+        this.gardenSunReleaseParticles.forEach((particle) => {
+            const rawT = (now - particle.startedAt) / particle.durationMs;
+            if (rawT < 0) {
+                activeCount += 1;
+                return;
+            }
+            if (rawT > 1.08) {
+                return;
+            }
+            activeCount += 1;
+            const t = this.clamp01(rawT);
+            const inv = 1 - t;
+            const x = inv * inv * particle.startX + 2 * inv * t * particle.controlX + t * t * particle.endX;
+            const y = inv * inv * particle.startY + 2 * inv * t * particle.controlY + t * t * particle.endY;
+            const alpha = 1 - Math.max(0, t - 0.78) / 0.22;
+            for (let step = 3; step >= 1; step -= 1) {
+                const trailT = Math.max(0, t - step * 0.09);
+                const trailInv = 1 - trailT;
+                const trailX = trailInv * trailInv * particle.startX + 2 * trailInv * trailT * particle.controlX + trailT * trailT * particle.endX;
+                const trailY = trailInv * trailInv * particle.startY + 2 * trailInv * trailT * particle.controlY + trailT * trailT * particle.endY;
+                graphics.fillColor = new Color(255, 220, 114, Math.round((62 - step * 12) * alpha));
+                graphics.circle(trailX, trailY, particle.size * (0.34 + step * 0.09));
+                graphics.fill();
+            }
+            this.drawMiniSunshineGlyph(
+                graphics,
+                x,
+                y,
+                particle.size * (0.92 + Math.sin(now / 240 + particle.seed) * 0.08),
+                now / 900 + particle.seed,
+            );
+            if (t >= 0.88) {
+                graphics.fillColor = new Color(255, 242, 174, Math.round(96 * alpha));
+                graphics.circle(particle.endX, particle.endY, particle.size * (0.95 + (t - 0.88) * 1.9));
+                graphics.fill();
+            }
+        });
+
+        if (activeCount === 0) {
+            this.gardenSunReleaseParticles = [];
+            this.gardenSunReleaseValue = 0;
+            this.gardenSunReleaseDurationMs = 0;
+            graphics.clear();
+        }
     }
 
     private drawTabsCard(): void {
@@ -7710,10 +7917,28 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        const next = lightNextFlowerhouseNode(progress);
-        setProgressionState(next);
-        this.refreshHome(true);
-        this.showOverlay('gardenToast', `\u5df2\u70b9\u4eae\n${nextNode.title}`);
+        this.triggerGardenSunReleaseAnimation(nextNode.cost);
+        this.renderDecorations();
+        setTimeout(() => {
+            if (!this.isComponentAlive()) {
+                return;
+            }
+            const latest = normalizeProgressionState(getProgressionState());
+            const latestGarden = buildGardenPageSummary(latest);
+            const latestNextNode = latestGarden.nodeSummaries.find((entry) => entry.next) ?? null;
+            if (!latestNextNode || latestNextNode.nodeId !== nextNode.nodeId || latest.totalSunshine < latestNextNode.cost) {
+                this.gardenSunReleaseParticles = [];
+                this.gardenSunReleaseValue = 0;
+                this.gardenSunReleaseDurationMs = 0;
+                this.refreshHome(true);
+                return;
+            }
+
+            const next = lightNextFlowerhouseNode(latest);
+            setProgressionState(next);
+            this.refreshHome(true);
+            this.showOverlay('gardenToast', `\u5df2\u70b9\u4eae\n${latestNextNode.title}`);
+        }, 460);
     }
 
     private handleChallengeRewardAction(): void {

@@ -266,6 +266,11 @@ export class LevelGlyphRenderer {
     }
 
     drawMiniSunshineGlyph(graphics: Graphics, centerX: number, centerY: number, radius: number, rotation: number): void {
+        const highlightAngle = rotation - Math.PI * 0.3;
+        const highlightX = centerX + Math.cos(highlightAngle) * radius * 0.28;
+        const highlightY = centerY + Math.sin(highlightAngle) * radius * 0.28;
+        const accentX = centerX + Math.cos(highlightAngle + Math.PI * 0.42) * radius * 0.16;
+        const accentY = centerY + Math.sin(highlightAngle + Math.PI * 0.42) * radius * 0.16;
         graphics.fillColor = new Color(255, 223, 120, 38);
         graphics.circle(centerX, centerY, radius * 2.26);
         graphics.fill();
@@ -305,6 +310,12 @@ export class LevelGlyphRenderer {
         graphics.fill();
         graphics.fillColor = new Color(255, 255, 255, 42);
         graphics.circle(centerX - radius * 0.05, centerY - radius * 0.03, radius * 0.09);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, 168);
+        graphics.circle(highlightX, highlightY, radius * 0.12);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 241, 176, 92);
+        graphics.circle(accentX, accentY, radius * 0.07);
         graphics.fill();
     }
 

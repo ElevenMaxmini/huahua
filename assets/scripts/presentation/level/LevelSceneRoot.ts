@@ -184,6 +184,7 @@ export class LevelSceneRoot extends Component {
     private pendingGardenGuide = false;
     private message = '';
     private lastTutorialOverlayAnimationAt = 0;
+    private lastFormalHudAnimationAt = 0;
     private lastInputDebug: Record<string, unknown> = {};
     private inputHistoryDebug: Array<Record<string, unknown>> = [];
     private inputDebugSequence = 0;
@@ -243,6 +244,8 @@ export class LevelSceneRoot extends Component {
     }
 
     update(): void {
+        this.refreshAnimatedFormalHud();
+
         if (
             this.currentRoute?.source === 'challenge' &&
             this.overlayState === 'none' &&
@@ -267,6 +270,25 @@ export class LevelSceneRoot extends Component {
 
         this.lastTutorialOverlayAnimationAt = now;
         this.refreshOverlay();
+    }
+
+    private refreshAnimatedFormalHud(): void {
+        if (
+            !this.currentLevel ||
+            (this.currentRoute?.source !== 'main' && this.currentRoute?.source !== 'challenge') ||
+            this.overlayState !== 'none' ||
+            this.formalWinPending
+        ) {
+            return;
+        }
+
+        const now = Date.now();
+        if (now - this.lastFormalHudAnimationAt < 50) {
+            return;
+        }
+
+        this.lastFormalHudAnimationAt = now;
+        this.drawHudPanels();
     }
 
     private cacheSceneRefs(): void {

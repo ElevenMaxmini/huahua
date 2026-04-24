@@ -17,11 +17,13 @@ export function drawSunflowerArt(
     const bloomPop = bloomT <= 0 ? 0 : Math.sin(Math.min(1, bloomT) * Math.PI);
     const bloomOpen = bloomT <= 0 ? 0 : Math.sin(Math.min(1, bloomT) * Math.PI * 0.9);
     const bloomTilt = bloomT <= 0 ? 0 : Math.sin(Math.min(1, bloomT) * Math.PI * 1.15) * 0.08;
+    const anchoredFlowerSize = cellSize * 0.81;
     const flowerScale = 1.04 + bloomPop * 0.12 + petalBreath * 0.035;
-    const flowerSize = cellSize * 0.81 * flowerScale;
+    const flowerSize = anchoredFlowerSize * flowerScale;
     const headRadius = flowerSize * 0.182;
-    const rootY = centerY - flowerSize * 0.38;
-    const stemHeight = flowerSize * 0.48;
+    // Keep the root planted while only the upper stem/head breathes.
+    const rootY = centerY - anchoredFlowerSize * 0.38;
+    const stemHeight = anchoredFlowerSize * 0.48;
     const stemTopX = centerX + idleSway;
     const stemTopY = rootY + stemHeight + idleLift + bloomPop * flowerSize * 0.06;
     const petalOrbit = headRadius * 1.14;
@@ -37,7 +39,7 @@ export function drawSunflowerArt(
     const cheek = new Color(255, 191, 142, 80);
 
     graphics.fillColor = new Color(0, 0, 0, 18);
-    graphics.ellipse(centerX, rootY + flowerSize * 0.03, flowerSize * 0.18, flowerSize * 0.05);
+    graphics.ellipse(centerX, rootY + anchoredFlowerSize * 0.03, anchoredFlowerSize * 0.18, anchoredFlowerSize * 0.05);
     graphics.fill();
 
     graphics.lineWidth = Math.max(2, cellSize * 0.04);
@@ -54,10 +56,20 @@ export function drawSunflowerArt(
     graphics.stroke();
 
     graphics.fillColor = leafA;
-    graphics.ellipse(centerX - flowerSize * 0.135, rootY + flowerSize * 0.1, flowerSize * 0.128, flowerSize * 0.06);
+    graphics.ellipse(
+        centerX - anchoredFlowerSize * 0.135,
+        rootY + anchoredFlowerSize * 0.1,
+        anchoredFlowerSize * 0.128,
+        anchoredFlowerSize * 0.06,
+    );
     graphics.fill();
     graphics.fillColor = leafB;
-    graphics.ellipse(centerX + flowerSize * 0.135, rootY + flowerSize * 0.155, flowerSize * 0.126, flowerSize * 0.058);
+    graphics.ellipse(
+        centerX + anchoredFlowerSize * 0.135,
+        rootY + anchoredFlowerSize * 0.155,
+        anchoredFlowerSize * 0.126,
+        anchoredFlowerSize * 0.058,
+    );
     graphics.fill();
 
     for (let index = 0; index < 9; index += 1) {

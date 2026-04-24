@@ -698,11 +698,18 @@ export class LevelChromeRenderer {
 
         const now = Date.now();
         const bottleSunRadius = Math.max(3.2 * layout.scale, Math.min(4.8 * layout.scale, bottleWidth * 0.098));
+        const driftRadiusX = Math.max(1.9 * layout.scale, bottleWidth * 0.062);
+        const driftRadiusY = Math.max(1.4 * layout.scale, bottleWidth * 0.046);
         for (let index = 0; index < visibleSunCount; index += 1) {
             const spot = sunSpots[index];
-            const center = this.toLocalPoint(innerX + innerWidth * spot.x, innerY + innerHeight * spot.y, layout);
-            const pulse = 0.96 + Math.sin(now / 520 + index * 1.27) * 0.045;
-            this.glyphs.drawMiniSunshineGlyph(graphics, center.x, center.y, bottleSunRadius * pulse, now / 2200 + index * 0.72);
+            const orbitAngle = now / 1950 + index * 0.92;
+            const center = this.toLocalPoint(
+                innerX + innerWidth * spot.x + Math.cos(orbitAngle) * driftRadiusX,
+                innerY + innerHeight * spot.y + Math.sin(orbitAngle * 1.08) * driftRadiusY,
+                layout,
+            );
+            const pulse = 0.98 + Math.sin(now / 1350 + index * 0.9) * 0.028;
+            this.glyphs.drawMiniSunshineGlyph(graphics, center.x, center.y, bottleSunRadius * pulse, now / 3400 + index * 0.72);
         }
 
         fillTopRect(bodyX + bodyWidth * 0.1, bodyY + bodyHeight * 0.09, Math.max(2.2 * layout.scale, bodyWidth * 0.12), bodyHeight * 0.7, 2 * layout.scale, new Color(255, 255, 255, 72));

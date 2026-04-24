@@ -31,8 +31,8 @@ export class BoardMarkLayer extends Component {
             const y = layout.startY - (cell.row + 1) * layout.cellSize - cell.row * layout.gap;
             const inset = Math.max(12, layout.cellSize * 0.28);
 
-            graphics.lineWidth = Math.max(4, layout.cellSize * 0.07);
-            graphics.strokeColor = new Color(115, 90, 66, 220);
+            graphics.lineWidth = Math.max(6.6, layout.cellSize * 0.118);
+            graphics.strokeColor = new Color(255, 255, 255, 240);
             graphics.moveTo(x + inset, y + inset);
             graphics.lineTo(x + layout.cellSize - inset, y + layout.cellSize - inset);
             graphics.stroke();
