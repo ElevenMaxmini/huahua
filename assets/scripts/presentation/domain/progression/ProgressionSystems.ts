@@ -211,8 +211,9 @@ export interface FlowerhouseSlotSummary {
     slotId: string;
     title: string;
     unlocked: boolean;
-    placedFlowerId: string | null;
-    placedFlowerName: string | null;
+    placedEffectId: string | null;
+    placedEffectName: string | null;
+    placedEffectKind: AtmosphereEffectDefinition['kind'] | null;
 }
 
 export interface GardenNodeSummary {
@@ -242,6 +243,13 @@ export interface GardenPageSummary {
     ownedFlowerPreview: string[];
     nodeSummaries: GardenNodeSummary[];
     slotSummaries: FlowerhouseSlotSummary[];
+}
+
+export interface AtmosphereEffectDefinition {
+    id: string;
+    name: string;
+    summary: string;
+    kind: 'pollen' | 'sun' | 'sparkle' | 'butterfly' | 'dust';
 }
 
 export interface FlowerInventoryItemSummary {
@@ -344,6 +352,7 @@ interface FlowerhouseSlotDefinition {
     title: string;
     slotType: 'main_bloom' | 'accent' | 'pot' | 'vine';
     unlockAfterNodeId?: string;
+    effectIds: string[];
     recommendedTags: string[];
     allowedSeriesIds?: string[];
     allowedVariantIds?: string[];
@@ -615,36 +624,75 @@ const CODEX_MILESTONES = [
 const CHALLENGE_CHEST_DEFINITIONS: ChallengeChestDefinition[] = [
     {
         id: 'seed-common-01',
-        name: '\u82b1\u79cd\u793c\u76d2',
-        type: 'seed',
+        name: '\u6668\u5149\u91d1\u5e01\u793c\u76d2',
+        type: 'coins',
         rarity: 'common',
         drop: {
-            itemType: 'flower_seed',
-            itemId: 'sunbloom-mini',
-            count: 1,
+            itemType: 'coins',
+            itemId: 'coins',
+            count: 36,
         },
     },
     {
         id: 'fertilizer-box-01',
-        name: '\u80a5\u6599\u793c\u76d2',
-        type: 'fertilizer',
+        name: '\u82b1\u623f\u8865\u7ed9\u7bb1',
+        type: 'coins',
         rarity: 'standard',
         drop: {
-            itemType: 'fertilizer',
-            itemId: 'fertilizer-basic',
-            count: 2,
+            itemType: 'coins',
+            itemId: 'coins',
+            count: 58,
         },
     },
     {
         id: 'seed-rare-01',
-        name: '\u7a00\u6709\u82b1\u79cd\u793c\u76d2',
-        type: 'seed',
+        name: '\u6696\u9633\u91d1\u5e01\u7bb1',
+        type: 'coins',
         rarity: 'rare',
         drop: {
-            itemType: 'flower_seed',
-            itemId: 'rose-sunrise',
-            count: 1,
+            itemType: 'coins',
+            itemId: 'coins',
+            count: 88,
         },
+    },
+];
+
+const ATMOSPHERE_EFFECT_CATALOG: AtmosphereEffectDefinition[] = [
+    {
+        id: 'effect-pollen-soft',
+        name: '\u82b1\u7c89\u8f7b\u98d8',
+        summary: '\u8f7b\u67d4\u7684\u82b1\u7c89\u5728\u753b\u9762\u91cc\u6162\u6162\u6f02\u6d6e',
+        kind: 'pollen',
+    },
+    {
+        id: 'effect-sun-motes',
+        name: '\u6696\u9633\u5fae\u5149',
+        summary: '\u5c0f\u9633\u5149\u9897\u7c92\u5728\u7a7a\u6c14\u4e2d\u7f13\u6162\u65cb\u8f6c',
+        kind: 'sun',
+    },
+    {
+        id: 'effect-sparkle-gold',
+        name: '\u91d1\u8272\u661f\u8282',
+        summary: '\u7ec6\u5c0f\u661f\u70b9\u5728\u5149\u91cc\u5ffd\u660e\u5ffd\u6697',
+        kind: 'sparkle',
+    },
+    {
+        id: 'effect-window-dust',
+        name: '\u7a97\u8fb9\u6d6e\u5c18',
+        summary: '\u9006\u5149\u4e0b\u7684\u5c18\u7ec6\u6709\u7f13\u6162\u7684\u7a7a\u6c14\u611f',
+        kind: 'dust',
+    },
+    {
+        id: 'effect-butterfly-drift',
+        name: '\u8776\u5f71\u8f7b\u7ed5',
+        summary: '\u5c0f\u8776\u8776\u5728\u63d2\u753b\u8fb9\u7f18\u8f7b\u8f7b\u7ed5\u884c',
+        kind: 'butterfly',
+    },
+    {
+        id: 'effect-dew-glimmer',
+        name: '\u9732\u5149\u95ea\u70c1',
+        summary: '\u51b7\u8272\u5fae\u5149\u50cf\u9732\u73e0\u4e00\u6837\u65f6\u9690\u65f6\u73b0',
+        kind: 'sparkle',
     },
 ];
 
@@ -674,9 +722,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
         slots: [
             {
                 slotId: 'chapter-01-slot-01',
-                title: '\u753b\u67b6\u82b1\u4f4d',
+                title: '\u753b\u67b6\u65c1',
                 slotType: 'accent',
                 unlockAfterNodeId: 'path',
+                effectIds: ['effect-pollen-soft', 'effect-sparkle-gold'],
                 recommendedTags: ['\u5c0f\u82b1\u56e2', '\u6e05\u65b0', '\u753b\u67b6\u65c1'],
                 allowedSeriesIds: ['series-morning-courtyard'],
                 prefersRare: false,
@@ -684,9 +733,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
             },
             {
                 slotId: 'chapter-01-slot-02',
-                title: '\u82b1\u623f\u4e3b\u82b1\u4f4d',
+                title: '\u82b1\u623f\u524d',
                 slotType: 'main_bloom',
                 unlockAfterNodeId: 'flowerbed',
+                effectIds: ['effect-sun-motes', 'effect-butterfly-drift'],
                 recommendedTags: ['\u4e3b\u89d2\u82b1', '\u9ad8\u5b8c\u6210\u5ea6', '\u6696\u8272\u6838\u5fc3'],
                 allowedSeriesIds: ['series-morning-courtyard'],
                 prefersRare: true,
@@ -716,9 +766,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
         slots: [
             {
                 slotId: 'chapter-02-slot-01',
-                title: '\u5de6\u7a97\u82b1\u4f4d',
+                title: '\u5de6\u7a97\u8fb9',
                 slotType: 'accent',
                 unlockAfterNodeId: 'tree',
+                effectIds: ['effect-window-dust', 'effect-sun-motes'],
                 recommendedTags: ['\u7a97\u8fb9', '\u6e05\u65b0', '\u5c0f\u82b1'],
                 allowedSeriesIds: ['series-terrace-house'],
                 prefersRare: false,
@@ -726,9 +777,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
             },
             {
                 slotId: 'chapter-02-slot-02',
-                title: '\u53f3\u7a97\u82b1\u4f4d',
+                title: '\u53f3\u7a97\u8fb9',
                 slotType: 'main_bloom',
                 unlockAfterNodeId: 'fountain',
+                effectIds: ['effect-sparkle-gold', 'effect-butterfly-drift'],
                 recommendedTags: ['\u4e3b\u89d2\u82b1', '\u7a97\u53f0', '\u6696\u8272'],
                 allowedSeriesIds: ['series-terrace-house'],
                 prefersRare: true,
@@ -758,9 +810,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
         slots: [
             {
                 slotId: 'chapter-03-slot-01',
-                title: '\u6668\u9732\u82b1\u4f4d',
+                title: '\u6668\u9732\u89d2',
                 slotType: 'accent',
                 unlockAfterNodeId: 'path',
+                effectIds: ['effect-dew-glimmer', 'effect-pollen-soft'],
                 recommendedTags: ['\u6668\u9732', '\u5c0f\u82b1'],
                 allowedSeriesIds: ['series-glass-garden'],
                 prefersRare: false,
@@ -768,9 +821,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
             },
             {
                 slotId: 'chapter-03-slot-02',
-                title: '\u73bb\u7483\u82b1\u4f4d',
+                title: '\u73bb\u7483\u5c4b',
                 slotType: 'main_bloom',
                 unlockAfterNodeId: 'greenhouse',
+                effectIds: ['effect-sun-motes', 'effect-sparkle-gold'],
                 recommendedTags: ['\u73bb\u7483', '\u4e3b\u89d2\u82b1'],
                 allowedSeriesIds: ['series-glass-garden'],
                 prefersRare: true,
@@ -778,9 +832,10 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
             },
             {
                 slotId: 'chapter-03-slot-03',
-                title: '\u661f\u5149\u82b1\u4f4d',
+                title: '\u4e32\u706f\u4e0b',
                 slotType: 'vine',
                 unlockAfterNodeId: 'lights',
+                effectIds: ['effect-dew-glimmer', 'effect-butterfly-drift'],
                 recommendedTags: ['\u661f\u5149', '\u8f7b\u70b9\u7f00'],
                 allowedSeriesIds: ['series-glass-garden'],
                 prefersRare: true,
@@ -1223,13 +1278,18 @@ export function buildCodexPageSummary(progress: ProgressionState): CodexPageSumm
         const slotSummaries = theme.slots.map((slot) => {
             const slotUnlocked = isFlowerhouseSlotUnlocked(theme, themeProgress, slot);
             const placement = slotPlacements[slot.slotId] ?? null;
+            const effectId = resolveAtmosphereEffectIdForSlot(slot, placement);
             return {
                 unlocked: slotUnlocked,
-                placedFlowerId: getPlacementSpeciesId(placement) ?? '',
+                placedEffectId: effectId ?? '',
             };
         });
-        const ownedFlowerPreview = Object.values(slotPlacements)
-            .map((placement) => getFlowerCatalogEntry(getPlacementSpeciesId(placement) ?? '')?.name ?? '')
+        const ownedFlowerPreview = Object.entries(slotPlacements)
+            .map(([slotId, placement]) => {
+                const slot = theme.slots.find((entry) => entry.slotId === slotId) ?? null;
+                const effectId = resolveAtmosphereEffectIdForSlot(slot, placement);
+                return getAtmosphereEffectDefinition(effectId ?? '')?.name ?? '';
+            })
             .filter((name) => !!name)
             .slice(0, 3);
 
@@ -1242,10 +1302,10 @@ export function buildCodexPageSummary(progress: ProgressionState): CodexPageSumm
             totalNodeCount: theme.nodes.length,
             unlockedSlotCount: slotSummaries.filter((slot) => slot.unlocked).length,
             totalSlotCount: slotSummaries.length,
-            placedSlotCount: slotSummaries.filter((slot) => !!slot.placedFlowerId).length,
+            placedSlotCount: slotSummaries.filter((slot) => !!slot.placedEffectId).length,
             ownedFlowerPreview,
             statusLabel: unlocked
-                ? `\u63d2\u753b ${themeProgress}/${theme.nodes.length}  \u82b1\u4f4d ${slotSummaries.filter((slot) => slot.unlocked).length}/${slotSummaries.length}`
+                ? `\u63d2\u753b ${themeProgress}/${theme.nodes.length}  \u6c1b\u56f4 ${slotSummaries.filter((slot) => slot.unlocked).length}/${slotSummaries.length}`
                 : `\u82b1\u623f Lv.${theme.unlockGardenLevel} \u6216 \u4e3b\u7ebf ${theme.unlockPlayerLevel} \u89e3\u9501`,
         } satisfies CodexGardenEntrySummary;
     });
@@ -1359,6 +1419,7 @@ export function claimChallengeChestReward(
     return {
         nextProgress: normalizeProgressionState({
             ...normalized,
+            coins: chest.drop.itemType === 'coins' ? normalized.coins + chest.drop.count : normalized.coins,
             collectionState: nextCollectionState,
         }),
         reward: buildChallengeRewardSummary(chest.drop),
@@ -1603,14 +1664,15 @@ export function buildGardenPageSummary(progress: ProgressionState): GardenPageSu
     const slotSummaries = selectedTheme.slots.map((slot) => {
         const unlocked = isFlowerhouseSlotUnlocked(selectedTheme, themeProgress, slot);
         const placement = slotPlacements[slot.slotId] ?? null;
-        const placedFlowerId = getPlacementSpeciesId(placement) ?? '';
-        const placedFlower = placedFlowerId ? getFlowerCatalogEntry(placedFlowerId) : null;
+        const placedEffectId = resolveAtmosphereEffectIdForSlot(slot, placement);
+        const placedEffect = placedEffectId ? getAtmosphereEffectDefinition(placedEffectId) : null;
         return {
             slotId: slot.slotId,
             title: slot.title,
             unlocked,
-            placedFlowerId: placedFlowerId || null,
-            placedFlowerName: placedFlower?.name ?? null,
+            placedEffectId: placedEffectId || null,
+            placedEffectName: placedEffect?.name ?? null,
+            placedEffectKind: placedEffect?.kind ?? null,
         };
     });
     const ownedFlowerPreview = FLOWER_CATALOG.filter(
@@ -1644,12 +1706,16 @@ export function buildGardenPageSummary(progress: ProgressionState): GardenPageSu
         nextNodeCost: nextNode?.costSunshine ?? 0,
         unlockedSlotCount: slotSummaries.filter((slot) => slot.unlocked).length,
         totalSlotCount: slotSummaries.length,
-        placedSlotCount: slotSummaries.filter((slot) => !!slot.placedFlowerId).length,
+        placedSlotCount: slotSummaries.filter((slot) => !!slot.placedEffectId).length,
         ownedFlowerCount: Object.values(normalized.collectionState.ownedFlowers).filter((count) => count > 0).length,
         ownedFlowerPreview,
         nodeSummaries,
         slotSummaries,
     };
+}
+
+export function getAtmosphereEffectDefinition(effectId: string): AtmosphereEffectDefinition | null {
+    return ATMOSPHERE_EFFECT_CATALOG.find((entry) => entry.id === effectId) ?? null;
 }
 
 export function lightNextFlowerhouseNode(progress: ProgressionState): ProgressionState {
@@ -1674,6 +1740,51 @@ export function lightNextFlowerhouseNode(progress: ProgressionState): Progressio
     });
 }
 
+export function cycleFlowerhouseSlotAtmosphere(
+    progress: ProgressionState,
+    slotId: string,
+): { nextProgress: ProgressionState; slotTitle: string; effect: AtmosphereEffectDefinition | null } | null {
+    // Atmosphere slots cycle through a small curated effect set instead of opening flower inventory.
+    const normalized = normalizeProgressionState(progress);
+    const target = getFlowerhouseThemeSlotById(slotId);
+    if (!target) {
+        return null;
+    }
+    const themeProgress = getFlowerhouseThemeProgress(target.theme, normalized.flowerhouseState.progress[target.theme.id]);
+    if (!isFlowerhouseSlotUnlocked(target.theme, themeProgress, target.slot)) {
+        return null;
+    }
+
+    const currentEffectId = resolveAtmosphereEffectIdForSlot(
+        target.slot,
+        normalized.flowerhouseState.slotPlacements[target.theme.id]?.[slotId] ?? null,
+    );
+    const options = target.slot.effectIds.filter((effectId) => !!getAtmosphereEffectDefinition(effectId));
+    const currentIndex = currentEffectId ? options.indexOf(currentEffectId) : -1;
+    const nextEffectId =
+        currentIndex < 0 ? (options[0] ?? null) : currentIndex >= options.length - 1 ? null : (options[currentIndex + 1] ?? null);
+
+    const nextProgress = normalizeProgressionState({
+        ...normalized,
+        flowerhouseState: {
+            ...normalized.flowerhouseState,
+            slotPlacements: {
+                ...normalized.flowerhouseState.slotPlacements,
+                [target.theme.id]: {
+                    ...(normalized.flowerhouseState.slotPlacements[target.theme.id] ?? {}),
+                    [slotId]: nextEffectId,
+                },
+            },
+        },
+    });
+
+    return {
+        nextProgress,
+        slotTitle: target.slot.title,
+        effect: nextEffectId ? getAtmosphereEffectDefinition(nextEffectId) : null,
+    };
+}
+
 export function getPreferredFlowerInventorySlotId(progress: ProgressionState): string | null {
     const gardenPage = buildGardenPageSummary(progress);
     const unlockedSlot = gardenPage.slotSummaries.find((slot) => slot.unlocked);
@@ -1684,71 +1795,9 @@ export function buildFlowerInventorySummary(
     progress: ProgressionState,
     slotId = progress.flowerInventory.slotId,
 ): FlowerInventorySummary | null {
-    const normalized = normalizeProgressionState(progress);
-    const theme = getSelectedFlowerhouseTheme(normalized);
-    const gardenPage = buildGardenPageSummary(normalized);
-    const slot = gardenPage.slotSummaries.find((entry) => entry.slotId === slotId) ?? gardenPage.slotSummaries[0] ?? null;
-    if (!slot) {
-        return null;
-    }
-    const themeSlot = theme.slots.find((entry) => entry.slotId === slot.slotId) ?? null;
-    const prefersRare = themeSlot?.prefersRare ?? false;
-    const recommendedTagsLabel =
-        themeSlot?.recommendedTags?.length
-            ? themeSlot.recommendedTags.join(' / ')
-            : prefersRare
-              ? '\u7a00\u6709 / \u4e3b\u82b1\u4f4d'
-              : '\u5e38\u89c1 / \u70b9\u7f00\u82b1\u4f4d';
-    const items = FLOWER_CATALOG.filter(
-        (flower) =>
-            (normalized.collectionState.ownedFlowers[flower.id] ?? 0) > 0 &&
-            (!themeSlot || isFlowerAllowedForSlot(theme, themeSlot, flower)),
-    )
-        .sort((a, b) => {
-            const recommendedGap =
-                Number((prefersRare && a.rarity !== 'common') || (!prefersRare && a.rarity === 'common')) -
-                Number((prefersRare && b.rarity !== 'common') || (!prefersRare && b.rarity === 'common'));
-            if (recommendedGap !== 0) {
-                return recommendedGap > 0 ? -1 : 1;
-            }
-            const rarityGap = getFlowerRarityWeight(b.rarity) - getFlowerRarityWeight(a.rarity);
-            if (rarityGap !== 0) {
-                return rarityGap;
-            }
-            return a.name.localeCompare(b.name);
-        })
-        .map((flower) => ({
-            flowerId: flower.id,
-            flowerName: flower.name,
-            rarity: flower.rarity,
-            count: normalized.collectionState.ownedFlowers[flower.id] ?? 0,
-            recommended: prefersRare ? flower.rarity !== 'common' : flower.rarity === 'common',
-        }));
-    const currentGrowth = slot.placedFlowerId ? buildFlowerGrowthSummary(normalized, slot.placedFlowerId) : null;
-    const fertilizerEntries = FERTILIZER_CATALOG.filter(
-        (fertilizer) => (normalized.collectionState.fertilizerStock[fertilizer.id] ?? 0) > 0,
-    );
-    const fertilizerLabel =
-        fertilizerEntries.length > 0
-            ? fertilizerEntries.map((entry) => `${entry.name} x${normalized.collectionState.fertilizerStock[entry.id] ?? 0}`).join(' / ')
-            : '\u6682\u65e0\u80a5\u6599';
-    return {
-        themeId: theme.id,
-        themeName: theme.name,
-        slotId: slot.slotId,
-        slotTitle: slot.title,
-        unlocked: slot.unlocked,
-        currentFlowerId: slot.placedFlowerId,
-        currentFlowerName: slot.placedFlowerName,
-        ownedFlowerCount: items.length,
-        recommendedTagsLabel,
-        selectedFlowerId: items[0]?.flowerId ?? null,
-        selectedFlowerName: items[0]?.flowerName ?? null,
-        currentFlowerGrowthLabel: currentGrowth?.stageLabel ?? '\u5f85\u79cd\u690d',
-        fertilizerLabel,
-        canFertilize: !!slot.placedFlowerId && fertilizerEntries.length > 0 && !(currentGrowth?.isMaxStage ?? false),
-        items,
-    };
+    void progress;
+    void slotId;
+    return null;
 }
 
 export function assignFlowerToInventorySlot(
@@ -1992,23 +2041,11 @@ function normalizeFlowerhouseState(state: FlowerhouseState | undefined): Flowerh
                     Object.entries(placements ?? {}).map(([slotId, placement]) => {
                         const theme = FLOWERHOUSE_THEME_DEFINITIONS.find((entry) => entry.id === themeId) ?? null;
                         const slot = theme?.slots.find((entry) => entry.slotId === slotId) ?? null;
-                        const speciesId = getPlacementSpeciesId(placement);
-                        if (!speciesId) {
+                        const effectId = resolveAtmosphereEffectIdForSlot(slot, placement);
+                        if (!effectId) {
                             return [slotId, null];
                         }
-                        return [
-                            slotId,
-                            {
-                                speciesId,
-                                variantId:
-                                    getPlacementVariantId(placement) ??
-                                    resolveFlowerVariantId(theme ?? FLOWERHOUSE_THEME_DEFINITIONS[0], speciesId, slot?.slotType),
-                                placedAt:
-                                    typeof placement === 'string'
-                                        ? 0
-                                        : Math.max(0, Number(placement?.placedAt) || 0),
-                            } satisfies FlowerSlotPlacementState,
-                        ];
+                        return [slotId, effectId];
                     }),
                 ),
             ]),
@@ -2142,6 +2179,35 @@ function getPlacementSpeciesId(placement: FlowerSlotPlacementState | string | nu
         return placement || null;
     }
     return placement.speciesId || null;
+}
+
+function resolveAtmosphereEffectIdForSlot(
+    slot: FlowerhouseSlotDefinition | null,
+    placement: FlowerSlotPlacementState | string | null | undefined,
+): string | null {
+    if (!slot) {
+        return null;
+    }
+    const effectId = getPlacementSpeciesId(placement);
+    if (!effectId) {
+        return null;
+    }
+    if (slot.effectIds.includes(effectId) && getAtmosphereEffectDefinition(effectId)) {
+        return effectId;
+    }
+    return slot.effectIds.find((candidate) => !!getAtmosphereEffectDefinition(candidate)) ?? null;
+}
+
+function getFlowerhouseThemeSlotById(
+    slotId: string,
+): { theme: FlowerhouseThemeDefinition; slot: FlowerhouseSlotDefinition } | null {
+    for (const theme of FLOWERHOUSE_THEME_DEFINITIONS) {
+        const slot = theme.slots.find((entry) => entry.slotId === slotId) ?? null;
+        if (slot) {
+            return { theme, slot };
+        }
+    }
+    return null;
 }
 
 function getPlacementVariantId(placement: FlowerSlotPlacementState | string | null | undefined): string | null {

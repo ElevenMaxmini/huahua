@@ -44,6 +44,7 @@ import {
     clearFlowerInventorySlot,
     claimChallengeChestReward,
     claimDailyTaskRewards,
+    cycleFlowerhouseSlotAtmosphere,
     getChallengeCurrentGroup,
     getClaimableChallengeChest,
     getChallengeRoute,
@@ -524,13 +525,13 @@ export class HomeSceneRoot extends Component {
                 gardenPage.slotSummaries.length > 0
                     ? gardenPage.slotSummaries
                           .slice(0, 2)
-                          .map((slot) => `${slot.title}\uff1a${slot.unlocked ? slot.placedFlowerName ?? '\u53ef\u79cd\u690d' : '\u672a\u89e3\u9501'}`)
+                          .map((slot) => `${slot.title}\uff1a${slot.unlocked ? slot.placedEffectName ?? '\u672a\u542f\u7528' : '\u672a\u89e3\u9501'}`)
                           .join(' / ')
-                    : '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u82b1\u4f4d';
+                    : '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u6c1b\u56f4\u4f4d';
             titleText = '\u82b1\u56ed';
             subTitleText = '';
             heroTitleText = gardenPage.themeName;
-            heroDesc = '\u5148\u70b9\u4eae\uff0c\u518d\u79cd\u82b1';
+            heroDesc = '\u5148\u70b9\u4eae\uff0c\u518d\u5e03\u7f6e\u6c1b\u56f4';
             heroProgressText = '';
             levelRailText = `\u7b2c ${progress.levelIndex + 1} \u5173`;
             rewardPreviewText = slotPreview;
@@ -582,11 +583,11 @@ export class HomeSceneRoot extends Component {
             subTitleText = '';
             heroTitleText = `${gardenPage.themeName}  ${this.getShowcaseStageChipLabel()}`;
             heroDesc = this.getShowcasePanelTitle(gardenPage);
-            heroProgressText = `\u63d2\u753b\u5143\u7d20 ${showcaseLitCount}/${gardenPage.totalNodeCount}\n\u82b1\u4f4d ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}  \u5df2\u79cd`;
+            heroProgressText = `\u63d2\u753b\u5143\u7d20 ${showcaseLitCount}/${gardenPage.totalNodeCount}\n\u6c1b\u56f4 ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}  \u5df2\u542f\u7528`;
             levelRailText = `${this.getShowcasePanelTitle(gardenPage)}\n${showcaseFocusNode ? `${showcaseFocusNode.title}  ${showcaseFocusNode.cost}\u9633\u5149` : '\u82b1\u56ed\u5df2\u7ecf\u5b8c\u6574\u70b9\u4eae'}`;
-            rewardPreviewText = `\u5f53\u524d\u82b1\u4f4d\n${gardenPage.slotSummaries.length > 0 ? gardenPage.slotSummaries.map((slot) => `${slot.title}\uff1a${slot.placedFlowerName ?? (slot.unlocked ? '\u5f85\u79cd\u690d' : '\u672a\u89e3\u9501')}`).join('\n') : '\u6682\u65e0\u82b1\u4f4d'}`;
+            rewardPreviewText = `\u5f53\u524d\u6c1b\u56f4\u4f4d\n${gardenPage.slotSummaries.length > 0 ? gardenPage.slotSummaries.map((slot) => `${slot.title}\uff1a${slot.placedEffectName ?? (slot.unlocked ? '\u672a\u542f\u7528' : '\u672a\u89e3\u9501')}`).join('\n') : '\u6682\u65e0\u6c1b\u56f4\u4f4d'}`;
             hintText = `\u6536\u85cf\u6982\u89c8\n\u82b1\u79cd ${codex.ownedFlowerCount}/${codex.totalFlowerCount}  \u80a5\u6599 ${codex.fertilizerCount}\n${codex.highlightedFlowers.length > 0 ? codex.highlightedFlowers.join(' / ') : '\u8fd8\u6ca1\u6709\u65b0\u82b1\u79cd'}`;
-            ctaText = this.showcaseReturnPage === 'codex' ? '\u8fd4\u56de\u56fe\u9274' : '\u8fd4\u56de\u82b1\u623f';
+            ctaText = '\u8fd4\u56de\u82b1\u623f';
             progressValue = Math.max(showcaseProgress, gardenPage.placedSlotCount > 0 ? 1 : 0);
         } else if (currentPage === 'leaderboard') {
             const leader = leaderboard?.entries[0] ?? null;
@@ -823,7 +824,7 @@ export class HomeSceneRoot extends Component {
         if (key === 'replay') {
             return '\u751f\u957f\u56de\u653e';
         }
-        return this.showcaseReturnPage === 'codex' ? '\u56de\u56fe\u9274' : '\u56de\u82b1\u623f';
+        return '\u56de\u82b1\u623f';
     }
 
     private syncShowcaseReplayState(): void {
@@ -2414,6 +2415,156 @@ export class HomeSceneRoot extends Component {
         graphics.fill();
     }
 
+    private drawAtmosphereEffectCluster(
+        graphics: Graphics,
+        kind: GardenPageSummary['slotSummaries'][number]['placedEffectKind'],
+        centerX: number,
+        centerY: number,
+        width: number,
+        height: number,
+        alphaScale: number,
+        seed: number,
+    ): void {
+        // Keep the effect language lightweight so the illustration reads first and the atmosphere reads second.
+        if (!kind) {
+            return;
+        }
+
+        const now = Date.now() / 1000;
+        const phase = now + seed * 0.73;
+        const spanX = width * 0.42;
+        const spanY = height * 0.34;
+        if (kind === 'sun') {
+            this.drawMiniSunshineGlyph(graphics, centerX, centerY, Math.max(3.8, Math.min(width, height) * 0.14), phase * 0.75);
+            this.drawMiniSunshineGlyph(
+                graphics,
+                centerX - spanX * 0.34 + Math.sin(phase * 0.7) * spanX * 0.08,
+                centerY + spanY * 0.2,
+                Math.max(2.8, Math.min(width, height) * 0.1),
+                phase * 0.52,
+            );
+            graphics.fillColor = this.withAlpha(new Color(255, 230, 139, 255), alphaScale * 0.92);
+            for (let index = 0; index < 4; index += 1) {
+                const angle = phase * 0.8 + index * (Math.PI / 2);
+                graphics.circle(
+                    centerX + Math.cos(angle) * spanX * 0.42,
+                    centerY + Math.sin(angle) * spanY * 0.52,
+                    Math.max(1.6, width * 0.026),
+                );
+                graphics.fill();
+            }
+            return;
+        }
+
+        if (kind === 'sparkle') {
+            this.drawSparkleGlyph(graphics, centerX - spanX * 0.24, centerY + Math.sin(phase * 1.2) * spanY * 0.2, Math.max(4, width * 0.11), this.withAlpha(new Color(255, 228, 172, 255), alphaScale), 1);
+            this.drawSparkleGlyph(graphics, centerX + spanX * 0.16, centerY - spanY * 0.18, Math.max(3.4, width * 0.085), this.withAlpha(new Color(255, 244, 214, 255), alphaScale * 0.86), 0.85);
+            graphics.fillColor = this.withAlpha(new Color(255, 233, 188, 255), alphaScale * 0.76);
+            for (let index = 0; index < 3; index += 1) {
+                graphics.circle(
+                    centerX - spanX * 0.12 + index * spanX * 0.18,
+                    centerY + Math.sin(phase * 1.1 + index) * spanY * 0.18,
+                    Math.max(1.5, width * 0.022),
+                );
+                graphics.fill();
+            }
+            return;
+        }
+
+        if (kind === 'butterfly') {
+            this.drawButterflyGlyph(
+                graphics,
+                centerX - spanX * 0.16,
+                centerY + Math.sin(phase * 1.3) * spanY * 0.26,
+                Math.max(6, Math.min(width, height) * 0.18),
+                Math.sin(phase * 4.2) * 0.38,
+                alphaScale,
+            );
+            this.drawButterflyGlyph(
+                graphics,
+                centerX + spanX * 0.22,
+                centerY - spanY * 0.12 + Math.cos(phase * 1.1) * spanY * 0.16,
+                Math.max(4.8, Math.min(width, height) * 0.15),
+                Math.sin(phase * 4.2 + 1.8) * 0.34,
+                alphaScale * 0.84,
+            );
+            return;
+        }
+
+        if (kind === 'dust') {
+            for (let index = 0; index < 7; index += 1) {
+                const wave = phase * 0.4 + index * 0.8;
+                graphics.fillColor = this.withAlpha(new Color(255, 241, 211, 255), alphaScale * (0.22 + (index % 3) * 0.06));
+                graphics.circle(
+                    centerX - spanX * 0.44 + index * (spanX * 0.16) + Math.sin(wave) * spanX * 0.03,
+                    centerY + Math.cos(wave * 1.3) * spanY * 0.48,
+                    Math.max(1.5, width * (0.018 + (index % 2) * 0.006)),
+                );
+                graphics.fill();
+            }
+            return;
+        }
+
+        for (let index = 0; index < 6; index += 1) {
+            const wave = phase * 0.7 + index * 0.74;
+            graphics.fillColor = this.withAlpha(new Color(255, 226, 158, 255), alphaScale * (0.28 + (index % 2) * 0.08));
+            graphics.circle(
+                centerX - spanX * 0.4 + index * (spanX * 0.16) + Math.sin(wave) * spanX * 0.05,
+                centerY + Math.cos(wave * 1.1) * spanY * 0.5,
+                Math.max(1.7, width * (0.02 + (index % 3) * 0.006)),
+            );
+            graphics.fill();
+        }
+    }
+
+    private drawSparkleGlyph(graphics: Graphics, centerX: number, centerY: number, size: number, color: Color, alphaScale: number): void {
+        graphics.strokeColor = this.withAlpha(color, alphaScale);
+        graphics.lineWidth = Math.max(1, size * 0.14);
+        graphics.moveTo(centerX, centerY - size);
+        graphics.lineTo(centerX, centerY + size);
+        graphics.moveTo(centerX - size, centerY);
+        graphics.lineTo(centerX + size, centerY);
+        graphics.moveTo(centerX - size * 0.62, centerY - size * 0.62);
+        graphics.lineTo(centerX + size * 0.62, centerY + size * 0.62);
+        graphics.moveTo(centerX - size * 0.62, centerY + size * 0.62);
+        graphics.lineTo(centerX + size * 0.62, centerY - size * 0.62);
+        graphics.stroke();
+        graphics.fillColor = this.withAlpha(new Color(255, 248, 223, 255), alphaScale * 0.9);
+        graphics.circle(centerX, centerY, Math.max(1.2, size * 0.18));
+        graphics.fill();
+    }
+
+    private drawButterflyGlyph(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        size: number,
+        wingTilt: number,
+        alphaScale: number,
+    ): void {
+        const wingWidth = size * (0.58 + Math.abs(wingTilt) * 0.28);
+        const wingHeight = size * 0.46;
+        graphics.fillColor = this.withAlpha(new Color(255, 214, 126, 255), alphaScale * 0.72);
+        graphics.ellipse(centerX - size * 0.28, centerY + wingTilt * size * 0.16, wingWidth * 0.46, wingHeight * 0.82);
+        graphics.fill();
+        graphics.ellipse(centerX + size * 0.28, centerY - wingTilt * size * 0.16, wingWidth * 0.46, wingHeight * 0.82);
+        graphics.fill();
+        graphics.fillColor = this.withAlpha(new Color(255, 244, 217, 255), alphaScale * 0.64);
+        graphics.ellipse(centerX - size * 0.22, centerY + wingTilt * size * 0.1, wingWidth * 0.28, wingHeight * 0.42);
+        graphics.fill();
+        graphics.ellipse(centerX + size * 0.22, centerY - wingTilt * size * 0.1, wingWidth * 0.28, wingHeight * 0.42);
+        graphics.fill();
+        graphics.strokeColor = this.withAlpha(new Color(143, 108, 68, 255), alphaScale * 0.84);
+        graphics.lineWidth = Math.max(1, size * 0.1);
+        graphics.moveTo(centerX, centerY - size * 0.46);
+        graphics.lineTo(centerX, centerY + size * 0.42);
+        graphics.moveTo(centerX, centerY - size * 0.38);
+        graphics.lineTo(centerX - size * 0.18, centerY - size * 0.62);
+        graphics.moveTo(centerX, centerY - size * 0.38);
+        graphics.lineTo(centerX + size * 0.18, centerY - size * 0.62);
+        graphics.stroke();
+    }
+
     private drawMiniSunRayGlyph(
         graphics: Graphics,
         centerX: number,
@@ -3209,7 +3360,7 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
                 const previewLockedSlot = this.runtime?.currentPage === 'inventory' && !slot.unlocked;
-                if (!slot.unlocked && !slot.placedFlowerId && !previewLockedSlot) {
+                if (!slot.unlocked && !slot.placedEffectId && !previewLockedSlot) {
                     return;
                 }
                 const unlockNodeCount = this.getDawnYardSlotLayout(slot.slotId, index).unlockNodeCount;
@@ -3235,7 +3386,7 @@ export class HomeSceneRoot extends Component {
         const resolvedLayout = this.resolveDawnYardSlotLayoutForCurrentView(slotConfig);
         const slotSize = rect.width * resolvedLayout.slotSizePercent;
         const anchor = this.getGardenTopLeftPoint(rect, resolvedLayout.anchorXPercent, resolvedLayout.anchorYPercentTop);
-        const empty = !slot.placedFlowerId;
+        const empty = !slot.placedEffectId;
         const pulse = slot.unlocked && empty ? 0.5 + 0.5 * Math.sin(Date.now() / 430 + index * 0.85) : 0;
         const markerY = anchor.y + slotSize * 0.1;
         const ringWidth = slotSize * (empty ? 0.38 + pulse * 0.04 : 0.3);
@@ -3270,12 +3421,12 @@ export class HomeSceneRoot extends Component {
             titleColor: slot.unlocked ? CARD_TEXT_ACCENT : COLORS.subText,
             ctaFill: !slot.unlocked
                 ? new Color(244, 240, 233, 245)
-                : slot.placedFlowerId
+                : slot.placedEffectId
                   ? new Color(255, 244, 227, 245)
                   : new Color(255, 250, 233, 250),
             ctaStroke: !slot.unlocked
                 ? new Color(192, 184, 172, 208)
-                : slot.placedFlowerId
+                : slot.placedEffectId
                   ? new Color(230, 183, 85, 219)
                   : new Color(229, 180, 55, 235),
             ctaTextColor: !slot.unlocked ? COLORS.subText : CARD_TEXT_ACCENT,
@@ -3319,6 +3470,18 @@ export class HomeSceneRoot extends Component {
         const eased = this.easeOutBack(reveal);
         const baseWidth = slotUi.ringWidth * (0.9 + eased * 0.1);
         const baseHeight = slotUi.ringHeight * (0.92 + eased * 0.08);
+        if (slot.unlocked && slot.placedEffectId && slot.placedEffectKind) {
+            this.drawAtmosphereEffectCluster(
+                graphics,
+                slot.placedEffectKind,
+                slotUi.anchorX,
+                slotUi.anchorY + slotUi.slotSize * 0.02,
+                slotUi.slotSize * 0.9,
+                slotUi.slotSize * 0.68,
+                0.46 + reveal * 0.44,
+                index,
+            );
+        }
 
         if (!hideGardenSlotMarkers) {
             graphics.fillColor = this.withAlpha(slot.unlocked ? new Color(255, 223, 112, 255) : new Color(222, 216, 208, 255), slot.unlocked ? (slotUi.empty ? 0.24 + slotUi.haloRadius / Math.max(1, slotUi.slotSize) * 0.14 : 0.2) : 0.24);
@@ -3422,30 +3585,15 @@ export class HomeSceneRoot extends Component {
                     graphics.stroke();
                 }
             } else {
-                const faceSize = Math.max(14, slotUi.slotSize * slotUi.faceScale * eased);
-                const drewFlowerSprite = this.syncFlowerSprite(
-                    `garden-slot-${slot.slotId}`,
-                    this.gardenHeroArtworkOverlayRoot,
-                    this.runtime?.gardenPage.themeId ?? null,
-                    slot.placedFlowerId,
+                this.drawGardenGlow(
+                    graphics,
                     slotUi.anchorX,
                     slotUi.anchorY + slotUi.slotSize * 0.04,
-                    slotUi.slotSize * 0.92,
-                    slotUi.slotSize * 0.92,
-                    'slot',
-                    Math.round(255 * this.clamp01(0.38 + reveal * 0.72)),
-                    380 + index,
+                    baseWidth * 0.82,
+                    baseHeight * 0.92,
+                    new Color(255, 238, 192, 86),
+                    this.getGardenPulse(0.04, 0.05),
                 );
-                if (!drewFlowerSprite && faceSize > 10) {
-                    drawSunflowerFaceArt(
-                        graphics,
-                        slotUi.anchorX,
-                        slotUi.anchorY + slotUi.slotSize * 0.02,
-                        faceSize,
-                        slotUi.faceSmile >= 0.5,
-                        slotUi.faceSmile,
-                    );
-                }
             }
         }
 
@@ -4207,14 +4355,13 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime.currentPage === 'home') {
-            const hitWidth = 260;
+            const hitWidth = 176;
             const hitHeight = 44;
-            const gap = 8;
-            const chipWidth = (hitWidth - gap * 2) / 3;
+            const gap = 12;
+            const chipWidth = (hitWidth - gap) / 2;
             const chipTop = 10;
             this.tabRects = [];
             ([
-                { key: 'codex' as HomeTabKey, locked: false },
                 { key: 'challenge' as HomeTabKey, locked: !this.runtime.challenge.unlocked },
                 { key: 'garden' as HomeTabKey, locked: false },
             ]).forEach((tab, index) => {
@@ -4237,11 +4384,10 @@ export class HomeSceneRoot extends Component {
         graphics.roundRect(-size.width / 2, -size.height / 2, size.width, size.height, 28);
         graphics.fill();
 
-        const gap = 10;
-        const chipWidth = (size.width - 36 - gap * 2) / 3;
+        const gap = 12;
+        const chipWidth = (size.width - 36 - gap) / 2;
         const chipHeight = size.height - 18;
         const tabs: Array<{ key: HomeTabKey; locked: boolean; fill: Color }> = [
-            { key: 'codex', locked: false, fill: COLORS.accentPink },
             { key: 'challenge', locked: !this.runtime.challenge.unlocked, fill: this.runtime.challenge.unlocked ? COLORS.warning : new Color(235, 231, 223, 255) },
             { key: 'garden', locked: false, fill: COLORS.accentGreen },
         ];
@@ -4896,23 +5042,17 @@ export class HomeSceneRoot extends Component {
                 );
                 const iconCenterX = slotLayout.iconRect.x + slotLayout.iconRect.width / 2 - size.width / 2;
                 const iconCenterY = size.height / 2 - slotLayout.iconRect.y - slotLayout.iconRect.height / 2;
-                if (slot.unlocked && slot.placedFlowerId) {
-                    const drewFlowerSprite = this.syncFlowerSprite(
-                        `garden-support-${slot.slotId}`,
-                        this.rewardPreviewRoot,
-                        this.runtime?.gardenPage.themeId ?? null,
-                        slot.placedFlowerId,
+                if (slot.unlocked && slot.placedEffectId && slot.placedEffectKind) {
+                    this.drawAtmosphereEffectCluster(
+                        graphics,
+                        slot.placedEffectKind,
                         iconCenterX,
                         iconCenterY,
-                        slotLayout.iconRect.width,
-                        slotLayout.iconRect.height,
-                        'card',
-                        255,
-                        260 + index,
+                        slotLayout.iconRect.width * 0.92,
+                        slotLayout.iconRect.height * 0.76,
+                        0.92,
+                        index,
                     );
-                    if (!drewFlowerSprite) {
-                        drawSunflowerFaceArt(graphics, iconCenterX, iconCenterY, slotLayout.iconRect.width * 0.52, false, 0.08);
-                    }
                 } else if (!slot.unlocked) {
                     graphics.fillColor = new Color(226, 220, 210, 180);
                     graphics.circle(iconCenterX, iconCenterY, slotLayout.iconRect.width * 0.27);
@@ -4920,7 +5060,7 @@ export class HomeSceneRoot extends Component {
                 }
                 this.drawGardenSupportSlotStateIcon(
                     graphics,
-                    slot.unlocked ? (slot.placedFlowerId ? 'planted' : 'empty') : 'locked',
+                    slot.unlocked ? (slot.placedEffectId ? 'planted' : 'empty') : 'locked',
                     slotLayout.stateCenterX - size.width / 2,
                     size.height / 2 - slotLayout.stateCenterY,
                     5.2 * unit,
@@ -5428,7 +5568,7 @@ export class HomeSceneRoot extends Component {
                 0,
                 COLORS.text,
             );
-            codexLabel.string = '\u56fe\u9274';
+            codexLabel.string = '\u82b1\u623f';
             const leaderboardLabel = this.ensureRuntimeLabel(this.currencyRoot, 'HomeShortcutLeaderboardLabel');
             this.placeSimpleLabel(
                 leaderboardLabel,
@@ -5840,9 +5980,9 @@ export class HomeSceneRoot extends Component {
             if (!slotLayout) {
                 return;
             }
-            const statusText = slot.unlocked ? slot.placedFlowerName ?? '未装饰' : '未解锁';
+            const statusText = slot.unlocked ? slot.placedEffectName ?? '未启用' : '未解锁';
             const statusColor = slot.unlocked
-                ? slot.placedFlowerId
+                ? slot.placedEffectId
                     ? new Color(86, 154, 72, 255)
                     : CARD_TEXT_ACCENT
                 : COLORS.subText;
@@ -5858,7 +5998,7 @@ export class HomeSceneRoot extends Component {
                 0,
                 slot.unlocked ? CARD_TEXT_ACCENT : COLORS.subText,
             );
-            slotTitle.string = '装饰位';
+            slotTitle.string = slot.title;
 
             const slotStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}Status`);
             this.placeSimpleLabel(
@@ -7106,33 +7246,34 @@ export class HomeSceneRoot extends Component {
         scale: number,
     ): void {
         if (key === 'codex') {
-            this.fillRoundRect(
-                graphics,
-                centerX - 10 * scale,
-                centerY - 11 * scale,
-                20 * scale,
-                22 * scale,
-                7 * scale,
-                new Color(255, 244, 204, 255),
-                new Color(0, 0, 0, 0),
-            );
+            graphics.fillColor = new Color(255, 242, 198, 255);
+            graphics.moveTo(centerX, centerY + 10 * scale);
+            graphics.lineTo(centerX - 11 * scale, centerY + 1 * scale);
+            graphics.lineTo(centerX, centerY - 8 * scale);
+            graphics.lineTo(centerX + 11 * scale, centerY + 1 * scale);
+            graphics.close();
+            graphics.fill();
+            graphics.fillColor = new Color(255, 249, 234, 255);
+            graphics.roundRect(centerX - 8 * scale, centerY - 9 * scale, 16 * scale, 14 * scale, 4 * scale);
+            graphics.fill();
             graphics.strokeColor = new Color(197, 150, 58, 255);
             graphics.lineWidth = Math.max(1, 1.4 * scale);
-            graphics.moveTo(centerX - 7 * scale, centerY + 7 * scale);
-            graphics.lineTo(centerX - 1 * scale, centerY + 5 * scale);
-            graphics.lineTo(centerX - 1 * scale, centerY - 7 * scale);
-            graphics.lineTo(centerX - 7 * scale, centerY - 5 * scale);
+            graphics.moveTo(centerX, centerY + 10 * scale);
+            graphics.lineTo(centerX - 11 * scale, centerY + 1 * scale);
+            graphics.lineTo(centerX, centerY - 8 * scale);
+            graphics.lineTo(centerX + 11 * scale, centerY + 1 * scale);
             graphics.close();
             graphics.stroke();
-            graphics.moveTo(centerX + 1 * scale, centerY + 5 * scale);
-            graphics.lineTo(centerX + 7 * scale, centerY + 7 * scale);
-            graphics.lineTo(centerX + 7 * scale, centerY - 5 * scale);
-            graphics.lineTo(centerX + 1 * scale, centerY - 7 * scale);
-            graphics.close();
+            graphics.roundRect(centerX - 8 * scale, centerY - 9 * scale, 16 * scale, 14 * scale, 4 * scale);
             graphics.stroke();
-            graphics.moveTo(centerX, centerY + 5 * scale);
-            graphics.lineTo(centerX, centerY - 7 * scale);
+            graphics.moveTo(centerX, centerY - 9 * scale);
+            graphics.lineTo(centerX, centerY - 1 * scale);
             graphics.stroke();
+            graphics.fillColor = new Color(138, 198, 112, 255);
+            graphics.ellipse(centerX - 2.4 * scale, centerY + 1 * scale, 2.2 * scale, 3.6 * scale);
+            graphics.fill();
+            graphics.ellipse(centerX + 2.4 * scale, centerY + 1 * scale, 2.2 * scale, 3.6 * scale);
+            graphics.fill();
             return;
         }
 
@@ -7330,7 +7471,7 @@ export class HomeSceneRoot extends Component {
 
     private handleHeaderAction(actionKey: HeaderActionKey): void {
         if (actionKey === 'codex') {
-            this.openCodexEntryPage();
+            this.openPage('garden');
             return;
         }
         if (actionKey === 'leaderboard') {
@@ -7347,7 +7488,7 @@ export class HomeSceneRoot extends Component {
                 return;
             }
             if (this.runtime?.currentPage === 'showcase') {
-                this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+                this.openPage('garden');
                 return;
             }
             this.openPage('home');
@@ -7456,7 +7597,7 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
                 if (target?.key === 'return') {
-                    this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+                    this.openPage('garden');
                     return;
                 }
                 if (target?.key === 'complete') {
@@ -7465,7 +7606,7 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
             }
-            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            this.openPage('garden');
             return;
         }
         if (this.runtime?.currentPage === 'inventory') {
@@ -7532,7 +7673,7 @@ export class HomeSceneRoot extends Component {
         }
 
         if (target.key === 'codex') {
-            this.openCodexEntryPage();
+            this.openPage('garden');
             return;
         }
         if (target.key === 'challenge') {
@@ -7592,7 +7733,7 @@ export class HomeSceneRoot extends Component {
 
         this.stopEventBubble(event);
         if (targetKey === 'codex') {
-            this.openCodexEntryPage();
+            this.openPage('garden');
             return;
         }
         if (targetKey === 'challenge') {
@@ -7640,11 +7781,11 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
                 if (target?.key === 'return') {
-                    this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+                    this.openPage('garden');
                     return;
                 }
             }
-            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            this.openPage('garden');
             return;
         }
         if (this.runtime?.currentPage === 'leaderboard') {
@@ -7689,10 +7830,40 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
             }
-            this.openPage('codex');
+            this.openPage('garden');
             return;
         }
         this.openPage('home');
+    }
+
+    private cycleGardenAtmosphereSlot(slotId: string, anchorRect?: RectLayout | null): boolean {
+        const progress = normalizeProgressionState(getProgressionState());
+        const slot = this.runtime?.gardenPage.slotSummaries.find((entry) => entry.slotId === slotId) ?? null;
+        if (!slot) {
+            return false;
+        }
+        if (!slot.unlocked) {
+            this.setGardenToastAnchor(this.rewardPreviewRoot, anchorRect ?? null);
+            this.showOverlay('gardenToast', `\u672a\u89e3\u9501\n${slot.title}`);
+            return true;
+        }
+
+        const result = cycleFlowerhouseSlotAtmosphere(progress, slotId);
+        if (!result) {
+            return false;
+        }
+
+        setProgressionState({
+            ...result.nextProgress,
+            currentPage: 'garden',
+        });
+        this.setGardenToastAnchor(this.rewardPreviewRoot, anchorRect ?? null);
+        this.refreshHome();
+        this.showOverlay(
+            'gardenToast',
+            result.effect ? `${result.slotTitle}\n${result.effect.name}` : `${result.slotTitle}\n\u5df2\u5173\u95ed\u6c1b\u56f4`,
+        );
+        return true;
     }
 
     private handleRewardTap(event?: EventTouch): void {
@@ -7704,14 +7875,15 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
                 if (target?.kind === 'slot' && target.slotId) {
-                    const slot = this.runtime.gardenPage.slotSummaries.find((entry) => entry.slotId === target.slotId) ?? null;
-                    if (slot?.unlocked) {
-                        this.openFlowerInventory(target.slotId, 'garden');
+                    if (this.cycleGardenAtmosphereSlot(target.slotId, target.rect)) {
                         return;
                     }
                 }
             }
-            this.openPreferredFlowerInventory('garden');
+            const firstUnlockedSlot = this.runtime.gardenPage.slotSummaries.find((slot) => slot.unlocked) ?? null;
+            if (firstUnlockedSlot) {
+                this.cycleGardenAtmosphereSlot(firstUnlockedSlot.slotId);
+            }
             return;
         }
         if (this.runtime?.currentPage === 'challenge') {
@@ -7753,11 +7925,6 @@ export class HomeSceneRoot extends Component {
             return;
         }
         const progress = normalizeProgressionState(getProgressionState());
-        const codexMilestone = getClaimableCodexMilestone(progress);
-        if (codexMilestone) {
-            this.claimCodexMilestone(codexMilestone);
-            return;
-        }
         const summary = buildDailyTaskSummary(progress);
         if (summary.claimableReward.count > 0) {
             const next = claimDailyTaskRewards(progress);
@@ -7856,7 +8023,7 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime?.currentPage === 'showcase') {
-            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            this.openPage('garden');
             return;
         }
 
@@ -7914,7 +8081,7 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime?.currentPage === 'showcase') {
-            this.openPage(this.showcaseReturnPage === 'codex' ? 'codex' : 'garden');
+            this.openPage('garden');
             return;
         }
 
@@ -8005,7 +8172,7 @@ export class HomeSceneRoot extends Component {
         const progress = normalizeProgressionState(getProgressionState());
         setProgressionState({
             ...progress,
-            currentPage: page,
+            currentPage: this.resolveHomePageMode(page as AppPage),
             flowerhouseState: {
                 ...progress.flowerhouseState,
                 selectedIndex: index,
@@ -8179,7 +8346,7 @@ export class HomeSceneRoot extends Component {
         setProgressionState({
             ...progress,
             codexTab: tab,
-            currentPage: 'codex',
+            currentPage: 'garden',
         });
         this.refreshHome(true);
     }
@@ -8188,30 +8355,21 @@ export class HomeSceneRoot extends Component {
         const progress = normalizeProgressionState(getProgressionState());
         const slotId = getPreferredFlowerInventorySlotId(progress);
         if (!slotId) {
-            this.showOverlay('garden', '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u53ef\u7f16\u8f91\u82b1\u4f4d');
+            this.showOverlay('garden', '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u53ef\u5207\u6362\u7684\u6c1b\u56f4\u4f4d');
             return;
         }
-        this.openFlowerInventory(slotId, entryPage);
+        void entryPage;
+        this.cycleGardenAtmosphereSlot(slotId);
     }
 
     private openFlowerInventory(slotId: string, entryPage: HomePageMode): void {
-        const progress = normalizeProgressionState(getProgressionState());
-        const next = {
-            ...progress,
-            currentPage: 'inventory' as HomePageMode,
-            flowerInventory: {
-                slotId,
-                entryPage,
-            },
-        };
-        setProgressionState(next);
-        this.inventorySelectionIndex = 0;
-        this.refreshHome(true);
+        void slotId;
+        void entryPage;
+        this.openPage('garden');
     }
 
     private resolveInventoryEntryPage(): HomePageMode {
-        const entryPage = normalizeProgressionState(getProgressionState()).flowerInventory.entryPage;
-        return entryPage === 'codex' ? 'codex' : 'garden';
+        return 'garden';
     }
 
     private getInventoryRuntime(): FlowerInventorySummary | null {
@@ -8265,7 +8423,8 @@ export class HomeSceneRoot extends Component {
     }
 
     private openShowcasePage(returnPage: HomePageMode, mode: ShowcaseViewMode = 'complete'): void {
-        this.showcaseReturnPage = returnPage === 'codex' ? 'codex' : 'garden';
+        void returnPage;
+        this.showcaseReturnPage = 'garden';
         this.showcaseViewMode = mode;
         this.showcaseReplayTarget = mode === 'complete' ? 'complete' : 'current';
         this.showcaseReplayStartedAt = mode === 'replay' ? Date.now() : 0;
@@ -8273,13 +8432,7 @@ export class HomeSceneRoot extends Component {
     }
 
     private openCodexEntryPage(): void {
-        const progress = normalizeProgressionState(getProgressionState());
-        setProgressionState({
-            ...progress,
-            currentPage: 'codex',
-            codexTab: 'flower',
-        });
-        this.refreshHome(true);
+        this.openPage('garden');
     }
 
     private async refreshLeaderboardPage(): Promise<void> {
@@ -8292,20 +8445,13 @@ export class HomeSceneRoot extends Component {
             currentPage: 'leaderboard',
         });
         this.refreshHome();
-        const leaderboard = this.runtime?.leaderboard;
-        this.showOverlay(
-            'status',
-            leaderboard
-                ? `\u699c\u5355\u5df2\u5237\u65b0\n\u5f53\u524d\u6392\u540d ${leaderboard.playerRank}\n${leaderboard.refreshedAtText}`
-                : '\u699c\u5355\u5df2\u5237\u65b0',
-        );
     }
 
     private openPage(page: HomePageMode): void {
         const progress = normalizeProgressionState(getProgressionState());
         setProgressionState({
             ...progress,
-            currentPage: page,
+            currentPage: this.resolveHomePageMode(page as AppPage),
         });
         this.refreshHome(true);
     }
@@ -8493,7 +8639,7 @@ export class HomeSceneRoot extends Component {
         }
         setProgressionState({
             ...result.nextProgress,
-            currentPage: 'codex',
+            currentPage: 'garden',
             codexTab: milestone.category === 'garden' ? 'garden' : 'flower',
         });
         this.refreshHome();
@@ -8815,10 +8961,10 @@ export class HomeSceneRoot extends Component {
         const slotPreview =
             gardenPage.slotSummaries.length > 0
                 ? gardenPage.slotSummaries
-                      .map((slot) => `${slot.title}\uff1a${slot.placedFlowerName ?? (slot.unlocked ? '\u5f85\u79cd\u690d' : '\u672a\u89e3\u9501')}`)
+                      .map((slot) => `${slot.title}\uff1a${slot.placedEffectName ?? (slot.unlocked ? '\u672a\u542f\u7528' : '\u672a\u89e3\u9501')}`)
                       .join('\n')
-                : '\u6682\u65e0\u82b1\u4f4d';
-        return `\u5f53\u524d\u82b1\u4f4d\n${slotPreview}`;
+                : '\u6682\u65e0\u6c1b\u56f4\u4f4d';
+        return `\u5f53\u524d\u6c1b\u56f4\u4f4d\n${slotPreview}`;
     }
 
     private buildCodexGardenHintText(codex: CodexPageSummary, gardenPage: GardenPageSummary): string {
@@ -8874,7 +9020,10 @@ export class HomeSceneRoot extends Component {
     }
 
     private resolveHomePageMode(page: AppPage): HomePageMode {
-        if (page === 'garden' || page === 'challenge' || page === 'codex' || page === 'showcase' || page === 'leaderboard' || page === 'inventory') {
+        if (page === 'codex' || page === 'inventory') {
+            return 'garden';
+        }
+        if (page === 'garden' || page === 'challenge' || page === 'showcase' || page === 'leaderboard') {
             return page;
         }
         return 'home';

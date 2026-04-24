@@ -18,4 +18,8 @@ TODO
 
 - 2026-04-24: Rebuilt the flowerhouse bottom cards in HomeSceneRoot.ts with explicit layout zones: level card = top info row + bottom CTA, support card = two horizontal decoration slots.
 - 2026-04-24: Synced the running preview chunk on port 7456 to the latest layout logic after confirming the preview bundle had stopped following source changes.
+- 2026-04-24: Verified the live preview with a fresh `tools/capture-garden-current.js` screenshot. The current runtime now shows the 2-slot atmosphere layout (`画架旁` / `花房前`) instead of the old decoration inventory flow.
+- 2026-04-24: Kept scheme 2 as the active path in source: codex/inventory entry pages resolve back to `garden`, `buildFlowerInventorySummary()` returns `null`, and flowerhouse slot taps cycle curated atmosphere effects instead of opening flower inventory.
 - TODO: Do one more visual pass on the bottom cards if the user wants tighter text sizing/spacing after reviewing the new screenshot.
+
+- 2026-04-24: Removed the leaderboard refresh status overlay card from HomeSceneRoot.ts. Refresh still runs, but the page no longer blocks the ranking list with a modal-style toast.
