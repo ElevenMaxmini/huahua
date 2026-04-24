@@ -106,8 +106,8 @@ export const DAWN_YARD_SLOT_LAYOUT = {
     },
     'chapter-01-slot-02': {
         slotId: 'chapter-01-slot-02',
-        xPercent: 48.5,
-        yPercent: 56.2,
+        xPercent: 57.4,
+        yPercent: 68.8,
         slotSizePercent: 0.155,
         faceScale: 0.32,
         faceSmile: 0.62,

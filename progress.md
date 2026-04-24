@@ -23,3 +23,11 @@ TODO
 - TODO: Do one more visual pass on the bottom cards if the user wants tighter text sizing/spacing after reviewing the new screenshot.
 
 - 2026-04-24: Removed the leaderboard refresh status overlay card from HomeSceneRoot.ts. Refresh still runs, but the page no longer blocks the ranking list with a modal-style toast.
+- 2026-04-24: Tuned flowerhouse atmosphere effects in `HomeSceneRoot.ts` to read stronger on the artwork layer: larger cluster span, denser particles, stronger `sparkle` visibility, and higher in-art alpha/size.
+- 2026-04-24: Moved `dawn-yard` slot `chapter-01-slot-02` in `DawnYardThemeMetadata.ts` from the previous left cluster to a more separated right-lower position (`57.4 / 68.8`) so theme 1 slot 2 no longer crowds slot 1.
+- 2026-04-24: Found another real preview desync case: `temp/programming/packer-driver/targets/preview` still served the old `32.4 / 67.2` slot coordinates after source edits. Fixed by calling Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, then re-verified against the updated preview chunk.
+- 2026-04-24: Real preview verification passed for flowerhouse theme 1 via Playwright captures:
+  `output/codex-captures/garden-theme1-effects-preview.png`
+  `output/codex-captures/garden-theme1-effects-frame-a.png`
+  `output/codex-captures/garden-theme1-effects-frame-b.png`
+  Static check confirms slot 2 is now visually separated from slot 1; frame A/B check confirms the atmosphere effects are moving in runtime instead of reading as static dots.

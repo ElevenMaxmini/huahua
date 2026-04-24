@@ -2432,24 +2432,37 @@ export class HomeSceneRoot extends Component {
 
         const now = Date.now() / 1000;
         const phase = now + seed * 0.73;
-        const spanX = width * 0.42;
-        const spanY = height * 0.34;
+        const spanX = width * 0.56;
+        const spanY = height * 0.46;
         if (kind === 'sun') {
-            this.drawMiniSunshineGlyph(graphics, centerX, centerY, Math.max(3.8, Math.min(width, height) * 0.14), phase * 0.75);
             this.drawMiniSunshineGlyph(
                 graphics,
-                centerX - spanX * 0.34 + Math.sin(phase * 0.7) * spanX * 0.08,
-                centerY + spanY * 0.2,
-                Math.max(2.8, Math.min(width, height) * 0.1),
+                centerX + Math.sin(phase * 0.52) * spanX * 0.1,
+                centerY + Math.cos(phase * 0.68) * spanY * 0.12,
+                Math.max(4.2, Math.min(width, height) * 0.17),
+                phase * 0.78,
+            );
+            this.drawMiniSunshineGlyph(
+                graphics,
+                centerX - spanX * 0.48 + Math.sin(phase * 0.92) * spanX * 0.12,
+                centerY + spanY * 0.12 + Math.cos(phase * 0.84) * spanY * 0.18,
+                Math.max(3.2, Math.min(width, height) * 0.12),
                 phase * 0.52,
             );
-            graphics.fillColor = this.withAlpha(new Color(255, 230, 139, 255), alphaScale * 0.92);
-            for (let index = 0; index < 4; index += 1) {
-                const angle = phase * 0.8 + index * (Math.PI / 2);
+            this.drawMiniSunshineGlyph(
+                graphics,
+                centerX + spanX * 0.44 + Math.cos(phase * 0.66) * spanX * 0.1,
+                centerY - spanY * 0.16 + Math.sin(phase * 0.76) * spanY * 0.16,
+                Math.max(2.8, Math.min(width, height) * 0.1),
+                phase * 0.46,
+            );
+            graphics.fillColor = this.withAlpha(new Color(255, 230, 139, 255), alphaScale);
+            for (let index = 0; index < 6; index += 1) {
+                const angle = phase * 0.88 + (index * Math.PI) / 3;
                 graphics.circle(
-                    centerX + Math.cos(angle) * spanX * 0.42,
-                    centerY + Math.sin(angle) * spanY * 0.52,
-                    Math.max(1.6, width * 0.026),
+                    centerX + Math.cos(angle) * spanX * (0.42 + (index % 2) * 0.08),
+                    centerY + Math.sin(angle * 1.08) * spanY * (0.4 + ((index + 1) % 2) * 0.08),
+                    Math.max(1.8, width * (0.024 + (index % 3) * 0.006)),
                 );
                 graphics.fill();
             }
@@ -2457,14 +2470,36 @@ export class HomeSceneRoot extends Component {
         }
 
         if (kind === 'sparkle') {
-            this.drawSparkleGlyph(graphics, centerX - spanX * 0.24, centerY + Math.sin(phase * 1.2) * spanY * 0.2, Math.max(4, width * 0.11), this.withAlpha(new Color(255, 228, 172, 255), alphaScale), 1);
-            this.drawSparkleGlyph(graphics, centerX + spanX * 0.16, centerY - spanY * 0.18, Math.max(3.4, width * 0.085), this.withAlpha(new Color(255, 244, 214, 255), alphaScale * 0.86), 0.85);
-            graphics.fillColor = this.withAlpha(new Color(255, 233, 188, 255), alphaScale * 0.76);
-            for (let index = 0; index < 3; index += 1) {
+            this.drawSparkleGlyph(
+                graphics,
+                centerX - spanX * 0.34,
+                centerY + Math.sin(phase * 1.18) * spanY * 0.28,
+                Math.max(5.4, width * 0.16),
+                this.withAlpha(new Color(255, 228, 172, 255), alphaScale),
+                1,
+            );
+            this.drawSparkleGlyph(
+                graphics,
+                centerX + spanX * 0.28,
+                centerY - spanY * 0.24 + Math.cos(phase * 0.94) * spanY * 0.14,
+                Math.max(4.4, width * 0.124),
+                this.withAlpha(new Color(255, 244, 214, 255), alphaScale * 0.96),
+                0.92,
+            );
+            this.drawSparkleGlyph(
+                graphics,
+                centerX + spanX * 0.04,
+                centerY + spanY * 0.22 + Math.sin(phase * 1.36) * spanY * 0.1,
+                Math.max(3.3, width * 0.09),
+                this.withAlpha(new Color(255, 242, 203, 255), alphaScale * 0.88),
+                0.82,
+            );
+            graphics.fillColor = this.withAlpha(new Color(255, 233, 188, 255), alphaScale * 0.92);
+            for (let index = 0; index < 4; index += 1) {
                 graphics.circle(
-                    centerX - spanX * 0.12 + index * spanX * 0.18,
-                    centerY + Math.sin(phase * 1.1 + index) * spanY * 0.18,
-                    Math.max(1.5, width * 0.022),
+                    centerX - spanX * 0.24 + index * spanX * 0.2,
+                    centerY + Math.sin(phase * 1.16 + index * 0.74) * spanY * 0.24,
+                    Math.max(1.9, width * 0.03),
                 );
                 graphics.fill();
             }
@@ -2474,44 +2509,52 @@ export class HomeSceneRoot extends Component {
         if (kind === 'butterfly') {
             this.drawButterflyGlyph(
                 graphics,
-                centerX - spanX * 0.16,
-                centerY + Math.sin(phase * 1.3) * spanY * 0.26,
-                Math.max(6, Math.min(width, height) * 0.18),
-                Math.sin(phase * 4.2) * 0.38,
+                centerX - spanX * 0.34 + Math.sin(phase * 0.72) * spanX * 0.08,
+                centerY + Math.sin(phase * 1.3) * spanY * 0.3,
+                Math.max(6.8, Math.min(width, height) * 0.21),
+                Math.sin(phase * 4.2) * 0.42,
                 alphaScale,
             );
             this.drawButterflyGlyph(
                 graphics,
-                centerX + spanX * 0.22,
-                centerY - spanY * 0.12 + Math.cos(phase * 1.1) * spanY * 0.16,
-                Math.max(4.8, Math.min(width, height) * 0.15),
-                Math.sin(phase * 4.2 + 1.8) * 0.34,
-                alphaScale * 0.84,
+                centerX + spanX * 0.32 + Math.cos(phase * 0.62) * spanX * 0.06,
+                centerY - spanY * 0.18 + Math.cos(phase * 1.1) * spanY * 0.2,
+                Math.max(5.4, Math.min(width, height) * 0.17),
+                Math.sin(phase * 4.2 + 1.8) * 0.38,
+                alphaScale * 0.9,
+            );
+            this.drawButterflyGlyph(
+                graphics,
+                centerX - spanX * 0.04,
+                centerY + spanY * 0.06 + Math.sin(phase * 0.94 + 0.8) * spanY * 0.14,
+                Math.max(3.8, Math.min(width, height) * 0.12),
+                Math.sin(phase * 3.8 + 0.6) * 0.28,
+                alphaScale * 0.68,
             );
             return;
         }
 
         if (kind === 'dust') {
-            for (let index = 0; index < 7; index += 1) {
-                const wave = phase * 0.4 + index * 0.8;
-                graphics.fillColor = this.withAlpha(new Color(255, 241, 211, 255), alphaScale * (0.22 + (index % 3) * 0.06));
+            for (let index = 0; index < 10; index += 1) {
+                const wave = phase * 0.44 + index * 0.74;
+                graphics.fillColor = this.withAlpha(new Color(255, 241, 211, 255), alphaScale * (0.26 + (index % 3) * 0.07));
                 graphics.circle(
-                    centerX - spanX * 0.44 + index * (spanX * 0.16) + Math.sin(wave) * spanX * 0.03,
-                    centerY + Math.cos(wave * 1.3) * spanY * 0.48,
-                    Math.max(1.5, width * (0.018 + (index % 2) * 0.006)),
+                    centerX - spanX * 0.54 + index * (spanX * 0.12) + Math.sin(wave) * spanX * 0.08,
+                    centerY + Math.cos(wave * 1.28) * spanY * 0.58,
+                    Math.max(1.6, width * (0.02 + (index % 2) * 0.007)),
                 );
                 graphics.fill();
             }
             return;
         }
 
-        for (let index = 0; index < 6; index += 1) {
-            const wave = phase * 0.7 + index * 0.74;
-            graphics.fillColor = this.withAlpha(new Color(255, 226, 158, 255), alphaScale * (0.28 + (index % 2) * 0.08));
+        for (let index = 0; index < 9; index += 1) {
+            const wave = phase * 0.78 + index * 0.62;
+            graphics.fillColor = this.withAlpha(new Color(255, 226, 158, 255), alphaScale * (0.34 + (index % 2) * 0.1));
             graphics.circle(
-                centerX - spanX * 0.4 + index * (spanX * 0.16) + Math.sin(wave) * spanX * 0.05,
-                centerY + Math.cos(wave * 1.1) * spanY * 0.5,
-                Math.max(1.7, width * (0.02 + (index % 3) * 0.006)),
+                centerX - spanX * 0.52 + index * (spanX * 0.13) + Math.sin(wave) * spanX * 0.11,
+                centerY + Math.cos(wave * 1.08) * spanY * 0.6,
+                Math.max(1.9, width * (0.024 + (index % 3) * 0.007)),
             );
             graphics.fill();
         }
@@ -3476,9 +3519,9 @@ export class HomeSceneRoot extends Component {
                 slot.placedEffectKind,
                 slotUi.anchorX,
                 slotUi.anchorY + slotUi.slotSize * 0.02,
-                slotUi.slotSize * 0.9,
-                slotUi.slotSize * 0.68,
-                0.46 + reveal * 0.44,
+                slotUi.slotSize * 1.34,
+                slotUi.slotSize * 1.02,
+                0.74 + reveal * 0.62,
                 index,
             );
         }
@@ -5048,9 +5091,9 @@ export class HomeSceneRoot extends Component {
                         slot.placedEffectKind,
                         iconCenterX,
                         iconCenterY,
-                        slotLayout.iconRect.width * 0.92,
-                        slotLayout.iconRect.height * 0.76,
-                        0.92,
+                        slotLayout.iconRect.width * 1.06,
+                        slotLayout.iconRect.height * 0.86,
+                        1,
                         index,
                     );
                 } else if (!slot.unlocked) {
