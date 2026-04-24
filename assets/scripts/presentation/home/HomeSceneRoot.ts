@@ -16,7 +16,7 @@
 } from 'cc';
 import { openLevelScene } from '../../app/SceneFlow';
 import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
-import { getMainLevelCount } from '../domain/level/LevelDefinition';
+import { getMainLevelCount, getMainLevelDefinition } from '../domain/level/LevelDefinition';
 import { LIVEOPS_CONFIG } from '../domain/progression/CommercialConfig';
 import { AppPage, CodexTabKey, getProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../domain/progression/ProgressionState';
 import { ensurePlatformIdentity, runRewardedPlacement, runSharePlacement, syncLeaderboardScore, trackPlatformEvent } from '../domain/platform/PlatformServices';
@@ -1075,33 +1075,35 @@ export class HomeSceneRoot extends Component {
         if (isGardenPage) {
             const safeTopOffset = this.getPrototypeSafeTopOffset(canvasWidth, canvasHeight, prototypeScale);
             const contentWidth = (prototypeViewportWidth - HOME_UI.shellSideInset * 2) * prototypeScale;
-            const headerHeight = 88 * prototypeScale;
+            const headerHeight = 72 * prototypeScale;
             const bottomInset = HOME_UI.shellBottomInset * prototypeScale + 6 * prototypeScale;
             const headerTop = HOME_UI.shellTopInset * prototypeScale + safeTopOffset;
-            const heroTop = headerTop + headerHeight + 12 * prototypeScale;
-            const availableHeight = Math.max(420 * prototypeScale, canvasHeight - heroTop - bottomInset);
-            const sectionGap = Math.min(14 * prototypeScale, availableHeight * 0.022);
-            const sectionHeightBudget = Math.max(360 * prototypeScale, availableHeight - sectionGap * 3);
-            const heroHeight = sectionHeightBudget * 0.54;
-            const themesHeight = sectionHeightBudget * 0.12;
-            const supportHeight = sectionHeightBudget * 0.18;
-            const progressHeight = sectionHeightBudget - heroHeight - themesHeight - supportHeight;
-            const tabsTop = heroTop + heroHeight + sectionGap;
-            const supportTop = tabsTop + themesHeight + sectionGap;
-            const progressTop = supportTop + supportHeight + sectionGap;
+            const heroTop = headerTop + headerHeight + 4 * prototypeScale;
+            const availableHeight = Math.max(430 * prototypeScale, canvasHeight - heroTop - bottomInset);
+            const sectionGap = Math.min(7 * prototypeScale, availableHeight * 0.01);
+            const themesHeight = 74 * prototypeScale;
+            const supportHeight = 82 * prototypeScale;
+            const progressHeight = 82 * prototypeScale;
+            const rowHeight = Math.max(supportHeight, progressHeight);
+            const rowTop = canvasHeight - bottomInset - rowHeight;
+            const tabsTop = rowTop - sectionGap - themesHeight;
+            const heroHeight = Math.max(458 * prototypeScale, tabsTop - sectionGap - heroTop);
             const headerCenterY = top - headerTop - headerHeight / 2;
             const heroCenterY = top - heroTop - heroHeight / 2;
             const tabsCenterY = top - tabsTop - themesHeight / 2;
-            const supportCenterY = top - supportTop - supportHeight / 2;
-            const progressCenterY = top - progressTop - progressHeight / 2;
+            const supportGap = 8 * prototypeScale;
+            const supportWidth = contentWidth * 0.68;
+            const progressWidth = contentWidth - supportWidth - supportGap;
+            const supportCenterY = top - rowTop - supportHeight / 2;
+            const progressCenterY = top - rowTop - progressHeight / 2;
             this.setNodeRect(this.bgRoot, 0, 0, canvasWidth, canvasHeight);
             this.setNodeRect(this.headerRoot, 0, headerCenterY, contentWidth, headerHeight);
             this.setNodeRect(this.currencyRoot, 0, top + 300 * scale, panelWidth, 1);
             this.setNodeRect(this.gardenHeroRoot, 0, heroCenterY, contentWidth, heroHeight);
             this.setNodeRect(this.chapterTabsRoot, 0, tabsCenterY, contentWidth, themesHeight);
-            this.setNodeRect(this.rewardPreviewRoot, 0, supportCenterY, contentWidth, supportHeight);
+            this.setNodeRect(this.rewardPreviewRoot, -(progressWidth + supportGap) / 2, supportCenterY, supportWidth, supportHeight);
             this.setNodeRect(this.lockedHintRoot, 0, bottom - 200 * scale, panelWidth, 1);
-            this.setNodeRect(this.levelRailRoot, 0, progressCenterY, contentWidth, progressHeight);
+            this.setNodeRect(this.levelRailRoot, supportWidth / 2 + supportGap / 2, progressCenterY, progressWidth, progressHeight);
             this.setNodeRect(this.primaryActionRoot, 0, bottom - 200 * scale, panelWidth, 1);
             this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
 
@@ -1821,60 +1823,63 @@ export class HomeSceneRoot extends Component {
 
         if (this.runtime.currentPage === 'garden') {
             const layout = this.getGardenHeroPrototypeLayout(size);
-            const { unit, artRect, actionX, replayY, showcaseY, progressRowY, progressRowHeight, progressBarWidth, bottleX, bottleY, bottleWidth, bottleHeight } = layout;
+            const { unit, replayY, bottleX, bottleY, bottleWidth, bottleHeight } = layout;
             const smallButton = this.getGardenSmallButtonSpec(size.width);
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 32, COLORS.card, COLORS.border);
-            const actionWidth = smallButton.width;
-            const actionHeight = smallButton.height;
-            this.drawSecondaryActionButton(
+            const topButtonWidth = 62 * unit;
+            const topButtonHeight = smallButton.height;
+            const topButtonX = size.width / 2 - 18 * unit - topButtonWidth;
+            this.fillRoundRect(
                 graphics,
-                actionX,
-                replayY,
-                actionWidth,
-                actionHeight,
+                topButtonX,
+                replayY + 2 * unit,
+                topButtonWidth,
+                topButtonHeight,
                 smallButton.radius,
-                new Color(255, 248, 238, 255),
-                new Color(236, 224, 203, 228),
-                false,
+                new Color(181, 140, 84, 24),
+                new Color(0, 0, 0, 0),
             );
             this.drawSecondaryActionButton(
                 graphics,
-                actionX,
-                showcaseY,
-                actionWidth,
-                actionHeight,
+                topButtonX,
+                replayY,
+                topButtonWidth,
+                topButtonHeight,
                 smallButton.radius,
-                new Color(250, 247, 241, 255),
-                new Color(231, 224, 214, 220),
-                false,
+                new Color(255, 250, 243, 255),
+                new Color(232, 203, 150, 228),
+                true,
+            );
+            this.fillRoundRect(
+                graphics,
+                topButtonX + 3 * unit,
+                replayY + 3 * unit,
+                topButtonWidth - 6 * unit,
+                topButtonHeight * 0.38,
+                Math.max(8 * unit, smallButton.radius - 3 * unit),
+                new Color(255, 255, 255, 74),
+                new Color(0, 0, 0, 0),
             );
             this.gardenHeroActionRects = [
                 {
                     key: 'replay',
                     rect: {
-                        x: actionX + size.width / 2,
-                        y: size.height / 2 - replayY - actionHeight,
-                        width: actionWidth,
-                        height: actionHeight,
-                    },
-                },
-                {
-                    key: 'showcase',
-                    rect: {
-                        x: actionX + size.width / 2,
-                        y: size.height / 2 - showcaseY - actionHeight,
-                        width: actionWidth,
-                        height: actionHeight,
+                        x: topButtonX + size.width / 2,
+                        y: size.height / 2 - replayY - topButtonHeight,
+                        width: topButtonWidth,
+                        height: topButtonHeight,
                     },
                 },
             ];
             this.gardenHeroActionLabelRects = [
-                { x: actionX + size.width / 2, y: size.height / 2 - replayY - actionHeight + 6 * (size.width / 357), width: actionWidth, height: 16 * (size.width / 357) },
-                { x: actionX + size.width / 2, y: size.height / 2 - showcaseY - actionHeight + 6 * (size.width / 357), width: actionWidth, height: 16 * (size.width / 357) },
+                {
+                    x: topButtonX + size.width / 2,
+                    y: size.height / 2 - replayY - topButtonHeight + 5 * (size.width / 357),
+                    width: topButtonWidth,
+                    height: 15 * (size.width / 357),
+                },
             ];
             this.drawGardenHeroScene(graphics, size, COLORS.accentGreen);
-            this.fillRoundRect(graphics, -size.width / 2 + 18 * unit, size.height / 2 - 122 * unit - 20 * unit, 76 * unit, 20 * unit, 10 * unit, new Color(255, 255, 255, 194), new Color(237, 226, 204, 180));
-            this.fillRoundRect(graphics, artRect.x, progressRowY, progressBarWidth, progressRowHeight, 18 * unit, new Color(255, 249, 240, 255), new Color(231, 214, 188, 220));
             this.drawGardenPrototypeElementStrip(graphics, layout);
             this.drawGardenPrototypeSunshineBottle(graphics, layout);
             this.drawGardenPrototypeProgressBar(graphics, layout);
@@ -2157,12 +2162,21 @@ export class HomeSceneRoot extends Component {
         const stripHeight = progressRowHeight;
         const entries = this.getGardenPrototypeElementEntries();
         const total = Math.max(1, entries.length);
-        const gap = 10 * unit;
-        const chipSize = Math.min(38 * unit, (stripWidth - gap * (total - 1)) / total);
+        const gap = 6 * unit;
+        const chipSize = Math.min(30 * unit, (stripWidth - gap * (total - 1)) / total);
         const rowWidth = chipSize * total + gap * (total - 1);
         const startX = stripX + (stripWidth - rowWidth) / 2;
 
-        this.fillRoundRect(graphics, stripX, stripY, stripWidth, stripHeight, 18 * unit, new Color(255, 249, 240, 255), new Color(231, 214, 188, 220));
+        this.fillRoundRect(
+            graphics,
+            stripX,
+            stripY,
+            stripWidth,
+            stripHeight,
+            16 * unit,
+            new Color(255, 250, 244, 255),
+            new Color(232, 221, 203, 216),
+        );
         for (let index = 0; index < total; index += 1) {
             const entry = entries[index];
             const state = entry?.lit ? 'done' : entry?.next ? 'next' : 'locked';
@@ -2179,15 +2193,15 @@ export class HomeSceneRoot extends Component {
                       ? new Color(223, 188, 84, 200)
                       : new Color(228, 220, 209, 220);
             const chipX = startX + index * (chipSize + gap);
-            const chipY = stripY + 4 * unit;
-            this.fillRoundRect(graphics, chipX, chipY, chipSize, chipSize, 14 * unit, fill, stroke);
+            const chipY = stripY + (stripHeight - chipSize) / 2;
+            this.fillRoundRect(graphics, chipX, chipY, chipSize, chipSize, 12 * unit, fill, stroke);
             const drewSprite = entry ? this.syncGardenElementThumbnailSprite(entry.key, chipX, chipY, chipSize, state) : false;
             if (!drewSprite) {
-                this.drawPrototypeNodeThumbnail(graphics, chipX + chipSize / 2, chipY + chipSize / 2, chipSize - 12 * unit, entry?.key ?? 'grass', state);
+                this.drawPrototypeNodeThumbnail(graphics, chipX + chipSize / 2, chipY + chipSize / 2, chipSize - 11 * unit, entry?.key ?? 'grass', state);
             }
             if (state === 'done') {
-                this.fillRoundRect(graphics, chipX + chipSize - 14 * unit, chipY - 3 * unit, 16 * unit, 12 * unit, 6 * unit, new Color(139, 207, 103, 255), new Color(0, 0, 0, 0));
-                this.drawPrototypeCheckGlyph(graphics, chipX + chipSize - 6 * unit, chipY + 3 * unit, unit);
+                this.fillRoundRect(graphics, chipX + chipSize - 11 * unit, chipY + chipSize - 10 * unit, 12 * unit, 10 * unit, 5 * unit, new Color(139, 207, 103, 255), new Color(0, 0, 0, 0));
+                this.drawPrototypeCheckGlyph(graphics, chipX + chipSize - 5 * unit, chipY + chipSize - 5 * unit, unit * 0.84);
             }
         }
     }
@@ -2449,11 +2463,11 @@ export class HomeSceneRoot extends Component {
         }
 
         const { unit, bottleX: cardX, bottleY: cardY, bottleWidth, bottleHeight } = layout;
-        this.fillRoundRect(graphics, cardX, cardY, bottleWidth, bottleHeight, 18 * unit, new Color(255, 249, 239, 255), new Color(226, 212, 185, 220));
+        this.fillRoundRect(graphics, cardX, cardY, bottleWidth, bottleHeight, 16 * unit, new Color(255, 249, 239, 255), new Color(226, 212, 185, 220));
         const bottleX = cardX + 2 * unit;
-        const bottleY = cardY + bottleHeight - 5 * unit - 50 * unit;
-        const bottleWidthInner = 38 * unit;
-        const bottleHeightInner = 50 * unit;
+        const bottleY = cardY + bottleHeight - 5 * unit - 46 * unit;
+        const bottleWidthInner = 34 * unit;
+        const bottleHeightInner = 46 * unit;
         const capHeight = bottleHeightInner * 0.18;
         const neckWidth = bottleWidthInner * 0.5;
         const mouthWidth = bottleWidthInner * 0.72;
@@ -2573,9 +2587,9 @@ export class HomeSceneRoot extends Component {
         const barX = artRect.x;
         const barWidth = progressBarWidth;
         const barY = progressBarY;
-        this.fillRoundRect(graphics, barX, barY, barWidth, 9 * unit, 4.5 * unit, new Color(239, 228, 201, 255), new Color(0, 0, 0, 0));
+        this.fillRoundRect(graphics, barX, barY, barWidth, 8 * unit, 4 * unit, new Color(239, 228, 201, 255), new Color(0, 0, 0, 0));
         graphics.fillColor = COLORS.success;
-        graphics.roundRect(barX, barY, Math.max(18 * unit, barWidth * this.runtime.gardenPage.litProgress), 9 * unit, 4.5 * unit);
+        graphics.roundRect(barX, barY, Math.max(16 * unit, barWidth * this.runtime.gardenPage.litProgress), 8 * unit, 4 * unit);
         graphics.fill();
     }
 
@@ -2757,7 +2771,7 @@ export class HomeSceneRoot extends Component {
         const themeBundle = this.getResolvedGardenThemeAssetBundle(this.runtime?.gardenPage.themeId ?? null);
         const gardenPage = this.runtime?.gardenPage ?? null;
         const showCompleteArtwork =
-            this.runtime?.currentPage === 'garden' &&
+            (this.runtime?.currentPage === 'garden' || this.runtime?.currentPage === 'home') &&
             !!gardenPage &&
             gardenPage.totalNodeCount > 0 &&
             gardenPage.litNodeCount >= gardenPage.totalNodeCount;
@@ -3882,29 +3896,42 @@ export class HomeSceneRoot extends Component {
         progressBarWidth: number;
     } {
         const unit = Math.min(size.width / 357, size.height / 392);
+        const isGardenPage = this.runtime?.currentPage === 'garden';
+        const actionTopInset = isGardenPage ? 14 * unit : 14 * unit;
+        const actionHeight = isGardenPage ? 24 * unit : 28 * unit;
+        const artTop = isGardenPage ? 56 * unit : 104 * unit;
+        const progressRowHeight = isGardenPage ? 40 * unit : 46 * unit;
+        const progressGap = isGardenPage ? 10 * unit : 14 * unit;
+        const progressLabelGap = isGardenPage ? 28 * unit : 16 * unit;
+        const progressBarHeight = isGardenPage ? 8 * unit : 9 * unit;
+        const heroBottomInset = isGardenPage ? 8 * unit : 22 * unit;
+        const fixedBottomUsage =
+            progressGap + progressRowHeight + progressLabelGap + progressBarHeight + heroBottomInset;
+        const artHeight = isGardenPage
+            ? Math.max(336 * unit, size.height - artTop - fixedBottomUsage)
+            : 196 * unit;
         const artRect: RectLayout = {
             x: -size.width / 2 + 14 * unit,
-            y: size.height / 2 - 104 * unit - 196 * unit,
+            y: size.height / 2 - artTop - artHeight,
             width: size.width - 28 * unit,
-            height: 196 * unit,
+            height: artHeight,
         };
-        const progressRowHeight = 46 * unit;
-        const progressBarWidth = artRect.width - 86 * unit - 12 * unit;
-        const progressRowY = artRect.y - 14 * unit - progressRowHeight;
-        const progressBarY = progressRowY - 28 * unit;
+        const progressBarWidth = artRect.width - (isGardenPage ? 78 * unit : 86 * unit) - 8 * unit;
+        const progressRowY = artRect.y - progressGap - progressRowHeight;
+        const progressBarY = progressRowY - progressLabelGap;
         return {
             unit,
             artRect,
-            actionX: size.width / 2 - 90 * unit,
-            replayY: size.height / 2 - 26 * unit - 26 * unit,
-            showcaseY: size.height / 2 - 58 * unit - 26 * unit,
+            actionX: size.width / 2 - (isGardenPage ? 80 * unit : 84 * unit),
+            replayY: size.height / 2 - actionTopInset - actionHeight,
+            showcaseY: size.height / 2 - (actionTopInset + (isGardenPage ? 28 * unit : 30 * unit)) - actionHeight,
             progressRowY,
             progressRowHeight,
             progressBarY,
-            bottleX: artRect.x + progressBarWidth + 12 * unit,
-            bottleY: progressRowY + progressRowHeight - 64 * unit,
-            bottleWidth: 86 * unit,
-            bottleHeight: 64 * unit,
+            bottleX: artRect.x + progressBarWidth + 8 * unit,
+            bottleY: progressRowY + progressRowHeight - (isGardenPage ? 62 * unit : 68 * unit),
+            bottleWidth: isGardenPage ? 78 * unit : 86 * unit,
+            bottleHeight: isGardenPage ? 62 * unit : 68 * unit,
             progressBarWidth,
         };
     }
@@ -4089,22 +4116,23 @@ export class HomeSceneRoot extends Component {
         this.gardenThemeRects = [];
 
         if (this.runtime.currentPage === 'garden') {
-            const unit = Math.min(size.width / 357, size.height / 92);
+            const unit = Math.min(size.width / 357, size.height / 82);
+            const metric = this.getGardenCardMetric(size.width);
             const entries = this.runtime.codex.gardenEntries;
-            const gap = 10 * unit;
+            const gap = 8 * unit;
             const inset = 0;
             const cardWidth = (size.width - gap * 2) / 3;
             const cardHeight = size.height;
-            const previewInsetX = 7 * unit;
+            const previewInsetX = metric.inset;
             const previewTop = 7 * unit;
-            const previewHeight = 34 * unit;
+            const previewHeight = Math.min(metric.previewHeight, 35 * unit);
             const previewY = cardHeight / 2 - previewTop - previewHeight;
             let cursor = -size.width / 2 + inset;
             entries.slice(0, 3).forEach((entry, index) => {
                 const isSelected = index === this.runtime?.gardenPage.selectedIndex;
                 const fill = isSelected ? new Color(255, 250, 243, 255) : entry.unlocked ? new Color(255, 252, 248, 255) : new Color(246, 242, 234, 255);
                 const stroke = isSelected ? new Color(224, 178, 63, 228) : new Color(229, 221, 206, 220);
-                this.fillRoundRect(graphics, cursor, -cardHeight / 2, cardWidth, cardHeight, 22 * unit, fill, stroke);
+                this.fillRoundRect(graphics, cursor, -cardHeight / 2, cardWidth, cardHeight, 20 * unit, fill, stroke);
                 this.drawGardenThemePreview(
                     graphics,
                     entry.themeId,
@@ -4117,6 +4145,18 @@ export class HomeSceneRoot extends Component {
                     entry.litNodeCount,
                     entry.totalNodeCount,
                 );
+                if (isSelected) {
+                    this.fillRoundRect(
+                        graphics,
+                        cursor + cardWidth - 17 * unit,
+                        cardHeight / 2 - 17 * unit,
+                        9 * unit,
+                        9 * unit,
+                        4.5 * unit,
+                        COLORS.warning,
+                        new Color(0, 0, 0, 0),
+                    );
+                }
                 this.gardenThemeRects.push({
                     index,
                     rect: {
@@ -4552,43 +4592,43 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime.currentPage === 'garden') {
-            const unit = Math.min(size.width / 357, size.height / 112);
-            const ui = this.getGardenUiScale(size.width);
-            const chipRect = this.getGardenSectionChipRect();
-            const buttonSpec = this.getGardenSecondaryButtonSpec(size.width);
-            const progress = this.runtime.gardenPage.litProgress;
-            const inset = chipRect.x * ui;
-            const buttonWidth = buttonSpec.width;
-            const buttonHeight = buttonSpec.height;
-            const buttonX = size.width / 2 - inset - buttonWidth;
-            const buttonY = size.height / 2 - 20 * ui - buttonHeight;
-            const barX = -size.width / 2 + inset;
-            const barY = -size.height / 2 + 12 * unit;
-            const barWidth = size.width - inset * 2;
-            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28 * unit, new Color(255, 250, 243, 255), COLORS.border);
-            this.fillRoundRect(
-                graphics,
-                -size.width / 2 + chipRect.x * ui,
-                size.height / 2 - chipRect.y * ui - chipRect.height * ui,
-                chipRect.width * ui,
-                chipRect.height * ui,
-                chipRect.height * ui * 0.5,
-                COLORS.warning,
-                new Color(236, 205, 135, 228),
-            );
-            this.fillRoundRect(graphics, barX, barY, barWidth, 10 * unit, 5 * unit, new Color(239, 228, 201, 255), new Color(0, 0, 0, 0));
-            graphics.fillColor = COLORS.success;
-            graphics.roundRect(barX, barY, Math.max(18 * unit, barWidth * progress), 10 * unit, 5 * unit);
+            const layout = this.getGardenLevelCardLayout(size);
+            const unit = layout.unit;
+            const dividerY = size.height / 2 - layout.dividerY;
+            const sunX = layout.sunCenterX - size.width / 2;
+            const sunY = size.height / 2 - layout.sunCenterY;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 22 * unit, new Color(255, 250, 243, 255), COLORS.border);
+            this.fillLayoutRect(graphics, size.width, size.height, layout.contentRect, 14 * unit, new Color(255, 249, 241, 255), new Color(0, 0, 0, 0));
+            graphics.strokeColor = new Color(241, 230, 210, 210);
+            graphics.lineWidth = Math.max(0.9, 1.1 * unit);
+            graphics.moveTo(layout.contentRect.x + 12 * unit - size.width / 2, dividerY);
+            graphics.lineTo(layout.contentRect.x + layout.contentRect.width - 12 * unit - size.width / 2, dividerY);
+            graphics.stroke();
+            graphics.fillColor = new Color(255, 196, 68, 255);
+            graphics.circle(sunX, sunY, 4.8 * unit);
             graphics.fill();
+            graphics.fillColor = new Color(255, 232, 126, 255);
+            graphics.circle(sunX, sunY, 2.8 * unit);
+            graphics.fill();
+            graphics.strokeColor = new Color(222, 164, 43, 255);
+            graphics.lineWidth = Math.max(1.1, 1.2 * unit);
+            for (let index = 0; index < 8; index += 1) {
+                const angle = (Math.PI * 2 * index) / 8;
+                const inner = 6.1 * unit;
+                const outer = 8.5 * unit;
+                graphics.moveTo(sunX + Math.cos(angle) * inner, sunY + Math.sin(angle) * inner);
+                graphics.lineTo(sunX + Math.cos(angle) * outer, sunY + Math.sin(angle) * outer);
+            }
+            graphics.stroke();
             this.drawSecondaryActionButton(
                 graphics,
-                buttonX,
-                buttonY,
-                buttonWidth,
-                buttonHeight,
-                buttonSpec.radius,
-                new Color(255, 231, 176, 255),
-                new Color(233, 188, 98, 228),
+                layout.buttonRect.x - size.width / 2,
+                size.height / 2 - layout.buttonRect.y - layout.buttonRect.height,
+                layout.buttonRect.width,
+                layout.buttonRect.height,
+                14 * unit,
+                new Color(255, 227, 167, 255),
+                new Color(228, 178, 72, 236),
                 true,
             );
             return;
@@ -4821,109 +4861,80 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime.currentPage === 'garden') {
-            const unit = Math.min(size.width / 357, size.height / 144);
-            const ui = this.getGardenUiScale(size.width);
-            const chipRect = this.getGardenSectionChipRect();
-            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 26 * unit, new Color(255, 251, 246, 255), COLORS.border);
-            this.fillRoundRect(
-                graphics,
-                -size.width / 2 + chipRect.x * ui,
-                size.height / 2 - chipRect.y * ui - chipRect.height * ui,
-                chipRect.width * ui,
-                chipRect.height * ui,
-                chipRect.height * ui * 0.5,
-                COLORS.warning,
-                new Color(236, 205, 135, 228),
-            );
-            const innerX = -size.width / 2 + 14 * unit;
-            const innerWidth = size.width - 28 * unit;
-            const slotGap = 10 * unit;
-            const slotCount = Math.max(1, this.runtime.gardenPage.slotSummaries.length);
-            const slotWidth = (innerWidth - slotGap * (slotCount - 1)) / slotCount;
-            const slotHeight = 48 * unit;
-            const slotY = size.height / 2 - 42 * unit - slotHeight;
+            const layout = this.getGardenSupportCardLayout(size, this.runtime.gardenPage.slotSummaries.length);
+            const unit = layout.unit;
+            this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 22 * unit, new Color(255, 251, 246, 255), COLORS.border);
             this.gardenSupportRects = [];
             this.runtime.gardenPage.slotSummaries.forEach((slot, index) => {
-                const slotX = innerX + index * (slotWidth + slotGap);
-                this.fillRoundRect(graphics, slotX, slotY, slotWidth, slotHeight, 18 * unit, new Color(255, 251, 245, 255), COLORS.border);
-                this.fillRoundRect(
+                const slotLayout = layout.slotLayouts[index];
+                if (!slotLayout) {
+                    return;
+                }
+                this.fillLayoutRect(graphics, size.width, size.height, slotLayout.slotRect, 14 * unit, new Color(255, 251, 245, 255), new Color(233, 222, 205, 228));
+                this.fillLayoutRect(
                     graphics,
-                    slotX + 9 * unit,
-                    slotY + 8 * unit,
-                    Math.min(38 * unit, slotWidth - 30 * unit),
-                    12 * unit,
-                    8 * unit,
-                    new Color(245, 240, 231, 255),
-                    new Color(231, 217, 197, 220),
+                    size.width,
+                    size.height,
+                    slotLayout.iconRect,
+                    slotLayout.iconRect.height / 2,
+                    new Color(248, 242, 232, 255),
+                    new Color(232, 220, 201, 220),
                 );
+                this.fillLayoutRect(
+                    graphics,
+                    size.width,
+                    size.height,
+                    {
+                        x: slotLayout.iconRect.x + 2 * unit,
+                        y: slotLayout.iconRect.y + 2 * unit,
+                        width: slotLayout.iconRect.width - 4 * unit,
+                        height: slotLayout.iconRect.height * 0.42,
+                    },
+                    8 * unit,
+                    new Color(255, 255, 255, 54),
+                    new Color(0, 0, 0, 0),
+                );
+                const iconCenterX = slotLayout.iconRect.x + slotLayout.iconRect.width / 2 - size.width / 2;
+                const iconCenterY = size.height / 2 - slotLayout.iconRect.y - slotLayout.iconRect.height / 2;
                 if (slot.unlocked && slot.placedFlowerId) {
                     const drewFlowerSprite = this.syncFlowerSprite(
                         `garden-support-${slot.slotId}`,
                         this.rewardPreviewRoot,
                         this.runtime?.gardenPage.themeId ?? null,
                         slot.placedFlowerId,
-                        slotX + slotWidth * 0.34,
-                        slotY + slotHeight * 0.62,
-                        28 * unit,
-                        28 * unit,
+                        iconCenterX,
+                        iconCenterY,
+                        slotLayout.iconRect.width,
+                        slotLayout.iconRect.height,
                         'card',
                         255,
                         260 + index,
                     );
                     if (!drewFlowerSprite) {
-                        drawSunflowerFaceArt(graphics, slotX + slotWidth * 0.34, slotY + slotHeight * 0.62, 14 * unit, false, 0.08);
+                        drawSunflowerFaceArt(graphics, iconCenterX, iconCenterY, slotLayout.iconRect.width * 0.52, false, 0.08);
                     }
                 } else if (!slot.unlocked) {
                     graphics.fillColor = new Color(226, 220, 210, 180);
-                    graphics.circle(slotX + slotWidth * 0.34, slotY + slotHeight * 0.62, 7 * unit);
+                    graphics.circle(iconCenterX, iconCenterY, slotLayout.iconRect.width * 0.27);
                     graphics.fill();
                 }
                 this.drawGardenSupportSlotStateIcon(
                     graphics,
                     slot.unlocked ? (slot.placedFlowerId ? 'planted' : 'empty') : 'locked',
-                    slotX + slotWidth - 18 * unit,
-                    slotY + slotHeight * 0.64,
-                    11 * unit,
+                    slotLayout.stateCenterX - size.width / 2,
+                    size.height / 2 - slotLayout.stateCenterY,
+                    5.2 * unit,
                 );
                 this.gardenSupportRects.push({
                     kind: 'slot',
                     slotId: slot.slotId,
                     rect: {
-                        x: slotX + size.width / 2,
-                        y: size.height / 2 - slotY - slotHeight,
-                        width: slotWidth,
-                        height: slotHeight,
+                        x: slotLayout.slotRect.x,
+                        y: slotLayout.slotRect.y,
+                        width: slotLayout.slotRect.width,
+                        height: slotLayout.slotRect.height,
                     },
                 });
-            });
-            const challengeHeight = 34 * unit;
-            const challengeY = -size.height / 2 + 14 * unit;
-            const challengeX = innerX;
-            const challengeWidth = innerWidth;
-            this.fillRoundRect(graphics, challengeX, challengeY, challengeWidth, challengeHeight, 16 * unit, new Color(255, 245, 248, 255), new Color(232, 215, 224, 220));
-            graphics.fillColor = new Color(255, 235, 244, 255);
-            graphics.roundRect(challengeX + 10 * unit, challengeY + 4 * unit, 24 * unit, 24 * unit, 8 * unit);
-            graphics.fill();
-            graphics.strokeColor = new Color(215, 163, 189, 220);
-            graphics.lineWidth = 1.6;
-            graphics.roundRect(challengeX + 10 * unit, challengeY + 4 * unit, 24 * unit, 24 * unit, 8 * unit);
-            graphics.stroke();
-            graphics.fillColor = new Color(255, 248, 251, 255);
-            graphics.roundRect(challengeX + 14 * unit, challengeY + 12 * unit, 16 * unit, 10 * unit, 4 * unit);
-            graphics.fill();
-            graphics.fillColor = new Color(244, 198, 218, 255);
-            graphics.roundRect(challengeX + 18 * unit, challengeY + 8 * unit, 8 * unit, 8 * unit, 4 * unit);
-            graphics.fill();
-            graphics.strokeColor = new Color(215, 163, 189, 220);
-            graphics.lineWidth = 1.4;
-            graphics.moveTo(challengeX + 22 * unit, challengeY + 8 * unit);
-            graphics.lineTo(challengeX + 22 * unit, challengeY + 24 * unit);
-            graphics.moveTo(challengeX + 14 * unit, challengeY + 18 * unit);
-            graphics.lineTo(challengeX + 30 * unit, challengeY + 18 * unit);
-            graphics.stroke();
-            this.gardenSupportRects.push({
-                kind: 'challenge',
-                rect: { x: challengeX + size.width / 2, y: size.height / 2 - challengeY - challengeHeight, width: challengeWidth, height: challengeHeight },
             });
             return;
         }
@@ -5574,10 +5585,6 @@ export class HomeSceneRoot extends Component {
 
         const size = this.getNodeSize(this.gardenHeroRoot);
         const type = this.getGardenTypography(size.width);
-        const labels: Record<GardenHeroActionKey, string> = {
-            replay: '\u56de\u770b',
-            showcase: '\u5168\u666f',
-        };
         this.gardenHeroActionRects.forEach((action, index) => {
             const label = this.ensureRuntimeLabel(this.gardenHeroRoot!, `GardenHeroActionLabel${index}`);
             label.node.active = true;
@@ -5588,13 +5595,13 @@ export class HomeSceneRoot extends Component {
                 size.width,
                 size.height,
                 labelRect,
-                type.buttonSm.fontSize,
-                type.buttonSm.lineHeight,
+                Math.max(type.buttonSm.fontSize, 11),
+                Math.max(type.buttonSm.lineHeight, 15),
                 true,
                 1,
-                action.key === 'replay' ? new Color(150, 118, 63, 255) : new Color(96, 89, 79, 255),
+                new Color(154, 113, 48, 255),
             );
-            label.string = labels[action.key];
+            label.string = '\u56de\u770b';
         });
     }
 
@@ -5743,7 +5750,8 @@ export class HomeSceneRoot extends Component {
 
         const size = this.getNodeSize(this.chapterTabsRoot);
         const type = this.getGardenTypography(size.width);
-        const unit = Math.min(size.width / 357, size.height / 92);
+        const metric = this.getGardenCardMetric(size.width);
+        const unit = Math.min(size.width / 357, size.height / 82);
         this.runtime.codex.gardenEntries.slice(0, 3).forEach((entry, index) => {
             const rect = this.gardenThemeRects[index];
             if (!rect) {
@@ -5756,9 +5764,9 @@ export class HomeSceneRoot extends Component {
                 title,
                 size.width,
                 size.height,
-                { x: rect.rect.x + 10 * unit, y: rect.rect.y + 54 * unit, width: rect.rect.width - 20 * unit, height: 14 * unit },
-                type.cardMeta.fontSize,
-                type.cardMeta.lineHeight,
+                { x: rect.rect.x + metric.inset, y: rect.rect.y + 49 * unit, width: rect.rect.width - metric.inset * 2, height: metric.titleHeight },
+                Math.max(type.cardMeta.fontSize, 8.8 * unit),
+                metric.titleHeight,
                 true,
                 1,
                 entry.unlocked ? COLORS.text : CARD_TEXT_ACCENT,
@@ -5771,9 +5779,9 @@ export class HomeSceneRoot extends Component {
                 status,
                 size.width,
                 size.height,
-                { x: rect.rect.x + 8 * unit, y: rect.rect.y + 68 * unit, width: rect.rect.width - 16 * unit, height: 14 * unit },
-                Math.max(9 * unit, type.cardMetaMuted.fontSize - 1 * unit),
-                type.cardMetaMuted.lineHeight,
+                { x: rect.rect.x + metric.inset, y: rect.rect.y + 64 * unit, width: rect.rect.width - metric.inset * 2, height: metric.statusHeight },
+                Math.max(6.9 * unit, type.cardMetaMuted.fontSize - 0.4 * unit),
+                metric.statusHeight,
                 false,
                 1,
                 CARD_TEXT_MUTED,
@@ -5796,13 +5804,11 @@ export class HomeSceneRoot extends Component {
             'GardenSupportSlot0Status',
             'GardenSupportSlot1',
             'GardenSupportSlot1Status',
-            'GardenSupportSlot2',
-            'GardenSupportSlot2Status',
         ];
         labelNames.forEach((name) => {
             const existing = this.rewardPreviewRoot?.getChildByName(name)?.getComponent(Label) ?? null;
             if (existing) {
-                existing.node.active = !!this.runtime && this.runtime.currentPage === 'garden';
+                existing.node.active = !!this.runtime && this.runtime.currentPage === 'garden' && !name.startsWith('GardenSupportChallenge');
             }
         });
 
@@ -5811,17 +5817,18 @@ export class HomeSceneRoot extends Component {
         }
 
         const size = this.getNodeSize(this.rewardPreviewRoot);
-        const unit = Math.min(size.width / 357, size.height / 144);
-        const buttonSpec = this.getGardenSecondaryButtonSpec(size.width);
-        const type = this.getGardenTypography(size.width);
+        const layout = this.getGardenSupportCardLayout(size, this.runtime.gardenPage.slotSummaries.length);
+        const unit = layout.unit;
         const chip = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChip');
-        this.placeGardenSectionChip(chip, size.width, size.height, '种花');
+        this.placeSimpleLabel(chip, size.width, size.height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, false, 0, new Color(0, 0, 0, 0));
+        chip.string = '';
+        chip.node.active = false;
         const title = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportTitle');
         this.placeSimpleLabel(title, size.width, size.height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
         title.string = '';
         title.node.active = false;
 
-        for (let index = 0; index < 3; index += 1) {
+        for (let index = 0; index < 2; index += 1) {
             const slotTitle = this.rewardPreviewRoot.getChildByName(`GardenSupportSlot${index}`)?.getComponent(Label) ?? null;
             const slotStatus = this.rewardPreviewRoot.getChildByName(`GardenSupportSlot${index}Status`)?.getComponent(Label) ?? null;
             slotTitle && (slotTitle.node.active = index < this.runtime.gardenPage.slotSummaries.length);
@@ -5829,72 +5836,50 @@ export class HomeSceneRoot extends Component {
         }
 
         this.runtime.gardenPage.slotSummaries.forEach((slot, index) => {
-            const actionRect = this.gardenSupportRects.find((entry) => entry.kind === 'slot' && entry.slotId === slot.slotId)?.rect;
-            if (!actionRect) {
+            const slotLayout = layout.slotLayouts[index];
+            if (!slotLayout) {
                 return;
             }
+            const statusText = slot.unlocked ? slot.placedFlowerName ?? '未装饰' : '未解锁';
+            const statusColor = slot.unlocked
+                ? slot.placedFlowerId
+                    ? new Color(86, 154, 72, 255)
+                    : CARD_TEXT_ACCENT
+                : COLORS.subText;
             const slotTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}`);
             this.placeSimpleLabel(
                 slotTitle,
                 size.width,
                 size.height,
-                { x: actionRect.x + 42 * unit, y: actionRect.y + 5 * unit, width: actionRect.width - 54 * unit, height: 18 * unit },
-                type.cardMeta.fontSize,
-                type.cardMeta.lineHeight,
+                slotLayout.titleRect,
+                9 * unit,
+                14 * unit,
                 true,
                 0,
                 slot.unlocked ? CARD_TEXT_ACCENT : COLORS.subText,
             );
-            slotTitle.string = `${index + 1}号花位`;
+            slotTitle.string = '装饰位';
 
             const slotStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}Status`);
             this.placeSimpleLabel(
                 slotStatus,
                 size.width,
                 size.height,
-                { x: actionRect.x + 42 * unit, y: actionRect.y + 24 * unit, width: actionRect.width - 54 * unit, height: 15 * unit },
-                type.cardMetaMuted.fontSize,
-                type.cardMetaMuted.lineHeight,
+                slotLayout.statusRect,
+                8.6 * unit,
+                14 * unit,
                 false,
                 0,
-                COLORS.subText,
+                statusColor,
             );
-            slotStatus.string = slot.unlocked ? slot.placedFlowerName ?? '未种植' : '未解锁';
+            slotStatus.string = statusText;
         });
 
-        const challengeRect = this.gardenSupportRects.find((entry) => entry.kind === 'challenge')?.rect ?? {
-            x: size.width - 110,
-            y: 10,
-            width: 96,
-            height: 48,
-        };
         const challengeTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChallenge');
-        this.placeSimpleLabel(
-            challengeTitle,
-            size.width,
-            size.height,
-            { x: challengeRect.x + 44 * unit, y: challengeRect.y + 6 * unit, width: challengeRect.width - 56 * unit, height: 15 * unit },
-            type.cardMeta.fontSize,
-            type.cardMeta.lineHeight,
-            true,
-            1,
-            CARD_TEXT_ACCENT,
-        );
-        challengeTitle.string = '去试炼';
+        challengeTitle.node.active = false;
 
         const challengeStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChallengeStatus');
-        this.placeSimpleLabel(
-            challengeStatus,
-            size.width,
-            size.height,
-            { x: challengeRect.x + 44 * unit, y: challengeRect.y + 23 * unit, width: challengeRect.width - 56 * unit, height: 12 * unit },
-            type.cardMetaMuted.fontSize,
-            type.cardMetaMuted.lineHeight,
-            false,
-            1,
-            COLORS.subText,
-        );
-        challengeStatus.string = `${this.runtime.challenge.stars} 星`;
+        challengeStatus.node.active = false;
     }
 
     private renderShowcaseActionLabels(): void {
@@ -5959,20 +5944,10 @@ export class HomeSceneRoot extends Component {
             const type = this.getGardenTypography(size.width);
             const { unit, progressBarWidth, progressBarY, bottleX, bottleY, bottleHeight } = layout;
             const bottleTop = size.height / 2 - bottleY - bottleHeight;
-            const progressBarTop = size.height / 2 - progressBarY - 10 * unit;
+            const progressBarTop = size.height / 2 - progressBarY - 8 * unit;
             const litChip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroLitChipLabel');
-            this.placeSimpleLabel(
-                litChip,
-                size.width,
-                size.height,
-                { x: 18 * unit, y: 118 * unit, width: 100 * unit, height: 24 * unit },
-                type.buttonSm.fontSize,
-                type.buttonSm.lineHeight,
-                true,
-                1,
-                COLORS.text,
-            );
-            litChip.string = `已点亮 ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
+            litChip.string = '';
+            litChip.node.active = false;
 
             const elementLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroElementLabel');
             this.placeSimpleLabel(elementLabel, size.width, size.height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, false, 0, COLORS.subText);
@@ -5984,14 +5959,14 @@ export class HomeSceneRoot extends Component {
                 progressLabel,
                 size.width,
                 size.height,
-                { x: 14 * unit, y: progressBarTop - 18 * unit, width: progressBarWidth, height: 16 * unit },
-                type.buttonSm.fontSize,
-                type.buttonSm.lineHeight,
+                { x: 16 * unit, y: progressBarTop - 12 * unit, width: progressBarWidth, height: 12 * unit },
+                Math.max(type.buttonSm.fontSize, 9.5 * unit),
+                12 * unit,
                 true,
                 0,
                 new Color(211, 154, 39, 255),
             );
-            progressLabel.string = `点亮 ${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
+            progressLabel.string = `${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`;
 
             const nextLabel = this.ensureRuntimeLabel(this.gardenHeroRoot, 'GardenHeroNextLabel');
             this.placeSimpleLabel(
@@ -6015,9 +5990,9 @@ export class HomeSceneRoot extends Component {
                 sunLabel,
                 size.width,
                 size.height,
-                { x: bottleX + size.width / 2 + 38 * unit, y: bottleTop + 12 * unit, width: 50 * unit, height: 16 * unit },
-                10.5 * unit,
-                15 * unit,
+                { x: bottleX + size.width / 2 + 32 * unit, y: bottleTop + 10 * unit, width: 42 * unit, height: 12 * unit },
+                9.2 * unit,
+                11.5 * unit,
                 true,
                 0,
                 COLORS.text,
@@ -6029,9 +6004,9 @@ export class HomeSceneRoot extends Component {
                 sunValue,
                 size.width,
                 size.height,
-                { x: bottleX + size.width / 2 + 38 * unit, y: bottleTop + 30 * unit, width: 56 * unit, height: 20 * unit },
+                { x: bottleX + size.width / 2 + 32 * unit, y: bottleTop + 22 * unit, width: 48 * unit, height: 16 * unit },
+                12.5 * unit,
                 14 * unit,
-                18 * unit,
                 true,
                 0,
                 new Color(211, 154, 39, 255),
@@ -6047,53 +6022,53 @@ export class HomeSceneRoot extends Component {
 
             if (this.levelRailRoot) {
                 const levelSize = this.getNodeSize(this.levelRailRoot);
-                const levelUnit = Math.min(levelSize.width / 357, levelSize.height / 112);
-                const buttonSpec = this.getGardenSecondaryButtonSpec(levelSize.width);
-                const type = this.getGardenTypography(levelSize.width);
-                const contentInset = 18 * levelUnit;
-                const buttonWidth = buttonSpec.width;
-                const buttonHeight = buttonSpec.height;
-                const buttonGap = 14 * levelUnit;
-                const titleWidth = 124 * levelUnit;
-                const subtitleWidth = 170 * levelUnit;
-                // Use one shared center for the whole title group so it reads centered,
-                // instead of centering against a left-biased content lane.
-                const groupCenterX = (levelSize.width - contentInset - buttonWidth - buttonGap) / 2 + 32 * levelUnit;
-                const titleX = groupCenterX - titleWidth / 2;
-                const subtitleX = groupCenterX - subtitleWidth / 2;
-                const buttonX = levelSize.width - contentInset - buttonWidth;
+                const layout = this.getGardenLevelCardLayout(levelSize);
+                const levelUnit = layout.unit;
+                const nextLevel = getMainLevelDefinition(Math.max(0, this.runtime.currentLevelNumber));
                 const levelChip = this.ensureRuntimeLabel(this.levelRailRoot, 'GardenLevelChipLabel');
-                this.placeGardenSectionChip(levelChip, levelSize.width, levelSize.height, '主线');
-                this.levelRailLabel && this.placeSimpleLabel(this.levelRailLabel, levelSize.width, levelSize.height, { x: titleX, y: 26 * levelUnit, width: titleWidth, height: 28 * levelUnit }, 24 * levelUnit, 28 * levelUnit, true, 1, COLORS.text);
-                this.levelRailLabel && (this.levelRailLabel.string = `第 ${this.runtime.currentLevelNumber} 关`);
+                this.placeSimpleLabel(levelChip, levelSize.width, levelSize.height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, false, 0, new Color(0, 0, 0, 0));
+                levelChip.string = '';
+                levelChip.node.active = false;
+                this.levelRailLabel &&
+                    this.placeSimpleLabel(
+                        this.levelRailLabel,
+                        levelSize.width,
+                        levelSize.height,
+                        layout.levelRect,
+                        12.5 * levelUnit,
+                        18 * levelUnit,
+                        true,
+                        2,
+                        new Color(124, 92, 42, 255),
+                    );
+                this.levelRailLabel && (this.levelRailLabel.string = `${this.runtime.currentLevelNumber}关`);
                 const levelSubtitle = this.ensureRuntimeLabel(this.levelRailRoot, 'GardenLevelSubtitleLabel');
                 this.placeSimpleLabel(
                     levelSubtitle,
                     levelSize.width,
                     levelSize.height,
-                    { x: subtitleX, y: 57 * levelUnit, width: subtitleWidth, height: 18 * levelUnit },
-                    type.cardMeta.fontSize,
-                    type.cardMeta.lineHeight,
-                    false,
-                    1,
-                    COLORS.subText,
+                    layout.costRect,
+                    11.4 * levelUnit,
+                    18 * levelUnit,
+                    true,
+                    0,
+                    new Color(165, 118, 30, 255),
                 );
-                levelSubtitle.string = this.runtime.gardenPage.nextNodeTitle
-                    ? `下一处 ${this.runtime.gardenPage.nextNodeTitle} · ${this.runtime.gardenPage.nextNodeCost} 阳光`
-                    : '主题已完成';
+                levelSubtitle.string = `× ${Math.max(1, nextLevel.solution.flowers.length)}`;
+                levelSubtitle.node.active = true;
                 const levelButton = this.ensureRuntimeLabel(this.levelRailRoot, 'GardenLevelButtonLabel');
                 this.placeSimpleLabel(
                     levelButton,
                     levelSize.width,
                     levelSize.height,
-                    { x: buttonX, y: 21 * levelUnit, width: buttonWidth, height: buttonHeight },
-                    buttonSpec.fontSize,
-                    buttonSpec.lineHeight,
+                    layout.buttonRect,
+                    15.2 * levelUnit,
+                    22 * levelUnit,
                     true,
                     1,
-                    COLORS.text,
+                    new Color(126, 86, 22, 255),
                 );
-                levelButton.string = '下一关';
+                levelButton.string = '进入';
             }
         }
 
@@ -6623,7 +6598,7 @@ export class HomeSceneRoot extends Component {
         }
         if (this.isGardenPageLayout()) {
             const unit = Math.min(width / 357, height / 392);
-            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: 18 * unit, y: 18 * unit, width: width - 116 * unit, height: 32 * unit }, 23 * unit, 30 * unit, true, 0, COLORS.text);
+            this.placeSimpleLabel(this.gardenNameLabel, width, height, { x: (width - 136 * unit) / 2, y: 14 * unit, width: 136 * unit, height: 24 * unit }, 16 * unit, 20 * unit, true, 1, COLORS.text);
             this.placeSimpleLabel(this.gardenDescLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, false, 0, COLORS.subText);
             this.gardenDescLabel && (this.gardenDescLabel.node.active = false);
             this.placeSimpleLabel(this.gardenProgressLabel, width, height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, true, 0, COLORS.text);
@@ -6703,12 +6678,158 @@ export class HomeSceneRoot extends Component {
         alignLabel._verticalAlign = 1;
     }
 
+    private fillLayoutRect(
+        graphics: Graphics,
+        parentWidth: number,
+        parentHeight: number,
+        rect: RectLayout,
+        radius: number,
+        fill: Color,
+        stroke: Color,
+    ): void {
+        this.fillRoundRect(
+            graphics,
+            rect.x - parentWidth / 2,
+            parentHeight / 2 - rect.y - rect.height,
+            rect.width,
+            rect.height,
+            radius,
+            fill,
+            stroke,
+        );
+    }
+
+    private getGardenLevelCardLayout(size: Readonly<{ width: number; height: number }>): {
+        unit: number;
+        contentRect: RectLayout;
+        infoRect: RectLayout;
+        levelRect: RectLayout;
+        costRect: RectLayout;
+        buttonRect: RectLayout;
+        dividerY: number;
+        sunCenterX: number;
+        sunCenterY: number;
+    } {
+        const unit = Math.min(size.width / 136, size.height / 86);
+        const contentRect = {
+            x: 10 * unit,
+            y: 10 * unit,
+            width: size.width - 20 * unit,
+            height: size.height - 20 * unit,
+        };
+        const infoRect = {
+            x: contentRect.x + 12 * unit,
+            y: contentRect.y + 11 * unit,
+            width: contentRect.width - 24 * unit,
+            height: 20 * unit,
+        };
+        const dividerY = infoRect.y + infoRect.height + 7 * unit;
+        const buttonRect = {
+            x: contentRect.x + 12 * unit,
+            y: dividerY + 9 * unit,
+            width: contentRect.width - 24 * unit,
+            height: 31 * unit,
+        };
+        const levelRect = {
+            x: infoRect.x + 4 * unit,
+            y: infoRect.y,
+            width: infoRect.width * 0.42,
+            height: infoRect.height,
+        };
+        const sunCenterX = infoRect.x + infoRect.width * 0.58;
+        const sunCenterY = infoRect.y + infoRect.height / 2;
+        const costRect = {
+            x: sunCenterX + 8 * unit,
+            y: infoRect.y,
+            width: Math.max(16 * unit, infoRect.x + infoRect.width - (sunCenterX + 8 * unit) - 2 * unit),
+            height: infoRect.height,
+        };
+        return {
+            unit,
+            contentRect,
+            infoRect,
+            levelRect,
+            costRect,
+            buttonRect,
+            dividerY,
+            sunCenterX,
+            sunCenterY,
+        };
+    }
+
+    private getGardenSupportCardLayout(
+        size: Readonly<{ width: number; height: number }>,
+        slotCount: number,
+    ): {
+        unit: number;
+        slotLayouts: Array<{
+            slotRect: RectLayout;
+            iconRect: RectLayout;
+            titleRect: RectLayout;
+            statusRect: RectLayout;
+            stateCenterX: number;
+            stateCenterY: number;
+        }>;
+    } {
+        const unit = Math.min(size.width / 248, size.height / 86);
+        const contentRect = {
+            x: 12 * unit,
+            y: 12 * unit,
+            width: size.width - 24 * unit,
+            height: size.height - 24 * unit,
+        };
+        const gap = 7 * unit;
+        const normalizedCount = Math.max(1, slotCount);
+        const slotWidth = (contentRect.width - gap * Math.max(0, normalizedCount - 1)) / normalizedCount;
+        const slotHeight = contentRect.height;
+        const slotLayouts = Array.from({ length: normalizedCount }, (_, index) => {
+            const slotRect = {
+                x: contentRect.x + index * (slotWidth + gap),
+                y: contentRect.y,
+                width: slotWidth,
+                height: slotHeight,
+            };
+            const iconSize = Math.min(26 * unit, slotHeight - 18 * unit);
+            const iconRect = {
+                x: slotRect.x + 6 * unit,
+                y: slotRect.y + (slotHeight - iconSize) / 2,
+                width: iconSize,
+                height: iconSize,
+            };
+            const textY = slotRect.y + (slotHeight - 14 * unit) / 2;
+            const titleRect = {
+                x: iconRect.x + iconRect.width + 8 * unit,
+                y: textY,
+                width: 24 * unit,
+                height: 14 * unit,
+            };
+            const statusRect = {
+                x: titleRect.x + titleRect.width + 4 * unit,
+                y: textY,
+                width: Math.max(14 * unit, slotRect.x + slotRect.width - 14 * unit - (titleRect.x + titleRect.width + 4 * unit)),
+                height: 14 * unit,
+            };
+            return {
+                slotRect,
+                iconRect,
+                titleRect,
+                statusRect,
+                stateCenterX: slotRect.x + slotRect.width - 8 * unit,
+                stateCenterY: slotRect.y + slotRect.height / 2,
+            };
+        });
+        return {
+            unit,
+            slotLayouts,
+        };
+    }
+
     private getGardenSectionChipRect(): RectLayout {
         return {
             x: 14,
-            y: 10,
-            width: 56,
-            height: 18,
+            y: 12,
+            width: 60,
+            height: 20,
         };
     }
 
@@ -6726,12 +6847,31 @@ export class HomeSceneRoot extends Component {
     } {
         const ui = this.getGardenUiScale(parentWidth);
         return {
-            chip: { fontSize: 11 * ui, lineHeight: 15.5 * ui },
-            buttonSm: { fontSize: 12 * ui, lineHeight: 17 * ui },
+            chip: { fontSize: 10.5 * ui, lineHeight: 15 * ui },
+            buttonSm: { fontSize: 11.5 * ui, lineHeight: 16 * ui },
             buttonMd: { fontSize: 16 * ui, lineHeight: 20 * ui },
-            cardTitle: { fontSize: 14 * ui, lineHeight: 18 * ui },
-            cardMeta: { fontSize: 12 * ui, lineHeight: 18 * ui },
-            cardMetaMuted: { fontSize: 11 * ui, lineHeight: 17 * ui },
+            cardTitle: { fontSize: 13.5 * ui, lineHeight: 18 * ui },
+            cardMeta: { fontSize: 11.5 * ui, lineHeight: 16 * ui },
+            cardMetaMuted: { fontSize: 10 * ui, lineHeight: 14 * ui },
+        };
+    }
+
+    private getGardenCardMetric(parentWidth: number): {
+        inset: number;
+        chipHeight: number;
+        previewHeight: number;
+        titleHeight: number;
+        statusHeight: number;
+        buttonHeight: number;
+    } {
+        const ui = this.getGardenUiScale(parentWidth);
+        return {
+            inset: 10 * ui,
+            chipHeight: 20 * ui,
+            previewHeight: 34 * ui,
+            titleHeight: 14 * ui,
+            statusHeight: 11 * ui,
+            buttonHeight: 24 * ui,
         };
     }
 
@@ -7276,10 +7416,6 @@ export class HomeSceneRoot extends Component {
                 const target = this.findNodeRectHit(this.gardenHeroRoot, event, this.gardenHeroActionRects);
                 if (target?.key === 'replay') {
                     this.openShowcasePage('garden', 'replay');
-                    return;
-                }
-                if (target?.key === 'showcase') {
-                    this.openShowcasePage('garden', 'complete');
                     return;
                 }
                 if (this.gardenSunBottleRect && this.isNodeRectHit(this.gardenHeroRoot, event, this.gardenSunBottleRect)) {

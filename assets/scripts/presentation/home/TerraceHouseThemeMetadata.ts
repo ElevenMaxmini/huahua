@@ -13,7 +13,7 @@ export const TERRACE_HOUSE_THEME_MANIFEST = {
     },
     showcaseElementOrder: ['grass', 'pots', 'tree', 'house', 'fountain', 'lights'],
     nodeIds: ['grass', 'pots', 'tree', 'house', 'fountain', 'lights'],
-    slotIds: ['chapter-02-slot-01', 'chapter-02-slot-02', 'chapter-02-slot-03'],
+    slotIds: ['chapter-02-slot-01', 'chapter-02-slot-02'],
 } as const;
 
 export const TERRACE_HOUSE_SHOWCASE_NODE_COPY = [
@@ -109,15 +109,6 @@ export const TERRACE_HOUSE_SLOT_LAYOUT = {
         faceScale: 0.34,
         faceSmile: 0.55,
         unlockNodeCount: 4,
-    },
-    'chapter-02-slot-03': {
-        slotId: 'chapter-02-slot-03',
-        xPercent: 55.5,
-        yPercent: 16.0,
-        slotSizePercent: 0.12,
-        faceScale: 0.28,
-        faceSmile: 0.72,
-        unlockNodeCount: 6,
     },
 } as const;
 

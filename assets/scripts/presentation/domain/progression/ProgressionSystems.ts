@@ -734,16 +734,6 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
                 prefersRare: true,
                 isReserved: false,
             },
-            {
-                slotId: 'chapter-02-slot-03',
-                title: '\u9605\u8bfb\u89d2\u82b1\u4f4d',
-                slotType: 'vine',
-                unlockAfterNodeId: 'lights',
-                recommendedTags: ['\u9605\u8bfb', '\u67d4\u548c', '\u8f7b\u70b9\u7f00'],
-                allowedSeriesIds: ['series-terrace-house'],
-                prefersRare: false,
-                isReserved: false,
-            },
         ],
     },
     {

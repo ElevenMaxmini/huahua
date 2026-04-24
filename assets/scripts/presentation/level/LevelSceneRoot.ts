@@ -185,6 +185,7 @@ export class LevelSceneRoot extends Component {
     private message = '';
     private lastTutorialOverlayAnimationAt = 0;
     private lastFormalHudAnimationAt = 0;
+    private lastSettlementOverlayAnimationAt = 0;
     private lastInputDebug: Record<string, unknown> = {};
     private inputHistoryDebug: Array<Record<string, unknown>> = [];
     private inputDebugSequence = 0;
@@ -256,6 +257,17 @@ export class LevelSceneRoot extends Component {
             this.message = '\u8bd5\u70bc\u8d85\u65f6\u3002';
             this.refreshHud();
             this.syncDebugState();
+            return;
+        }
+
+        if (this.overlayState === 'win' || this.overlayState === 'challenge-win') {
+            const now = Date.now();
+            if (now - this.lastSettlementOverlayAnimationAt < 50) {
+                return;
+            }
+
+            this.lastSettlementOverlayAnimationAt = now;
+            this.refreshOverlay();
             return;
         }
 
@@ -1947,49 +1959,39 @@ export class LevelSceneRoot extends Component {
 
     private drawFormalWinOverlay(graphics: Graphics, width: number): void {
         const settlement = this.formalSettlement ?? this.buildFormalRewardSettlement(getProgressionState().levelIndex);
-        const cardWidth = Math.min(width - 72, 510);
-        const cardHeight = 462;
+        const cardWidth = Math.min(width - 48, 566);
+        const cardHeight = 528;
         const cardX = -cardWidth / 2;
-        const cardY = -cardHeight / 2 + 22;
+        const cardY = -cardHeight / 2 + 28;
+        const cardTop = cardY + cardHeight;
+        const buttonHeight = 56;
+        const buttonY = cardY + 40;
+        const rewardY = buttonY + buttonHeight + 18;
+        const rewardHeight = 60;
+        const bodyY = rewardY + rewardHeight + 16;
+        const titleY = bodyY + 34;
+        const flowerCenterY = titleY + 128;
         this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
 
-        this.setOverlayLabel('OverlayEyebrowLabel', '\u901a\u5173\u6210\u529f', -(cardWidth - 84) / 2, cardY + cardHeight - 46, cardWidth - 84, 24, 18, 24, true, new Color(141, 128, 111, 255));
-        this.drawOverlayFlower(graphics, 0, cardY + cardHeight - 124, 132);
-        this.setOverlayLabel('OverlayTitleLabel', '\u82b1\u82b1\u627e\u5168\u4e86', -(cardWidth - 72) / 2, cardY + cardHeight - 202, cardWidth - 72, 38, 30, 38, true, new Color(78, 62, 48, 255));
-        this.setOverlayLabel('OverlayBodyLabel', settlement.chapterProgress, -(cardWidth - 86) / 2, cardY + cardHeight - 236, cardWidth - 86, 24, 18, 24, false, new Color(137, 121, 101, 255));
+        this.setOverlayLabel('OverlayEyebrowLabel', '\u901a\u5173\u6210\u529f', -(cardWidth - 94) / 2, cardTop - 56, cardWidth - 94, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.drawOverlayFlower(graphics, 0, flowerCenterY, 168);
+        this.setOverlayLabel('OverlayTitleLabel', '\u82b1\u82b1\u627e\u5168\u4e86', -(cardWidth - 80) / 2, titleY, cardWidth - 80, 40, 31, 40, true, new Color(78, 62, 48, 255));
+        this.setOverlayLabel('OverlayBodyLabel', settlement.chapterProgress, -(cardWidth - 108) / 2, bodyY, cardWidth - 108, 24, 17, 24, false, new Color(137, 121, 101, 255));
 
-        const rewardPanelX = cardX + 42;
-        const rewardPanelY = cardY + 112;
-        const rewardPanelWidth = cardWidth - 84;
-        const rewardPanelHeight = 94;
-        graphics.fillColor = new Color(255, 248, 238, 238);
-        graphics.roundRect(rewardPanelX, rewardPanelY, rewardPanelWidth, rewardPanelHeight, 24);
-        graphics.fill();
-        graphics.lineWidth = 1.2;
-        graphics.strokeColor = new Color(231, 217, 197, 210);
-        graphics.roundRect(rewardPanelX + 0.5, rewardPanelY + 0.5, rewardPanelWidth - 1, rewardPanelHeight - 1, 24);
-        graphics.stroke();
-
-        const chipGap = 12;
-        const chipWidth = (rewardPanelWidth - 34 - chipGap * 2) / 3;
-        const chipY = rewardPanelY + 16;
-        this.drawRewardChip(graphics, 'OverlaySun', '\u9633\u5149\u5165\u5e93', `+${settlement.sunshine}`, rewardPanelX + 17, chipY, chipWidth, 62, new Color(255, 217, 93, 255));
-        this.drawRewardChip(graphics, 'OverlayCoin', '\u91d1\u5e01', `+${settlement.coins}`, rewardPanelX + 17 + chipWidth + chipGap, chipY, chipWidth, 62, new Color(246, 178, 72, 255));
-        this.drawRewardChip(
-            graphics,
-            'OverlayFlower',
-            '\u82b1\u6735',
-            `${settlement.flowersFound}/${settlement.flowersTotal}`,
-            rewardPanelX + 17 + (chipWidth + chipGap) * 2,
-            chipY,
-            chipWidth,
-            62,
-            new Color(244, 142, 166, 255),
-        );
-        const buttonGap = 14;
-        const buttonWidth = (cardWidth - 108 - buttonGap) / 2;
-        const rewardedRect = { x: cardX + 54, y: cardY + 34, width: buttonWidth, height: 52 };
-        const nextRect = { x: rewardedRect.x + buttonWidth + buttonGap, y: cardY + 34, width: buttonWidth, height: 52 };
+        this.drawRewardSummaryRow(graphics, cardX + 38, rewardY, cardWidth - 76, rewardHeight, [
+            { key: 'OverlaySun', title: '\u9633\u5149\u5165\u5e93', value: `+${settlement.sunshine}`, iconColor: new Color(255, 217, 93, 255) },
+            { key: 'OverlayCoin', title: '\u91d1\u5e01', value: `+${settlement.coins}`, iconColor: new Color(246, 178, 72, 255) },
+            {
+                key: 'OverlayFlower',
+                title: '\u82b1\u6735',
+                value: `${settlement.flowersFound}/${settlement.flowersTotal}`,
+                iconColor: new Color(244, 142, 166, 255),
+            },
+        ]);
+        const buttonGap = 16;
+        const buttonWidth = (cardWidth - 116 - buttonGap) / 2;
+        const rewardedRect = { x: cardX + 58, y: buttonY, width: buttonWidth, height: buttonHeight };
+        const nextRect = { x: rewardedRect.x + buttonWidth + buttonGap, y: buttonY, width: buttonWidth, height: buttonHeight };
         this.drawOverlayCta(graphics, rewardedRect.x, rewardedRect.y, rewardedRect.width, rewardedRect.height, '3\u500d\u91d1\u5e01');
         this.drawOverlayGhostCta(graphics, nextRect.x, nextRect.y, nextRect.width, nextRect.height, this.getFormalWinCtaLabel());
         this.registerOverlayAction('formal-rewarded', '3\u500d\u91d1\u5e01', rewardedRect, true);
@@ -1999,47 +2001,42 @@ export class LevelSceneRoot extends Component {
     private drawChallengeWinOverlay(graphics: Graphics, width: number): void {
         const summary = this.challengeState?.summary;
         const settlement = this.challengeSettlement;
-        const cardWidth = Math.min(width - 72, 510);
-        const cardHeight = 442;
+        const cardWidth = Math.min(width - 48, 566);
+        const cardHeight = 500;
         const cardX = -cardWidth / 2;
-        const cardY = -cardHeight / 2 + 20;
+        const cardY = -cardHeight / 2 + 24;
+        const cardTop = cardY + cardHeight;
+        const buttonHeight = 56;
+        const buttonY = cardY + 40;
+        const rewardY = buttonY + buttonHeight + 18;
+        const rewardHeight = 60;
+        const bodyY = rewardY + rewardHeight + 16;
+        const titleY = bodyY + 54;
+        const flowerCenterY = titleY + 120;
         this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
 
-        this.setOverlayLabel('OverlayEyebrowLabel', '\u8bd5\u70bc\u901a\u5173', -(cardWidth - 84) / 2, cardY + cardHeight - 46, cardWidth - 84, 24, 18, 24, true, new Color(141, 128, 111, 255));
-        this.drawOverlayFlower(graphics, 0, cardY + cardHeight - 124, 132);
-        this.setOverlayLabel('OverlayTitleLabel', `${settlement?.stars ?? 0} \u661f\u901a\u5173`, -(cardWidth - 72) / 2, cardY + cardHeight - 202, cardWidth - 72, 38, 30, 38, true, new Color(78, 62, 48, 255));
+        this.setOverlayLabel('OverlayEyebrowLabel', '\u8bd5\u70bc\u901a\u5173', -(cardWidth - 94) / 2, cardTop - 56, cardWidth - 94, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.drawOverlayFlower(graphics, 0, flowerCenterY, 156);
+        this.setOverlayLabel('OverlayTitleLabel', `${settlement?.stars ?? 0} \u661f\u901a\u5173`, -(cardWidth - 80) / 2, titleY, cardWidth - 80, 40, 31, 40, true, new Color(78, 62, 48, 255));
         this.setOverlayLabel(
             'OverlayBodyLabel',
             `${summary?.groupName ?? '\u8bd5\u70bc'} ${((summary?.orderIndex ?? 0) + 1)}/${summary?.totalCount ?? 1}\n\u672c\u7ec4\u603b\u661f ${(settlement?.totalStarsAfter ?? summary?.groupStars ?? 0)}/${summary?.totalStars ?? 0}`,
-            -(cardWidth - 86) / 2,
-            cardY + cardHeight - 246,
-            cardWidth - 86,
+            -(cardWidth - 108) / 2,
+            bodyY,
+            cardWidth - 108,
             44,
-            18,
-            24,
+            17,
+            22,
             false,
             new Color(137, 121, 101, 255),
         );
 
-        const rewardPanelX = cardX + 42;
-        const rewardPanelY = cardY + 106;
-        const rewardPanelWidth = cardWidth - 84;
-        const rewardPanelHeight = 88;
-        graphics.fillColor = new Color(255, 248, 238, 238);
-        graphics.roundRect(rewardPanelX, rewardPanelY, rewardPanelWidth, rewardPanelHeight, 24);
-        graphics.fill();
-        graphics.lineWidth = 1.2;
-        graphics.strokeColor = new Color(231, 217, 197, 210);
-        graphics.roundRect(rewardPanelX + 0.5, rewardPanelY + 0.5, rewardPanelWidth - 1, rewardPanelHeight - 1, 24);
-        graphics.stroke();
-
-        const chipGap = 12;
-        const chipWidth = (rewardPanelWidth - 34 - chipGap * 2) / 3;
-        const chipY = rewardPanelY + 13;
-        this.drawRewardChip(graphics, 'OverlaySun', '\u672c\u6b21\u661f\u7ea7', `${settlement?.stars ?? 0}`, rewardPanelX + 17, chipY, chipWidth, 62, new Color(255, 217, 93, 255));
-        this.drawRewardChip(graphics, 'OverlayCoin', '\u6700\u4f73\u6210\u7ee9', `${settlement?.bestStars ?? 0}`, rewardPanelX + 17 + chipWidth + chipGap, chipY, chipWidth, 62, new Color(246, 178, 72, 255));
-        this.drawRewardChip(graphics, 'OverlayFlower', '\u5269\u4f59\u65f6\u95f4', formatLevelTimer(this.getChallengeRemainingSeconds()), rewardPanelX + 17 + (chipWidth + chipGap) * 2, chipY, chipWidth, 62, new Color(244, 142, 166, 255));
-        const ctaRect = { x: cardX + 54, y: cardY + 34, width: cardWidth - 108, height: 52 };
+        this.drawRewardSummaryRow(graphics, cardX + 38, rewardY, cardWidth - 76, rewardHeight, [
+            { key: 'OverlaySun', title: '\u672c\u6b21\u661f\u7ea7', value: `${settlement?.stars ?? 0}`, iconColor: new Color(255, 217, 93, 255) },
+            { key: 'OverlayCoin', title: '\u6700\u4f73\u6210\u7ee9', value: `${settlement?.bestStars ?? 0}`, iconColor: new Color(246, 178, 72, 255) },
+            { key: 'OverlayFlower', title: '\u5269\u4f59\u65f6\u95f4', value: formatLevelTimer(this.getChallengeRemainingSeconds()), iconColor: new Color(244, 142, 166, 255) },
+        ]);
+        const ctaRect = { x: cardX + 58, y: buttonY, width: cardWidth - 116, height: buttonHeight };
         this.drawOverlayCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u8fd4\u56de\u8bd5\u70bc');
         this.registerOverlayAction('challenge-return', '\u8fd4\u56de\u8bd5\u70bc', ctaRect, true);
     }
@@ -2272,36 +2269,69 @@ export class LevelSceneRoot extends Component {
         });
     }
 
-    private drawRewardChip(
+    private drawRewardSummaryRow(
         graphics: Graphics,
-        key: 'OverlaySun' | 'OverlayCoin' | 'OverlayFlower',
-        title: string,
-        value: string,
         x: number,
         y: number,
         width: number,
         height: number,
-        iconColor: Color,
+        items: Array<{
+            key: 'OverlaySun' | 'OverlayCoin' | 'OverlayFlower';
+            title: string;
+            value: string;
+            iconColor: Color;
+        }>,
     ): void {
-        graphics.fillColor = new Color(255, 255, 252, 242);
-        graphics.roundRect(x, y, width, height, 18);
-        graphics.fill();
-        graphics.lineWidth = 1.2;
-        graphics.strokeColor = new Color(231, 217, 197, 190);
-        graphics.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, 18);
-        graphics.stroke();
+        const columnWidth = width / items.length;
+        for (let index = 1; index < items.length; index += 1) {
+            const dividerX = x + columnWidth * index;
+            graphics.lineWidth = 1;
+            graphics.strokeColor = new Color(237, 227, 211, 156);
+            graphics.moveTo(dividerX, y + 7);
+            graphics.lineTo(dividerX, y + height - 7);
+            graphics.stroke();
+        }
 
-        const iconX = x + 21;
-        const iconY = y + height / 2;
-        graphics.fillColor = iconColor;
-        graphics.circle(iconX, iconY, 11);
-        graphics.fill();
-        graphics.fillColor = new Color(255, 255, 255, 132);
-        graphics.circle(iconX - 3, iconY + 4, 3.4);
-        graphics.fill();
+        items.forEach((item, index) => {
+            const columnX = x + columnWidth * index;
+            const contentX = columnX + 34;
+            const contentWidth = columnWidth - 68;
+            const iconX = contentX + 6;
+            const iconY = y + height - 19;
+            graphics.fillColor = item.iconColor;
+            graphics.circle(iconX, iconY, 6.5);
+            graphics.fill();
+            graphics.fillColor = new Color(255, 255, 255, 138);
+            graphics.circle(iconX - 1.9, iconY + 1.9, 1.8);
+            graphics.fill();
 
-        this.setOverlayLabel(`${key}TitleLabel`, title, x + 36, y + height - 27, width - 42, 16, 12, 16, false, new Color(137, 121, 101, 255));
-        this.setOverlayLabel(`${key}ValueLabel`, value, x + 36, y + 13, width - 42, 22, 18, 22, true, new Color(78, 62, 48, 255));
+            this.setOverlayAlignedLabel(
+                `${item.key}TitleLabel`,
+                item.title,
+                contentX + 12,
+                y + height - 26,
+                contentWidth - 12,
+                14,
+                14,
+                14,
+                false,
+                new Color(150, 132, 111, 255),
+                0,
+            );
+            this.setOverlayAlignedLabel(
+                `${item.key}ValueLabel`,
+                item.value,
+                contentX + 12,
+                y + 12,
+                contentWidth - 12,
+                18,
+                18,
+                18,
+                true,
+                new Color(78, 62, 48, 255),
+                0,
+            );
+        });
     }
 
     private setOverlayLabel(
@@ -2325,6 +2355,35 @@ export class LevelSceneRoot extends Component {
         label.lineHeight = lineHeight;
         label.isBold = bold;
         label.color = color;
+        label.node.active = true;
+        label.node.setPosition(x + width / 2, y + height / 2, 0);
+        label.node.getComponent(UITransform)?.setContentSize(width, height);
+    }
+
+    private setOverlayAlignedLabel(
+        name: string,
+        text: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        fontSize: number,
+        lineHeight: number,
+        bold: boolean,
+        color: Color,
+        horizontalAlign: number,
+    ): void {
+        const label = this.ensureOverlayLabel(name);
+        if (!label) {
+            return;
+        }
+        label.string = text;
+        label.fontSize = fontSize;
+        label.lineHeight = lineHeight;
+        label.isBold = bold;
+        label.color = color;
+        (label as Label & { _horizontalAlign?: number; _verticalAlign?: number })._horizontalAlign = horizontalAlign;
+        (label as Label & { _horizontalAlign?: number; _verticalAlign?: number })._verticalAlign = 1;
         label.node.active = true;
         label.node.setPosition(x + width / 2, y + height / 2, 0);
         label.node.getComponent(UITransform)?.setContentSize(width, height);
