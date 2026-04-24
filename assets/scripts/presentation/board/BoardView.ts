@@ -1,5 +1,5 @@
-import { _decorator, Component } from 'cc';
-import { BoardModel } from '../../domain/board/BoardModel';
+﻿import { _decorator, Component } from 'cc';
+import { BoardModel } from '../domain/board/BoardModel';
 import { BoardFlowerLayer } from './BoardFlowerLayer';
 import { BoardGridLayer } from './BoardGridLayer';
 import { BoardGuideLayer } from './BoardGuideLayer';

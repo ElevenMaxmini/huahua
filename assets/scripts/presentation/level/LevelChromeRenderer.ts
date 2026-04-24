@@ -1,5 +1,5 @@
-import { Color, Graphics, Label, Node, UITransform } from 'cc';
-import { DailyTaskSummary } from '../../domain/progression/ProgressionSystems';
+﻿import { Color, Graphics, Label, Node, UITransform } from 'cc';
+import { DailyTaskSummary } from '../domain/progression/ProgressionSystems';
 import { drawSunflowerFaceArt } from '../board/SunflowerArt';
 import { LevelGlyphRenderer } from './LevelGlyphRenderer';
 import { FormalRuntimeLayout, RectLayout, TutorialRuntimeLayout } from './LevelRuntimeLayout';

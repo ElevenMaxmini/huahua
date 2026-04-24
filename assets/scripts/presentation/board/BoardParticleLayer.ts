@@ -1,5 +1,5 @@
-import { _decorator, Color, Component, Graphics, UITransform, Vec3 } from 'cc';
-import { BoardModel } from '../../domain/board/BoardModel';
+﻿import { _decorator, Color, Component, Graphics, UITransform, Vec3 } from 'cc';
+import { BoardModel } from '../domain/board/BoardModel';
 
 const { ccclass } = _decorator;
 

@@ -1,13 +1,13 @@
-import { _decorator, Camera, Color, Component, director, EventTouch, Graphics, input, Input, Label, Node, UITransform, Vec3 } from 'cc';
+﻿import { _decorator, Camera, Color, Component, director, EventTouch, Graphics, input, Input, Label, Node, UITransform, Vec3 } from 'cc';
 import { openHomeScene } from '../../app/SceneFlow';
-import { BoardCellData } from '../../domain/board/BoardCell';
-import { BoardModel } from '../../domain/board/BoardModel';
-import { BoardRules } from '../../domain/board/BoardRules';
-import { getLevelIndexInChapter, resolveChapterForLevelIndex } from '../../domain/chapter/ChapterDefinition';
-import { getMainLevelCount, getMainLevelDefinition, getTutorialLevelDefinition, LevelDefinition, toBoardDefinition } from '../../domain/level/LevelDefinition';
-import { getEntryLevelRoute } from '../../domain/progression/LaunchFlow';
-import { getRewardedCoinMultiplier, getRewardedReviveLife } from '../../domain/progression/CommercialConfig';
-import { runRewardedPlacement, trackPlatformEvent } from '../../domain/platform/PlatformServices';
+import { BoardCellData } from '../domain/board/BoardCell';
+import { BoardModel } from '../domain/board/BoardModel';
+import { BoardRules } from '../domain/board/BoardRules';
+import { getLevelIndexInChapter, resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
+import { getMainLevelCount, getMainLevelDefinition, getTutorialLevelDefinition, LevelDefinition, toBoardDefinition } from '../domain/level/LevelDefinition';
+import { getEntryLevelRoute } from '../domain/progression/LaunchFlow';
+import { getRewardedCoinMultiplier, getRewardedReviveLife } from '../domain/progression/CommercialConfig';
+import { runRewardedPlacement, trackPlatformEvent } from '../domain/platform/PlatformServices';
 import {
     ActiveLevelRoute,
     getProgressionState,
@@ -16,7 +16,7 @@ import {
     patchProgressionState,
     setProgressionState,
     shouldForceGardenGuide,
-} from '../../domain/progression/ProgressionState';
+} from '../domain/progression/ProgressionState';
 import {
     MAIN_LEVEL_STAMINA_COST,
     ChallengeRuntimeSummary,
@@ -34,7 +34,7 @@ import {
     getGardenBonuses,
     getChallengeSourceLevel,
     normalizeProgressionState,
-} from '../../domain/progression/ProgressionSystems';
+} from '../domain/progression/ProgressionSystems';
 import {
     advanceTutorialFlowIfNeeded,
     createTutorialFlow,
@@ -44,7 +44,7 @@ import {
     setTutorialStep,
     TutorialFlowState,
     TutorialStepConfig,
-} from '../../domain/tutorial/TutorialFlow';
+} from '../domain/tutorial/TutorialFlow';
 import { BoardGuideLayer } from '../board/BoardGuideLayer';
 import { BoardLayoutMetrics, measureBoardLayout } from '../board/BoardLayout';
 import { BOARD_FLOWER_BLOOM_DURATION_MS } from '../board/BoardFlowerLayer';
@@ -66,6 +66,7 @@ import {
     isTouchInsideCanvasRect as isTouchInsideCanvasRectModel,
 } from '../shared/TouchHitTest';
 import { OverlayState } from './LevelTypes';
+import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 
 const { ccclass } = _decorator;
 const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
@@ -682,6 +683,7 @@ export class LevelSceneRoot extends Component {
 
     private bindDebugHooks(): void {
         const debugGlobal = globalThis as LevelDebugGlobal;
+        ensureDebugProgressionTools();
         debugGlobal.render_game_to_text = this.renderGameToText;
         this.syncDebugState();
     }
@@ -1054,6 +1056,12 @@ export class LevelSceneRoot extends Component {
     private getFormalBottleShortcutMode(): 'garden' | 'home' | null {
         if (this.currentRoute?.source !== 'main' && this.currentRoute?.source !== 'challenge') {
             return null;
+        }
+        if (this.currentRoute?.source === 'challenge') {
+            return 'home';
+        }
+        if ((this.currentRoute?.levelIndex ?? 0) === 0 && !this.pendingGardenGuide) {
+            return 'home';
         }
         return 'garden';
     }
@@ -1455,9 +1463,9 @@ export class LevelSceneRoot extends Component {
         const next = claimDailyTaskRewards(progress);
         setProgressionState(next);
         this.message =
-            `领取今日奖励：阳光 +${reward.rewardSun}` +
-            (reward.rewardCoin ? `，金币 +${reward.rewardCoin}` : '') +
-            (reward.rewardStamina ? `，体力 +${reward.rewardStamina}` : '');
+            `棰嗗彇浠婃棩濂栧姳锛氶槼鍏?+${reward.rewardSun}` +
+            (reward.rewardCoin ? `锛岄噾甯?+${reward.rewardCoin}` : '') +
+            (reward.rewardStamina ? `锛屼綋鍔?+${reward.rewardStamina}` : '');
         this.overlayState = 'none';
         this.refreshHud();
         this.syncDebugState();

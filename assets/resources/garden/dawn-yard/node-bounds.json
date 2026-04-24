@@ -1,0 +1,38 @@
+{
+  "grass": {
+    "left": 0.0,
+    "top": 0.4388,
+    "right": 0.7461,
+    "bottom": 0.622
+  },
+  "bench": {
+    "left": 0.1992,
+    "top": 0.3875,
+    "right": 0.5898,
+    "bottom": 0.7048
+  },
+  "path": {
+    "left": 0.2617,
+    "top": 0.5048,
+    "right": 1.0,
+    "bottom": 1.0
+  },
+  "bloom": {
+    "left": 0.0,
+    "top": 0.5824,
+    "right": 0.5378,
+    "bottom": 1.0
+  },
+  "arch": {
+    "left": 0.0,
+    "top": 0.1487,
+    "right": 0.4779,
+    "bottom": 0.581
+  },
+  "flowerbed": {
+    "left": 0.5794,
+    "top": 0.3158,
+    "right": 1.0,
+    "bottom": 0.8608
+  }
+}

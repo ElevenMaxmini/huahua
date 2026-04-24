@@ -1,0 +1,38 @@
+{
+  "grass": {
+    "left": 0.4388,
+    "top": 0.0139,
+    "right": 1.0,
+    "bottom": 0.4015
+  },
+  "pots": {
+    "left": 0.0,
+    "top": 0.5062,
+    "right": 0.4362,
+    "bottom": 0.6681
+  },
+  "tree": {
+    "left": 0.2669,
+    "top": 0.5245,
+    "right": 0.8568,
+    "bottom": 0.9077
+  },
+  "house": {
+    "left": 0.0469,
+    "top": 0.7333,
+    "right": 0.9596,
+    "bottom": 0.948
+  },
+  "fountain": {
+    "left": 0.8164,
+    "top": 0.6271,
+    "right": 0.9961,
+    "bottom": 0.7443
+  },
+  "lights": {
+    "left": 0.7904,
+    "top": 0.4505,
+    "right": 1.0,
+    "bottom": 0.622
+  }
+}

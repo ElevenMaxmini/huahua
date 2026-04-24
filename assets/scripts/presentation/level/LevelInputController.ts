@@ -1,5 +1,5 @@
 import { EventTouch } from 'cc';
-import { TapIntentResolver, TutorialStepMode } from '../../domain/input/TapIntentResolver';
+import { TapIntentResolver, TutorialStepMode } from '../domain/input/TapIntentResolver';
 
 export interface LevelInputCellHit {
     row: number;

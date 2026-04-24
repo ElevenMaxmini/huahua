@@ -1,52 +1,17 @@
-export interface ChallengeUnlockRule {
-    type: 'complete_chapter';
-    chapterId: string;
-}
-
-export interface ChallengeStarPenalty {
-    lampMaxStars: number;
-    revealMaxStars: number;
-}
-
-export interface ChallengeLevelDefinition {
-    challengeLevelId: string;
-    sourceLevelId: string;
-    difficulty: 'simple' | 'normal' | 'hard';
-    timeLimit: number;
-    time2Star: number;
-    time3Star: number;
-    allowLamp: boolean;
-    allowReveal: boolean;
-    starPenalty: ChallengeStarPenalty;
-}
-
-export interface ChallengeStarChestDefinition {
-    stars: number;
-    chestId: string;
-}
-
-export interface ChallengeGroupDefinition {
-    id: string;
-    name: string;
-    chapterId: string;
-    unlockRule: ChallengeUnlockRule;
-    description: string;
-    levelCount: number;
-    totalStars: number;
-    levels: ChallengeLevelDefinition[];
-    starChests: ChallengeStarChestDefinition[];
-}
-
-export const CHALLENGE_GROUPS: ChallengeGroupDefinition[] = [
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.CHALLENGE_GROUPS = void 0;
+exports.CHALLENGE_GROUPS = [
     {
         id: 'challenge-ch01',
         name: '\u6668\u5149\u8bd5\u70bc',
         chapterId: 'chapter-01',
+        seriesId: 'series-morning-courtyard',
         unlockRule: {
             type: 'complete_chapter',
             chapterId: 'chapter-01',
         },
-        description: 'Timed challenge set built from stable chapter one levels.',
+        description: 'Timed challenge set sampled from the formal 15-level morning courtyard chapter.',
         levelCount: 9,
         totalStars: 27,
         levels: [
@@ -136,7 +101,7 @@ export const CHALLENGE_GROUPS: ChallengeGroupDefinition[] = [
             },
             {
                 challengeLevelId: 'challenge-ch01-07',
-                sourceLevelId: 'CH01-L015',
+                sourceLevelId: 'CH01-L013',
                 difficulty: 'hard',
                 timeLimit: 300,
                 time2Star: 210,
@@ -150,7 +115,7 @@ export const CHALLENGE_GROUPS: ChallengeGroupDefinition[] = [
             },
             {
                 challengeLevelId: 'challenge-ch01-08',
-                sourceLevelId: 'CH01-L017',
+                sourceLevelId: 'CH01-L014',
                 difficulty: 'hard',
                 timeLimit: 300,
                 time2Star: 205,
@@ -164,7 +129,7 @@ export const CHALLENGE_GROUPS: ChallengeGroupDefinition[] = [
             },
             {
                 challengeLevelId: 'challenge-ch01-09',
-                sourceLevelId: 'CH01-L020',
+                sourceLevelId: 'CH01-L015',
                 difficulty: 'hard',
                 timeLimit: 320,
                 time2Star: 220,

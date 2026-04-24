@@ -45,7 +45,13 @@ export interface DailyTaskState {
 export interface FlowerhouseState {
     selectedIndex: number;
     progress: Record<string, number>;
-    slotPlacements: Record<string, Record<string, string>>;
+    slotPlacements: Record<string, Record<string, FlowerSlotPlacementState | string | null>>;
+}
+
+export interface FlowerSlotPlacementState {
+    speciesId: string;
+    variantId: string;
+    placedAt: number;
 }
 
 export interface ChallengeLevelResultState {

@@ -1,5 +1,5 @@
-import { _decorator, Component, Graphics, UITransform } from 'cc';
-import { BoardModel } from '../../domain/board/BoardModel';
+﻿import { _decorator, Component, Graphics, UITransform } from 'cc';
+import { BoardModel } from '../domain/board/BoardModel';
 import { measureBoardLayout } from './BoardLayout';
 import { drawSunflowerArt } from './SunflowerArt';
 

@@ -1,0 +1,71 @@
+{
+  "themeId": "terrace-house",
+  "seriesId": "series-terrace-house",
+  "sourceArt": {
+    "width": 768,
+    "height": 1365
+  },
+  "portraitCrop": {
+    "leftPercent": 0,
+    "bottomPercent": 0,
+    "widthScale": 1,
+    "heightScale": 1
+  },
+  "showcaseElementOrder": [
+    "grass",
+    "pots",
+    "tree",
+    "house",
+    "fountain",
+    "lights"
+  ],
+  "nodeIds": [
+    "grass",
+    "pots",
+    "tree",
+    "house",
+    "fountain",
+    "lights"
+  ],
+  "slotIds": [
+    "chapter-02-slot-01",
+    "chapter-02-slot-02",
+    "chapter-02-slot-03"
+  ],
+  "layerOrder": [
+    "portraitComplete",
+    "portraitLine",
+    "portraitLightsLayer",
+    "portraitTreeLayer",
+    "portraitGrassLayer",
+    "portraitHouseLayer",
+    "portraitPotsLayer",
+    "portraitFountainLayer",
+    "houseComplete",
+    "houseLine",
+    "grass",
+    "pots",
+    "tree",
+    "house",
+    "fountain",
+    "lights"
+  ],
+  "artResources": {
+    "houseLine": "garden/terrace-house/hero-scene-line",
+    "houseComplete": "garden/terrace-house/hero-scene",
+    "portraitLine": "garden/terrace-house/house-line",
+    "portraitComplete": "garden/terrace-house/house-complete",
+    "grass": "garden/terrace-house/grass",
+    "pots": "garden/terrace-house/pots",
+    "tree": "garden/terrace-house/tree",
+    "house": "garden/terrace-house/house",
+    "fountain": "garden/terrace-house/fountain",
+    "lights": "garden/terrace-house/lights",
+    "portraitGrassLayer": "garden/terrace-house/portrait-grass",
+    "portraitPotsLayer": "garden/terrace-house/portrait-pots",
+    "portraitTreeLayer": "garden/terrace-house/portrait-tree",
+    "portraitHouseLayer": "garden/terrace-house/portrait-house",
+    "portraitFountainLayer": "garden/terrace-house/portrait-fountain",
+    "portraitLightsLayer": "garden/terrace-house/portrait-lights"
+  }
+}

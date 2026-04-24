@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { chromium } = require('playwright');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -7,13 +8,17 @@ const WORKSPACE_ROOT = path.resolve(PROJECT_ROOT, '..');
 const OUTPUT_ROOT = path.resolve(WORKSPACE_ROOT, 'output', 'front-regression-checklist');
 const PREVIEW_URL = 'http://127.0.0.1:7456';
 
+function projectModuleUrl(relativePath) {
+  return pathToFileURL(path.resolve(PROJECT_ROOT, relativePath)).href;
+}
+
 const MODULE_URLS = {
-  progressionState: 'file:///E:/GameFactory/Huahua/huahua-cocos/assets/scripts/domain/progression/ProgressionState.ts',
-  progressionSystems: 'file:///E:/GameFactory/Huahua/huahua-cocos/assets/scripts/domain/progression/ProgressionSystems.ts',
-  sceneFlow: 'file:///E:/GameFactory/Huahua/huahua-cocos/assets/scripts/app/SceneFlow.ts',
-  levelDefinition: 'file:///E:/GameFactory/Huahua/huahua-cocos/assets/scripts/domain/level/LevelDefinition.ts',
-  homeSceneRoot: 'file:///E:/GameFactory/Huahua/huahua-cocos/assets/scripts/presentation/home/HomeSceneRoot.ts',
-  levelSceneRoot: 'file:///E:/GameFactory/Huahua/huahua-cocos/assets/scripts/presentation/level/LevelSceneRoot.ts',
+  progressionState: projectModuleUrl('assets/scripts/presentation/domain/progression/ProgressionState.ts'),
+  progressionSystems: projectModuleUrl('assets/scripts/presentation/domain/progression/ProgressionSystems.ts'),
+  sceneFlow: projectModuleUrl('assets/scripts/app/SceneFlow.ts'),
+  levelDefinition: projectModuleUrl('assets/scripts/presentation/domain/level/LevelDefinition.ts'),
+  homeSceneRoot: projectModuleUrl('assets/scripts/presentation/home/HomeSceneRoot.ts'),
+  levelSceneRoot: projectModuleUrl('assets/scripts/presentation/level/LevelSceneRoot.ts'),
 };
 
 function ensureDir(dirPath) {

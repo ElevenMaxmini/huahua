@@ -1,5 +1,5 @@
 import { director } from 'cc';
-import { EntryScene, getEntryScene, PlayerProgressSnapshot } from '../domain/progression/LaunchFlow';
+import { EntryScene, getEntryScene, PlayerProgressSnapshot } from '../presentation/domain/progression/LaunchFlow';
 
 export function openEntryScene(entryScene: EntryScene): void {
     director.loadScene(entryScene);

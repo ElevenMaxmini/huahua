@@ -1,6 +1,6 @@
-import { _decorator, Color, Component, Graphics, UITransform } from 'cc';
-import { BoardPosition } from '../../domain/board/BoardCell';
-import { BoardModel } from '../../domain/board/BoardModel';
+﻿import { _decorator, Color, Component, Graphics, UITransform } from 'cc';
+import { BoardPosition } from '../domain/board/BoardCell';
+import { BoardModel } from '../domain/board/BoardModel';
 import { measureBoardLayout } from './BoardLayout';
 
 const { ccclass } = _decorator;

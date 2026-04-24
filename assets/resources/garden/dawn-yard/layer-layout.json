@@ -1,0 +1,121 @@
+{
+  "houseLine": {
+    "xPercent": 50,
+    "yPercent": 52,
+    "widthPercent": 0.86,
+    "pulseAmount": 0.025,
+    "hiddenOpacity": 0.06
+  },
+  "houseComplete": {
+    "xPercent": 50,
+    "yPercent": 52,
+    "widthPercent": 0.86,
+    "pulseAmount": 0.03,
+    "hiddenOpacity": 0.24
+  },
+  "portraitLine": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.02,
+    "pulseAmount": 0.015,
+    "hiddenOpacity": 0.04
+  },
+  "portraitComplete": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.02,
+    "pulseAmount": 0.02,
+    "hiddenOpacity": 0.18
+  },
+  "portraitGrassLayer": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.0,
+    "pulseAmount": 0.01,
+    "hiddenOpacity": 0
+  },
+  "portraitArchLayer": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.0,
+    "pulseAmount": 0.01,
+    "hiddenOpacity": 0
+  },
+  "portraitBenchLayer": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.0,
+    "pulseAmount": 0.01,
+    "hiddenOpacity": 0
+  },
+  "portraitPathLayer": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.0,
+    "pulseAmount": 0.01,
+    "hiddenOpacity": 0
+  },
+  "portraitFlowerbedLayer": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.0,
+    "pulseAmount": 0.01,
+    "hiddenOpacity": 0
+  },
+  "portraitBloomLayer": {
+    "xPercent": 50,
+    "yPercent": 50,
+    "widthPercent": 1.0,
+    "pulseAmount": 0.01,
+    "hiddenOpacity": 0
+  },
+  "grass": {
+    "xPercent": 49,
+    "yPercent": 74,
+    "widthPercent": 0.92,
+    "pulseAmount": 0.04,
+    "hiddenOpacity": 0
+  },
+  "path": {
+    "xPercent": 50,
+    "yPercent": 72,
+    "widthPercent": 0.54,
+    "pulseAmount": 0.05,
+    "hiddenOpacity": 0
+  },
+  "pots": {
+    "xPercent": 77,
+    "yPercent": 83,
+    "widthPercent": 0.24,
+    "pulseAmount": 0.05,
+    "hiddenOpacity": 0
+  },
+  "arch": {
+    "xPercent": 18,
+    "yPercent": 38,
+    "widthPercent": 0.48,
+    "pulseAmount": 0.05,
+    "hiddenOpacity": 0
+  },
+  "bench": {
+    "xPercent": 50,
+    "yPercent": 40,
+    "widthPercent": 0.2,
+    "pulseAmount": 0.05,
+    "hiddenOpacity": 0
+  },
+  "flowerbed": {
+    "xPercent": 80,
+    "yPercent": 62,
+    "widthPercent": 0.34,
+    "pulseAmount": 0.03,
+    "hiddenOpacity": 0
+  },
+  "bloom": {
+    "xPercent": 13,
+    "yPercent": 82,
+    "widthPercent": 0.3,
+    "pulseAmount": 0.03,
+    "hiddenOpacity": 0
+  }
+}

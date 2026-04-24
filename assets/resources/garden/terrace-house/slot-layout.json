@@ -1,0 +1,29 @@
+{
+  "chapter-02-slot-01": {
+    "slotId": "chapter-02-slot-01",
+    "xPercent": 31.5,
+    "yPercent": 69.0,
+    "slotSizePercent": 0.122,
+    "faceScale": 0.3,
+    "faceSmile": 0.28,
+    "unlockNodeCount": 2
+  },
+  "chapter-02-slot-02": {
+    "slotId": "chapter-02-slot-02",
+    "xPercent": 79.5,
+    "yPercent": 60.5,
+    "slotSizePercent": 0.15,
+    "faceScale": 0.34,
+    "faceSmile": 0.55,
+    "unlockNodeCount": 4
+  },
+  "chapter-02-slot-03": {
+    "slotId": "chapter-02-slot-03",
+    "xPercent": 55.5,
+    "yPercent": 18.0,
+    "slotSizePercent": 0.12,
+    "faceScale": 0.28,
+    "faceSmile": 0.72,
+    "unlockNodeCount": 6
+  }
+}
