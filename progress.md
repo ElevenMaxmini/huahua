@@ -31,3 +31,197 @@ TODO
   `output/codex-captures/garden-theme1-effects-frame-a.png`
   `output/codex-captures/garden-theme1-effects-frame-b.png`
   Static check confirms slot 2 is now visually separated from slot 1; frame A/B check confirms the atmosphere effects are moving in runtime instead of reading as static dots.
+- 2026-04-24: Added a first in-product flowerhouse puzzle prototype in `HomeSceneRoot.ts` for incomplete garden artwork states. The prototype reuses existing lit-node progress and maps it to 9 rectangular reveal pieces, so no progression data migration is needed for the first feasibility pass.
+- 2026-04-24: Real preview verification passed for the puzzle prototype after forcing Cocos preview resync with `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`. Verified runtime scene tree now contains `GardenPuzzleRoot` with active puzzle piece nodes, and the fresh capture `output/codex-captures/garden-current-preview.png` shows the flowerhouse artwork rendering as puzzle pieces instead of the old layered line-art reveal.
+- 2026-04-24: The first puzzle prototype was still reading as “segmented color blocks” instead of “puzzle pieces”. Updated the prototype to a clearer 3x3 board treatment with stronger hidden-piece cards, lifted revealed tiles, and visible jigsaw seams so the rendering method is readable from a static screenshot.
+- 2026-04-24: Confirmed the old Playwright flowerhouse capture flow was still wrong for user review because it launched a fresh Chromium context against `http://127.0.0.1:7456`, which only had default browser-localStorage progress. That meant captures could silently diverge from the live Cocos editor preview state.
+- 2026-04-24: Updated `tools/capture-garden-current.js` to seed the preview from the latest persisted Cocos Creator storage record under `C:\Users\11\AppData\Roaming\CocosCreator\Local Storage\leveldb`. Fresh verification now captures the editor-side state correctly (currently `selectedIndex: 1`, theme `窗边花阅室`, progress `5/6`).
+- TODO: If the puzzle direction is accepted, the next pass should replace the current rectangular seams with authored or procedurally generated irregular/jigsaw silhouettes, then tune piece ordering/theme-specific grouping so each theme reveals its focal area first.
+- 2026-04-24: Moved the puzzle emphasis from the static flowerhouse page to showcase replay. `HomeSceneRoot.ts` now uses a replay-only puzzle branch in `syncDawnYardShowcaseArtwork()` so the normal garden view stays stable while `回看` shows pieces entering, hovering, and locking into place.
+- 2026-04-24: Tuned replay puzzle motion in `HomeSceneRoot.ts` with larger travel distance, longer hover time above the slot, stronger drop-shadow separation, and a warmer lock flash so the process reads as “pieces flying in” instead of a soft fade.
+- 2026-04-24: Added `tools/capture-garden-replay.js` for real replay verification against the editor-backed progression state. The script opens Home from the live preview, enters showcase replay through the runtime method, and saves replay frames under `output/codex-captures/`.
+- 2026-04-24: Real replay verification passed after `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`. Captured:
+  `output/codex-captures/garden-replay-frame-01.png`
+  `output/codex-captures/garden-replay-frame-02.png`
+  `output/codex-captures/garden-replay-frame-03.png`
+  `output/codex-captures/garden-replay-frame-04.png`
+  `output/codex-captures/garden-replay-preview.gif`
+- 2026-04-25: Added an in-editor Cocos debug progression panel instead of a browser-side tool. New shared component: `assets/scripts/presentation/shared/DebugProgressionPanel.ts`.
+- 2026-04-25: The debug panel is mounted in both `HomeSceneRoot.ts` and `LevelSceneRoot.ts`, so preview can switch profiles from either the home shell or the level scene without using console commands.
+- 2026-04-25: Level scene uses global input listeners, so `LevelSceneRoot.ts` now explicitly yields touches to the debug panel when the floating entry button or expanded panel is hit.
+- 2026-04-25: `DebugProgressionTools.ts` now exports its profile/api types and uses Chinese labels for the user-facing debug panel copy.
+- TODO: Verify the panel visually inside actual Cocos editor preview after asset refresh. Browser preview is not a trustworthy reference for this interaction because its touch coordinates diverge from editor preview.
+- 2026-04-26: Continued the flowerhouse card-back pass in `HomeSceneRoot.ts`. Fixed the unfinished `getGardenPuzzleStaticMotifSignal(piece, ...)` call chain, then strengthened the static hidden-board rendering from tiny per-cell marks to a broader flower-crest card-back with a darker motif palette and stronger per-feature tile tinting.
+- 2026-04-26: Real verification via `node tools/capture-garden-current.js` now shows the hidden `terrace-house` board as a visible large crest-style back instead of nearly plain white tiles. Latest reference capture: `output/codex-captures/garden-current-preview.png`.
+- 2026-04-26: Reminder: when the user reports "didn't see the change", first check the actual preview bundle under `temp/programming/packer-driver/targets/preview/chunks`. In this pass, the source and preview bundle were in sync; the real issue was that the motif contrast was still too weak to read at a glance.
+- 2026-04-26: Replaced the home hero illustration preview in `HomeSceneRoot.ts` with a sunflower-growth presentation: one large central sunflower plus two side accessory chips (`眼镜`, `帽子`) reserved for long-term progression.
+- 2026-04-26: Home sunflower accessories are currently gated by main-level progress: glasses unlock at level 30, hat unlocks at level 40. Home hero copy now uses the sunflower-growth framing instead of flowerhouse illustration/replay framing.
+- 2026-04-26: Verified the refreshed preview chain through the local Cocos MCP HTTP endpoint (`http://127.0.0.1:3000/mcp`) using `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, then captured the updated home page with `node tools/capture-home-full-artwork.js`. Latest reference capture: `output/codex-captures/home-full-artwork.png`.
+- 2026-04-27: Removed the extra home hero copy overlays from `HomeSceneRoot.ts` for the sunflower homepage state. The three runtime labels and their translucent capsule backgrounds are now hidden on `currentPage === 'home'`, keeping the hero artwork clean. Re-verified with `node tools/capture-home-full-artwork.js`.
+- 2026-04-27: Restored the home `花房` shortcut back to the real codex route in source. `HomeSceneRoot.ts` now preserves `currentPage: 'codex'`, home codex taps open `codex/garden`, codex tab switching no longer falls back to `garden`, and showcase return now keeps the caller page instead of always jumping to flowerhouse.
+- 2026-04-27: Switched the codex garden hero rendering in source from the current progress/puzzle state to a complete illustration preview (`syncDawnYardCodexArtwork()`), and updated codex garden copy to match the page role (`插画图鉴`, `主题`, `切换氛围`).
+- 2026-04-27: `npm run typecheck` passed after the codex restoration pass. Note: the standalone browser preview bundle under `temp/programming/packer-driver/targets/preview` still showed signs of serving stale `HomeSceneRoot.ts` output during automation checks, even after asset refresh + soft reload + reimport attempts. The source of truth for this pass is the checked-in TypeScript source, not the stale browser preview chunk.
+- 2026-04-27: Added `tools/capture-codex-current.js` so codex/garden can be validated from the latest editor-backed progression state instead of guessing from stale browser-local storage.
+- 2026-04-27: Refined the `codex/garden` layout in `HomeSceneRoot.ts` into an image-led gallery page: single header title, complete artwork hero card, compact progress + action lane, no empty support card, and a reduced theme strip at the bottom.
+- 2026-04-27: Re-verified the live Cocos preview via MCP refresh/reimport/soft-reload and captured the current runtime result at `output/codex-captures/codex-current-preview.png`. The runtime now reports `currentPage: "codex"` and `codexTab: "garden"` while showing the intended complete illustration page.
+- 2026-04-27: Landed the theme-album migration in source. `ProgressionState.ts` / `ProgressionSystems.ts` now use `discoveredThemeIds + purchasedThemeIds`, theme purchase costs (`dawn-yard 0 / terrace-house 180 / glass-garden 320`), and versioned flowerhouse save migration (`FLOWERHOUSE_PROGRESS_VERSION = 3`).
+- 2026-04-27: Cleaned the remaining runtime backflow in `HomeSceneRoot.ts`: codex rendering no longer branches to the old flower-seed hero path, and the last `currentPage: 'inventory'` state writes now redirect back to `garden`.
+- 2026-04-27: Forced a real Cocos preview resync via MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, then re-captured:
+  `output/codex-captures/codex-current-preview.png`
+  `output/codex-captures/garden-current-preview.png`
+  This confirmed the browser preview had been stale before refresh; after refresh the runtime matches the migrated source (`主题图册`, single tab, codex CTA = `进入花房 / 继续闯关`).
+- 2026-04-27: Ran programmatic migration checks against the live preview module graph:
+  - `currentPage: 'inventory'` + `codexTab: 'flower'` normalizes to `garden/garden`
+  - `terrace-house` at `unlockedLevelCount = 6` is discovered but unpurchased, and shows `180 金币解锁`
+  - purchasing `terrace-house` from `220` coins leaves `40` coins and changes the next CTA to sunshine injection
+  - legacy flowerhouse saves with `progressVersion = 2` auto-migrate prior unlocked themes into purchased ownership
+- 2026-04-27: Renamed the home codex shortcut capsule from `花房` to `主题图鉴` in `HomeSceneRoot.ts` and re-verified the live home preview with `node tools/capture-home-full-artwork.js`.
+- 2026-04-27: Reworked the `codex/garden` page layout in `HomeSceneRoot.ts` toward the new theme-album direction:
+  - removed the duplicate top `主题图册` yellow strip so the header title is the only page title
+  - simplified the hero card to a single primary CTA for incomplete themes, with replay promoted only after full completion
+  - converted the hero meta row to lighter text status (`已点亮 / 装饰`) and tightened the bottom theme strip copy
+  - refreshed and re-captured the live page at `output/codex-captures/codex-current-preview.png`
+ - 2026-04-27: Replaced the codex flowerhouse shell with a real theme-system page.
+   - `ProgressionState.ts` / `ProgressionSystems.ts` now persist theme draw + queue state with `themeUnlockQueue`, `lastDrawnThemeId`, and `FLOWERHOUSE_PROGRESS_VERSION = 4`.
+   - Version 4 saves no longer auto-discover every mainline-eligible theme; eligible themes now enter a draw pool and only flip to discovered after an actual draw.
+   - `HomeSceneRoot.ts` codex garden now uses 3 modules: selected theme hero, draw/queue operations card, and theme-library strip.
+   - The page now surfaces unlocked themes, draw-ready themes, drawn-but-not-unlocked themes, and queued/unlocking themes as distinct states instead of the old flowerhouse `discover/purchase` flow.
+   - Re-verified the live preview after `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`; latest runtime capture: `output/codex-captures/codex-current-preview.png`.
+- 2026-04-27: Fixed actual mojibake strings on the garden page in `HomeSceneRoot.ts`.
+  - `GardenHeroSunLabel` was rendering `闃冲厜`; restored to `阳光`.
+  - `GardenLevelButtonLabel` was rendering `杩涘叆`; restored to `进入`.
+  - Also corrected the home sunflower accessory labels from mojibake to `眼镜 / 帽子`.
+  - Re-verified the live garden page after asset refresh + soft reload; latest runtime capture: `output/codex-captures/garden-current-preview.png`.
+- 2026-04-27: Replanned and implemented the `codex/garden` page against the product-approved anti-drift structure.
+  - Layout is now fixed as top collection summary, largest activation card, compact draw strip, unlocked collection section, and locked/future target section.
+  - Draw operation is a compact `抽一次` strip; when a new theme is drawn and the queue has space, it auto-enters the activation queue to match the page copy.
+  - Unlocked themes are separated from target placeholders, so a 3/3 unlocked state still shows future long-term goals instead of leaving a blank lower panel.
+  - Verified with `npm run typecheck`, Cocos `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, and fresh capture `output/codex-captures/codex-current-preview-3.png`.
+- 2026-04-27: Finished the in-editor QA state switcher for the theme codex.
+  - `DebugProgressionTools.ts` now includes stable codex profiles for empty, drawable, activating, and complete states, and supports page override when applying those profiles.
+  - `DebugProgressionPanel.ts` was rebuilt with clean Chinese copy, codex-first default selection, compact two-column profile cards, and page chips for 图鉴 / 花房 / 首页 / 关卡 / 试炼.
+  - Verified with `npm run typecheck`, Cocos `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, a programmatic codex profile summary check, and a UI click test that entered the `图鉴-可抽卡` profile from the panel.
+- 2026-04-27: Completed step 2 for the theme codex rollout: four-state UI correction against the new QA profiles.
+  - `HomeSceneRoot.ts` now drives the codex draw strip by state: new-theme draw, collected-complete, or locked/new-theme-mainline entry, instead of showing raw draw-pool counts everywhere.
+  - Activation hero copy now distinguishes waiting, drawable, activating, and complete states; complete state fills the progress bar and no longer says “waiting for new theme”.
+  - Target section now shows real new-theme drawable count, not duplicate draw-pool count.
+  - Verified with four fresh captures (`codex-empty/drawable/activating/complete-review-v3.png`) and UI click checks for draw, complete, and go-to-level behavior.
+- 2026-04-28: Removed the misleading front-facing “抽碎片” copy from the theme codex.
+  - Fragments should be a backend duplicate-recycle result, not the player-facing draw target.
+  - When no new theme is available during activation, the draw strip now says “暂无新主题” and routes to mainline progression.
+  - When all current themes are collected, the strip says “主题已收齐” and routes to the flowerhouse.
+  - Verified with `npm run typecheck`, Cocos refresh/soft reload, screenshots `codex-activating-no-fragment-draw.png` and `codex-complete-no-fragment-draw.png`, plus click checks for level/garden routing.
+- 2026-04-28: Fixed the theme codex activation platform state.
+  - `HomeSceneRoot.ts` no longer falls back to selected owned theme art when `unlockQueue[0]` is empty.
+  - Empty and all-collected states now render a neutral activation stand/card-back instead of an owned illustration preview.
+  - Activation labels now describe empty / pending / activating / complete states without treating an owned theme as the active theme.
+  - Verified with `npm run typecheck`, Cocos refresh/soft reload, and screenshots `codex-empty-activation-slot.png`, `codex-activating-activation-slot.png`, `codex-complete-activation-slot.png`.
+- 2026-04-28: Added a local theme-card upload/editor tool.
+  - New command: `npm run theme-card-editor`, serving `http://127.0.0.1:8787`.
+  - The tool reads the current flowerhouse theme definitions, lets the user select/upload/crop a theme-card image, writes `assets/resources/garden/theme-cards/<themeId>.png`, and regenerates `ThemeCardAssetRegistry.ts`.
+  - `HomeSceneRoot.ts` now lets codex theme cards use uploaded card art first, with the existing procedural card as fallback.
+  - Verified with `npm run typecheck`, tool smoke upload/cleanup, Playwright screenshot `theme-card-editor-preview.png`, Cocos refresh/soft reload, and a fresh codex capture.
+- 2026-04-28: Migrated the theme codex to the phase-2 multi-card flow.
+  - `ProgressionState.ts` / `ProgressionSystems.ts` now persist card-level discovery, ownership, selected card, and queue `themeCardId` with `FLOWERHOUSE_PROGRESS_VERSION = 5`; legacy owned themes migrate to their default card.
+  - Added 9 theme-card definitions across the three current themes. Draws now land in the card box and do not auto-enter the activation queue; the player must select a drawn card and then join activation.
+  - `HomeSceneRoot.ts` now renders the codex garden tab by `themeCardEntries`, including card-box target cards, selected-card activation CTA, active card names, and card-level collection counts.
+  - The theme-card editor now lists/upload cards by card ID, so multiple cards under one theme can have separate artwork.
+  - Verified with `npm run typecheck`, `node --check tools/theme-card-editor.js`, `node tools/theme-card-editor.js --smoke`, Cocos refresh/soft reload, four codex state captures, and a click test from pending card to active queue.
+- 2026-04-28: Synced `tools/theme-card-editor.js` UI and API language to the card-pool model.
+  - The editor now presents itself as a theme-card/card-pool editor: left card pool, center card ID/name/upload/crop controls, selected-card metadata, and right card preview.
+  - Added `/api/cards` while keeping `/api/themes` as a compatibility alias; upload now accepts `cardId/cardName` while still tolerating legacy `themeId/themeName`.
+  - `render_game_to_text` now reports card-level fields (`selectedCardId`, `selectedCardName`, `cardCount`, `uploadedCardCount`) instead of theme-level debug names.
+  - Verified with `node --check tools/theme-card-editor.js`, smoke check (`cards=9; themesAlias=9`), `npm run typecheck`, clean local browser console, and screenshot `output/codex-captures/theme-card-editor-card-pool.png`.
+- 2026-05-02: Fixed the flowerhouse white-screen regression after auto-switching to the next card.
+  - `HomeSceneRoot.ts` now uses a generic uploaded-theme-card render fallback for unregistered flowerhouse themes such as `glass-garden`, so the page keeps showing the themed card image instead of dropping into a blank frame.
+  - The fallback no longer reuses the Dawn Yard overlay path for generic cards; it renders a neutral puzzle-style cover over the actual uploaded theme-card image.
+  - Added an `getImageContainMetrics()` helper and a stable string hash helper for the generic fallback overlay.
+  - Verified with `npm run typecheck`, Cocos MCP asset refresh + soft scene reload, and a fresh capture at `output/codex-captures/garden-current-preview.png`, which now shows `湖边的小船` instead of a white screen.
+- 2026-05-02: Normalized flowerhouse effect slots to 2 visible slots per illustration.
+  - Removed `chapter-03-slot-03` from the `glass-garden` theme definition so current themes now expose two effect slots consistently.
+  - Garden support card rendering now hard-limits visible effect slots to two and uses a two-line layout: effect title + short status.
+  - Shortened flowerhouse effect status copy to avoid label overflow (`未解锁 / 待激活 / 可设置 / placed effect name`).
+  - Verified with `npm run typecheck`, Cocos MCP asset refresh + soft scene reload, and `output/codex-captures/garden-current-preview.png`; bottom effect card now shows only `特效1` and `特效2` without overlapping text.
+- 2026-04-28: Fixed the theme-card editor upload drop zone click target.
+  - The whole upload box now acts as the picker button, with keyboard Enter/Space support, instead of relying on a transparent file input covering the text.
+  - Stopped the programmatic file-input click from bubbling back to the drop zone to avoid repeated file chooser openings.
+  - Verified with `node --check tools/theme-card-editor.js`, `npm run typecheck`, restarted `npm run theme-card-editor`, and reloaded `http://127.0.0.1:8787/`.
+- 2026-04-28: Reworked the upload drop zone again after browser-level JS `file.click()` proved unreliable.
+  - The file input now natively covers the entire upload box with a transparent high-z-index hit target, so clicking the green upload area directly hits the browser's native file chooser instead of a JS proxy.
+  - Removed the JS click/key forwarding path that could be blocked by embedded browsers.
+  - Verified with `node --check tools/theme-card-editor.js`, `npm run typecheck`, restarted `npm run theme-card-editor`, and confirmed automation sees the file chooser modal after clicking `#dropZone`.
+- 2026-04-28: Added a local-path fallback to the theme-card editor because the in-app browser can still fail to expose the native file picker to manual clicks.
+  - New UI field: `本地路径兜底` + `载入路径`.
+  - New endpoint: `POST /api/load-local-image`, reading PNG/JPG/JPEG/WEBP from a user-provided local path and returning a data URL for the existing crop/save flow.
+  - Verified with `node --check tools/theme-card-editor.js`, `npm run typecheck`, smoke check, restarted `npm run theme-card-editor`, loaded `?v=path-fallback`, and tested `/api/load-local-image` with a local PNG.
+- 2026-04-28: Synced uploaded theme-card art into the flowerhouse illustration render path.
+  - Root cause: the editor writes `garden/theme-cards/<cardId>`, while flowerhouse still rendered the old theme layer assets (`garden/<themeId>/house-complete`, puzzle source, and portrait layers).
+  - `HomeSceneRoot.ts` now prefers the selected/unlocked uploaded theme-card sprite for flowerhouse complete art, codex hero art, showcase complete art, and puzzle-piece source imagery; old layered art remains the fallback.
+  - Also bypassed the old-layer `framesReady` gate when an uploaded card asset exists, so flowerhouse can render the card image even if old layer assets are not ready.
+  - Verified with `npm run typecheck`, Cocos `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, and `node tools/capture-garden-current.js`; latest capture shows uploaded `dawn-yard-classic` art inside the flowerhouse puzzle.
+- 2026-04-28: Fixed remaining theme-card sync gaps after editor uploads.
+  - Root cause 1: `ThemeCardAssetRegistry.ts` only generated asset paths, so product UI could not read editor-updated `cardName`.
+  - Root cause 2: flowerhouse theme index thumbnails still used old theme preview/layer drawing instead of uploaded theme-card images.
+  - Root cause 3: showcase current mode still used old layered reveal; only complete/replay puzzle source had been partially switched.
+  - `tools/theme-card-editor.js` now generates card metadata (`assetPath + cardName`) and `getThemeCardDisplayName()`.
+  - `HomeSceneRoot.ts` now resolves visible card names through the generated registry, uses uploaded card art for flowerhouse index thumbnails, and routes showcase current mode through the uploaded-card puzzle source while retaining old art as fallback.
+  - Verified with `node --check tools/theme-card-editor.js`, `node tools/theme-card-editor.js --smoke`, `npm run typecheck`, Cocos refresh/soft reload, `node tools/capture-garden-current.js`, `node tools/capture-garden-replay.js`, and a one-off showcase-current capture.
+  - Latest captures:
+    `output/codex-captures/garden-current-preview.png`
+    `output/codex-captures/garden-showcase-current.png`
+    `output/codex-captures/garden-replay-frame-03.png`
+- 2026-04-28: Fixed flowerhouse puzzle viewport side gutters.
+  - Root cause: the flowerhouse visible artwork window is wider than the functional 5x9 square puzzle board. Puzzle cells were correctly drawn inside the 5x9 board, but the extra left/right window area stayed as the pale frame background.
+  - `HomeSceneRoot.ts` now draws decorative gutter cover tiles using the same hidden-piece palette/stroke/motif style. These side tiles are visual-only and do not affect the 45-cell / 15-batch unlock logic.
+  - Verified with `npm run typecheck`, `node --check tools/theme-card-editor.js`, Cocos refresh/soft reload, and `node tools/capture-garden-current.js`. Latest capture: `output/codex-captures/garden-current-preview.png`.
+- 2026-04-28: Fixed level sun-bottle shortcut crash when entering flowerhouse.
+  - Root cause: an already-running or previously-generated `ThemeCardAssetRegistry.ts` could still use the old path-only shape and omit `getThemeCardDisplayName()`, while `HomeSceneRoot.ts` directly imported and called that newer function.
+  - `HomeSceneRoot.ts` now reads `THEME_CARD_ASSETS` directly and safely supports both registry shapes: old `Record<string, string>` and new `{ assetPath, cardName }`. Missing card names fall back to progression definitions instead of throwing.
+  - Regenerated `ThemeCardAssetRegistry.ts` with the current editor tool so it again includes `cardName` metadata.
+  - Verified with `npm run typecheck`, `node --check tools/theme-card-editor.js`, Cocos refresh/soft reload, `node tools/capture-garden-current.js`, and a Playwright path test that loads Level, clicks the sun bottle, lands on Home/garden, and reports no console/page errors. Latest path capture: `output/codex-captures/level-bottle-to-garden.png`.
+- 2026-04-28: Implemented the independent theme-card draw page.
+  - Added `themeDraw` as a home-shell page and routed the codex draw strip to this page instead of drawing directly inside the codex overview.
+  - `HomeSceneRoot.ts` now renders a dedicated draw stage, cost/action panel, result state, and 2x3 card-pool preview wall. New draw results stay on the draw page with `加入激活 / 再抽一次 / 返回图鉴` style actions.
+  - Updated the codex target area from 3 large target cards to a denser 2x3 long-term card wall so more future cards are visible.
+  - Verified with `npm run typecheck`, Cocos refresh/soft reload, `node tools/capture-codex-current.js`, and Playwright checks for codex draw-entry -> `themeDraw` plus draw-page button -> result state. Latest captures: `output/codex-captures/codex-current-preview.png`, `theme-draw-page-initial.png`, `theme-draw-page-click-result.png`.
+- 2026-04-28: Closed the first independent draw-page QA loop.
+  - `DebugProgressionTools.ts` and `DebugProgressionPanel.ts` now include a direct `themeDraw` / 抽卡页 override so editor preview can jump straight into the draw page.
+  - Re-tested the live preview flow: apply `codex-drawable` -> enter `themeDraw` -> 抽一次 -> 加入激活. The drawn card moved from 卡匣 into the activation queue, queue count became 1, and no console/page errors were reported.
+  - Refreshed captures: `output/codex-captures/theme-draw-page-initial.png`, `output/codex-captures/theme-draw-page-click-result.png`, `output/codex-captures/theme-draw-page-after-queue.png`.
+- 2026-04-28: Removed pre-draw content leakage from the codex and draw page.
+  - `HomeSceneRoot.ts` now treats `drawable/locked` theme cards as unrevealed: the pool wall and target wall show only card backs / generic labels until the card is actually drawn, queued, or unlocked.
+  - The codex target placeholders were renamed to generic `神秘主题卡` entries so future cards still provide long-term tension without exposing exact art names in advance.
+  - Verified with fresh captures: `output/codex-captures/codex-hidden-card-targets.png`, `output/codex-captures/theme-draw-hidden-pool-initial.png`, `output/codex-captures/theme-draw-revealed-result.png`.
+- 2026-04-28: Made the flowerhouse target-card selection explicit in the codex UI.
+  - Unlocked card badges now read `设为当前` or `当前点亮` so the player can see which card will become the current flowerhouse target.
+  - Locked/target cards now show `当前目标` when selected, so the codex target wall exposes the active flowerhouse target without changing progression data.
+  - Verified with a fresh `node tools/capture-codex-current.js` capture: `output/codex-captures/codex-current-preview.png`.
+- 2026-04-28: Migrated flowerhouse lighting progress from theme-level to theme-card-level.
+  - `FlowerhouseState` is now progress version 6 and stores `themeCardProgress[cardId]` while retaining legacy `themeProgress[themeId]` for migration/compatibility.
+  - `buildGardenPageSummary()`, `unlockNextFlowerhouseBatch()`, codex card summaries, slot unlock checks, and garden milestones now read/write the selected theme card's own progress.
+  - Migration rule: existing default cards inherit old theme progress; non-default cards start from the theme's initial puzzle batch unless they already have card progress.
+  - Also tightened uploaded-card reveal checks so locked/drawable cards do not expose uploaded art through flowerhouse preview helpers.
+  - Verified with `npm run typecheck`, Cocos refresh/soft reload, a Playwright runtime state test for same-theme card A/B independent progress, `node tools/capture-garden-current.js`, and `node tools/capture-codex-current.js`.
+- 2026-04-28: Fixed flowerhouse target resolution after the card-level progress migration.
+  - `buildGardenPageSummary()` now uses `selectedThemeCardId` as the authoritative flowerhouse target before falling back to `selectedIndex`, so stale theme indexes no longer send the player to the wrong theme/card.
+  - Garden/codex overlay titles now use `getGardenPageDisplayCardName()`, which applies the same reveal policy as codex cards and avoids showing hidden card names in formal UI.
+  - Verified with `npm run typecheck`, Cocos refresh/soft reload, a runtime mismatch test (`selectedIndex=terrace-house` + `selectedThemeCardId=dawn-yard-gilded` resolves to `dawn-yard-gilded`), the A/B independent-progress test, and fresh garden/codex captures.
+- 2026-04-28: Fixed the codex top hero so "当前点亮" cards render in the activation slot instead of falling back to the empty state.
+  - `HomeSceneRoot.ts` now treats the selected unlocked card (or the selected garden card's unlocked counterpart) as the top hero's current display entry when no activation queue/pending card is present.
+  - The top chip/title/subtitle/progress/button all now follow that current-lighting entry, so the hero card and the lower library card point to the same theme card.
+  - Verified with `npm run typecheck`, Cocos refresh/soft reload, and a fresh `node tools/capture-codex-current.js` capture showing `午后甜点屋` in the top hero instead of `空置`.
+- 2026-04-30: Aligned the stamina flow to the new product direction without touching challenge/trial logic.
+  - `HomeSceneRoot.ts` stamina shortage continues to use the dedicated `staminaRecover` overlay, and this pass tightened that card's internal spacing so the hint row no longer crowds the CTA lane.
+  - Added an explicit non-actionable full-stamina state for the recover card so resource-entry recovery no longer pretends to watch an ad when stamina is already full.
+  - `tools/front-regression-checklist.js` now validates the real stamina chain instead of the old generic status toast:
+    - low stamina tapping the mainline CTA opens `staminaRecover`
+    - tapping the stamina pill opens the same recovery card
+    - recovering from the low-stamina start-level path enters Level and leaves the correct post-cost stamina
+  - Verified with `npm run typecheck` and `node tools/front-regression-checklist.js`.
+  - Current remaining regression failure after this pass is still `codex_seed_pouch_activation_and_claim`, which belongs to the challenge/codex reward flow and was intentionally deferred.
+
+- 2026-04-30: Added a dedicated challenge page shell in HomeSceneRoot.ts. Challenge now bypasses the shared chapter-tab shell, uses its own header/resource/hero/reward/hint/CTA stack, and the page cards were redrawn to behave like a real trial page instead of a default home-shell fallback.
+- 2026-05-02: Added the codex page-level flowerhouse return entry without touching finalized card internals.
+  - `HomeSceneRoot.ts` now gives codex/garden a two-layer header: centered page title on top, `主页` + `花房` navigation on the lower row, system action on the right.
+  - The codex content modules are shifted down by increasing only the header zone; activation card, draw strip, unlocked collection, and target wall internals were not restructured.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, and `output/codex-captures/codex-current-preview.png`.

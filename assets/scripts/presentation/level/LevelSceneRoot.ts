@@ -4,9 +4,27 @@ import { BoardCellData } from '../domain/board/BoardCell';
 import { BoardModel } from '../domain/board/BoardModel';
 import { BoardRules } from '../domain/board/BoardRules';
 import { getLevelIndexInChapter, resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
-import { getMainLevelCount, getMainLevelDefinition, getTutorialLevelDefinition, LevelDefinition, toBoardDefinition } from '../domain/level/LevelDefinition';
+import {
+    BoardSizeTier,
+    getMainLevelBucketId,
+    getMainLevelCount,
+    getMainLevelDefinition,
+    getMainlineRouteId,
+    getTutorialLevelDefinition,
+    LevelDefinition,
+    toBoardDefinition,
+} from '../domain/level/LevelDefinition';
+import { findChapterPhaseAcceptance } from '../domain/level/MainlineExperienceCurveAcceptance';
+import {
+    beginMainlineTelemetryAttempt,
+    completeMainlineTelemetryAttempt,
+    getMainlineTelemetryRecord,
+    markMainlineTelemetryHintUsed,
+    markMainlineTelemetryRevealUsed,
+} from '../domain/level/MainlineLevelTelemetry';
 import { getEntryLevelRoute } from '../domain/progression/LaunchFlow';
 import { getRewardedCoinMultiplier, getRewardedReviveLife } from '../domain/progression/CommercialConfig';
+import { setPendingStaminaRecoverIntent } from '../domain/progression/StaminaRecoverFlow';
 import { runRewardedPlacement, trackPlatformEvent } from '../domain/platform/PlatformServices';
 import {
     ActiveLevelRoute,
@@ -65,6 +83,7 @@ import {
     getCanvasTopLeftTouchPoints as getCanvasTopLeftTouchPointsModel,
     isTouchInsideCanvasRect as isTouchInsideCanvasRectModel,
 } from '../shared/TouchHitTest';
+import { ensureDebugProgressionPanel, shouldBlockDebugProgressionPanelGlobalInput } from '../shared/DebugProgressionPanel';
 import { OverlayState } from './LevelTypes';
 import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 
@@ -89,6 +108,15 @@ interface FormalRewardSettlement {
     chapterProgress: string;
 }
 
+interface BoardTierStagePresentation {
+    headerLabel: string;
+    introEyebrow: string;
+    introTitle: string;
+    introBody: string;
+    introCta: string;
+    winEyebrow: string;
+}
+
 interface ChallengeState {
     startedAt: number;
     usedLamp: boolean;
@@ -98,6 +126,7 @@ interface ChallengeState {
 
 type OverlayActionKey =
     | 'tutorial-continue'
+    | 'milestone-continue'
     | 'formal-rewarded'
     | 'formal-next'
     | 'challenge-return'
@@ -138,6 +167,18 @@ const OVERLAY_RUNTIME_LABEL_NAMES = [
     'OverlayFlowerTitleLabel',
     'OverlayFlowerValueLabel',
 ];
+
+const BOARD_TIER_STAGE_PRESENTATIONS: Partial<Record<BoardSizeTier, BoardTierStagePresentation>> = {
+    '6x6': {
+        headerLabel: '6x6 \u82b1\u76d8',
+        introEyebrow: '\u65b0\u9636\u6bb5\u5f00\u542f',
+        introTitle: '6x6 \u82b1\u76d8\u6253\u5f00\u4e86',
+        introBody:
+            '\u76d8\u9762\u66f4\u5f00\u9614\uff0c\u6bcf\u89e3\u51fa\u4e00\u6735\u90fd\u4f1a\u66f4\u6709\u6210\u5c31\u611f\u3002\n\u63a5\u4e0b\u6765\u5148\u7528 3 \u5173\u9002\u5e94\u4e00\u4e0b\u65b0\u7684\u8282\u594f\u3002',
+        introCta: '\u5f00\u59cb\u6311\u6218',
+        winEyebrow: '6x6 \u82b1\u76d8\u901a\u5173',
+    },
+};
 
 @ccclass('LevelSceneRoot')
 export class LevelSceneRoot extends Component {
@@ -226,6 +267,7 @@ export class LevelSceneRoot extends Component {
 
     onLoad(): void {
         this.cacheSceneRefs();
+        ensureDebugProgressionPanel(this.node);
         this.applyRuntimeLayout();
         this.bindInput();
         this.bindDebugHooks();
@@ -238,6 +280,9 @@ export class LevelSceneRoot extends Component {
     }
 
     onDestroy(): void {
+        if (this.currentRoute?.source === 'main' && this.overlayState === 'none' && !this.formalWinPending) {
+            completeMainlineTelemetryAttempt('abandon');
+        }
         this.inputController.dispose();
         this.clearPendingFormalWin();
         this.unbindInput();
@@ -390,8 +435,12 @@ export class LevelSceneRoot extends Component {
             this.positionLabelInCanvas(this.chapterLabel, formalLayout.chapter, canvasWidth, canvasHeight, 0, 0);
             this.positionLabelInCanvas(this.ruleLabel, formalLayout.ruleStrip, canvasWidth, canvasHeight, 0, 0);
             const remainCapsuleWidth = 136 * formalLayout.scale;
+            const lifeCapsuleWidth = 108 * formalLayout.scale;
+            const capsuleGap = 8 * formalLayout.scale;
+            const totalCapsuleWidth = remainCapsuleWidth + lifeCapsuleWidth + capsuleGap;
+            const remainCapsuleX = formalLayout.remain.x + (formalLayout.remain.width - totalCapsuleWidth) / 2;
             const remainTextRect = {
-                x: formalLayout.remain.x + (formalLayout.remain.width - remainCapsuleWidth) / 2 + 38 * formalLayout.scale,
+                x: remainCapsuleX + 38 * formalLayout.scale,
                 y: formalLayout.remain.y,
                 width: 90 * formalLayout.scale,
                 height: formalLayout.remain.height,
@@ -553,6 +602,7 @@ export class LevelSceneRoot extends Component {
                 coins: progress.coins,
                 stamina: progress.stamina,
                 maxStamina: progress.maxStamina,
+                lifeText: `${this.lives}/${progress.maxLives}`,
                 taskSummary: buildDailyTaskSummary(progress),
                 taskTitle: this.currentRoute.source === 'challenge' ? '\u8bd5\u70bc\u8ba1\u65f6' : undefined,
                 taskHeadline:
@@ -644,6 +694,15 @@ export class LevelSceneRoot extends Component {
                 : route.source === 'challenge'
                   ? getChallengeSourceLevel(route) ?? getMainLevelDefinition(route.levelIndex)
                   : getMainLevelDefinition(route.levelIndex);
+        if (route.source === 'main' && this.currentLevel) {
+            const chapter = resolveChapterForLevelIndex(route.levelIndex);
+            beginMainlineTelemetryAttempt({
+                levelId: this.currentLevel.levelId,
+                levelIndex: route.levelIndex,
+                chapterId: chapter?.id ?? 'chapter-01',
+                levelIndexInChapter: getLevelIndexInChapter(route.levelIndex),
+            });
+        }
         this.tutorialFlow = route.source === 'tutorial' ? createTutorialFlow(route.tutorialLevelIndex ?? 0) : null;
         this.challengeState =
             route.source === 'challenge'
@@ -693,19 +752,59 @@ export class LevelSceneRoot extends Component {
             this.playInitialSunReleases();
         }
 
+        this.maybeOpenBoardTierMilestone(route, progress);
         this.refreshBoardAndHud();
     }
 
+    private maybeOpenBoardTierMilestone(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): void {
+        const sizeTier = this.currentLevel?.sizeTier;
+        const stagePresentation = this.getBoardTierStagePresentation(sizeTier);
+        if (route.source !== 'main' || !sizeTier || !stagePresentation) {
+            return;
+        }
+        if (progress.boardTierIntroSeen[sizeTier]) {
+            return;
+        }
+
+        patchProgressionState({
+            boardTierIntroSeen: {
+                ...progress.boardTierIntroSeen,
+                [sizeTier]: true,
+            },
+        });
+        this.overlayState = 'milestone';
+    }
+
+    private getBoardTierStagePresentation(sizeTier: BoardSizeTier | undefined): BoardTierStagePresentation | null {
+        if (!sizeTier) {
+            return null;
+        }
+        return BOARD_TIER_STAGE_PRESENTATIONS[sizeTier] ?? null;
+    }
+
+    private getBoardTierStageHeaderLabel(sizeTier: BoardSizeTier | undefined): string | null {
+        return this.getBoardTierStagePresentation(sizeTier)?.headerLabel ?? null;
+    }
+
     private handleInputTouchStart(event: EventTouch): void {
+        if (shouldBlockDebugProgressionPanelGlobalInput(this.node, event)) {
+            return;
+        }
         this.recordInputDebug('start', event);
         this.inputController.onTouchStart(event);
     }
 
     private handleInputTouchMove(event: EventTouch): void {
+        if (shouldBlockDebugProgressionPanelGlobalInput(this.node, event)) {
+            return;
+        }
         this.inputController.onTouchMove(event);
     }
 
     private handleInputTouchEnd(event: EventTouch): void {
+        if (shouldBlockDebugProgressionPanelGlobalInput(this.node, event)) {
+            return;
+        }
         this.recordInputDebug('end-before', event);
         this.inputController.onTouchEnd(event);
         this.recordInputDebug('end-after', event);
@@ -760,12 +859,25 @@ export class LevelSceneRoot extends Component {
 
     private getDebugState(): Record<string, unknown> {
         const progress = normalizeProgressionState(getProgressionState());
+        const mainlineChapter = resolveChapterForLevelIndex(progress.levelIndex);
+        const levelIndexInChapter = getLevelIndexInChapter(progress.levelIndex);
+        const bucketId = getMainLevelBucketId(progress.levelIndex);
+        const phase = mainlineChapter ? findChapterPhaseAcceptance(mainlineChapter.id, levelIndexInChapter) : null;
+        const telemetry = this.currentLevel ? getMainlineTelemetryRecord(this.currentLevel.levelId) : null;
         return {
             route: this.currentRoute,
             tutorialStep: this.tutorialFlow?.stepId ?? null,
             overlay: this.overlayState,
             formalWinPending: this.formalWinPending,
             message: this.message,
+            curve: {
+                routeId: getMainlineRouteId(mainlineChapter?.id ?? 'chapter-01'),
+                bucketId,
+                chapterId: mainlineChapter?.id ?? null,
+                levelIndexInChapter,
+                phaseId: phase?.phaseId ?? null,
+                phaseBucketMix: phase?.bucketMix ?? [],
+            },
             progression: {
                 levelIndex: progress.levelIndex,
                 currentPage: progress.currentPage,
@@ -784,6 +896,7 @@ export class LevelSceneRoot extends Component {
                 dailyTaskSummary: buildDailyTaskSummary(progress),
                 toolState: buildMainLevelToolState(progress, progress.levelIndex),
             },
+            telemetry,
             challenge: this.challengeState
                 ? {
                       elapsedMs: Math.max(0, Date.now() - this.challengeState.startedAt),
@@ -1256,6 +1369,7 @@ export class LevelSceneRoot extends Component {
         };
         const nextProgress = applyMainLevelSettlement(progress, this.currentLevel, this.levelMistakes);
         setProgressionState(nextProgress);
+        completeMainlineTelemetryAttempt('clear');
         this.sunshine = 0;
         this.pendingGardenGuide = !!(chapter && shouldForceGardenGuide(nextProgress, chapter.id, levelIndexInChapter));
 
@@ -1311,6 +1425,13 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (targetAction === 'milestone-continue') {
+            this.overlayState = 'none';
+            this.refreshHud();
+            this.syncDebugState();
+            return;
+        }
+
         if (targetAction === 'formal-rewarded') {
             this.claimFormalRewardedCoins();
             return;
@@ -1344,12 +1465,18 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (targetAction === 'fail-retry' && this.currentRoute?.source === 'main') {
+            completeMainlineTelemetryAttempt('retry');
+        }
         this.loadCurrentRoute();
     }
 
     private getDefaultOverlayAction(): OverlayActionKey | null {
         if (this.overlayState === 'tutorial-complete') {
             return 'tutorial-continue';
+        }
+        if (this.overlayState === 'milestone') {
+            return 'milestone-continue';
         }
         if (this.overlayState === 'win') {
             return 'formal-next';
@@ -1390,6 +1517,7 @@ export class LevelSceneRoot extends Component {
             patchProgressionState({
                 currentPage: 'garden',
                 gardenGuideLevel5Shown: true,
+                gardenSunBottleGuidePending: true,
             });
             this.pendingGardenGuide = false;
             openHomeScene();
@@ -1398,19 +1526,27 @@ export class LevelSceneRoot extends Component {
 
         const progress = getProgressionState();
         const normalized = normalizeProgressionState(progress);
+        const nextLevelIndex = progress.levelIndex + 1 >= getMainLevelCount() ? 0 : progress.levelIndex + 1;
+        const nextUnlockedLevelCount = Math.max(progress.unlockedLevelCount, Math.min(getMainLevelCount(), progress.levelIndex + 2));
         if (normalized.stamina < MAIN_LEVEL_STAMINA_COST) {
+            setPendingStaminaRecoverIntent({
+                source: 'next-level',
+                resumeLevelIndex: nextLevelIndex,
+                autoOpen: true,
+            });
             patchProgressionState({
                 currentPage: 'home',
+                levelIndex: nextLevelIndex,
+                unlockedLevelCount: nextUnlockedLevelCount,
             });
             openHomeScene();
             return;
         }
 
-        const nextLevelIndex = progress.levelIndex + 1 >= getMainLevelCount() ? 0 : progress.levelIndex + 1;
         patchProgressionState({
             currentPage: 'level',
             levelIndex: nextLevelIndex,
-            unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(getMainLevelCount(), progress.levelIndex + 2)),
+            unlockedLevelCount: nextUnlockedLevelCount,
             stamina: Math.max(0, normalized.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         this.loadCurrentRoute();
@@ -1586,6 +1722,7 @@ export class LevelSceneRoot extends Component {
         patchProgressionState({
             hintStock: Math.max(0, progress.hintStock - 1),
         });
+        markMainlineTelemetryHintUsed();
         if (this.challengeState) {
             this.challengeState.usedLamp = true;
         }
@@ -1625,6 +1762,7 @@ export class LevelSceneRoot extends Component {
         patchProgressionState({
             revealStock: Math.max(0, progress.revealStock - 1),
         });
+        markMainlineTelemetryRevealUsed();
         if (this.challengeState) {
             this.challengeState.usedReveal = true;
         }
@@ -1855,7 +1993,12 @@ export class LevelSceneRoot extends Component {
                 this.currentRoute.source === 'challenge'
                     ? this.challengeState?.summary.groupName ?? '\u6668\u5149\u8bd5\u70bc'
                     : chapter?.name ?? '\u6668\u5149\u5c0f\u9662';
-            const mainHud = buildMainHudText(displayLevelIndex, displayChapterName, remainingFlowers);
+            const mainHud = buildMainHudText(
+                displayLevelIndex,
+                displayChapterName,
+                remainingFlowers,
+                this.getBoardTierStageHeaderLabel(this.currentLevel?.sizeTier),
+            );
             this.headerLabel && (this.headerLabel.string = mainHud.header);
             this.chapterLabel && (this.chapterLabel.string = '');
             this.ruleLabel && (this.ruleLabel.string = '');
@@ -1911,6 +2054,11 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (this.overlayState === 'milestone') {
+            this.drawBoardTierMilestoneOverlay(graphics, width);
+            return;
+        }
+
         if (this.overlayState === 'win') {
             this.drawFormalWinOverlay(graphics, width);
             return;
@@ -1957,8 +2105,110 @@ export class LevelSceneRoot extends Component {
         this.registerOverlayAction('tutorial-continue', '\u8fdb\u5165\u5173\u5361', ctaRect, true);
     }
 
+    private drawBoardTierMilestoneOverlay(graphics: Graphics, width: number): void {
+        const stagePresentation = this.getBoardTierStagePresentation(this.currentLevel?.sizeTier);
+        if (!stagePresentation || !this.currentLevel) {
+            return;
+        }
+
+        const cardWidth = Math.min(width - 72, 520);
+        const cardHeight = 492;
+        const cardX = -cardWidth / 2;
+        const cardY = -cardHeight / 2 + 18;
+        const previewSize = 176;
+        const previewX = -previewSize / 2;
+        const previewY = cardY + 176;
+        const ctaRect = { x: cardX + (cardWidth - 244) / 2, y: cardY + 38, width: 244, height: 56 };
+        this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
+
+        this.setOverlayLabel('OverlayEyebrowLabel', stagePresentation.introEyebrow, -(cardWidth - 86) / 2, cardY + cardHeight - 50, cardWidth - 86, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.setOverlayLabel('OverlayTitleLabel', stagePresentation.introTitle, -(cardWidth - 78) / 2, cardY + cardHeight - 98, cardWidth - 78, 42, 32, 42, true, new Color(78, 62, 48, 255));
+        this.drawBoardTierMilestonePreview(graphics, previewX, previewY, previewSize, this.currentLevel.board.rows, this.currentLevel.board.cols);
+        this.setOverlayLabel('OverlaySecondaryCtaLabel', `${this.currentLevel.board.rows} \u00d7 ${this.currentLevel.board.cols}`, -56, previewY + previewSize + 16, 112, 24, 15, 24, true, new Color(126, 111, 95, 255));
+        this.setOverlayLabel(
+            'OverlayBodyLabel',
+            stagePresentation.introBody,
+            -(cardWidth - 88) / 2,
+            cardY + 120,
+            cardWidth - 88,
+            52,
+            18,
+            28,
+            false,
+            new Color(90, 76, 62, 255),
+        );
+        this.drawOverlayCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, stagePresentation.introCta);
+        this.registerOverlayAction('milestone-continue', stagePresentation.introCta, ctaRect, true);
+    }
+
+    private drawBoardTierMilestonePreview(
+        graphics: Graphics,
+        x: number,
+        y: number,
+        size: number,
+        rows: number,
+        cols: number,
+    ): void {
+        const palette = [
+            new Color(242, 225, 247, 255),
+            new Color(255, 233, 198, 255),
+            new Color(215, 236, 255, 255),
+            new Color(223, 244, 221, 255),
+        ];
+        const shell = new Color(255, 250, 243, 250);
+        const border = new Color(232, 220, 202, 222);
+        graphics.fillColor = shell;
+        graphics.roundRect(x - 10, y - 10, size + 20, size + 20, 30);
+        graphics.fill();
+        graphics.lineWidth = 1.4;
+        graphics.strokeColor = border;
+        graphics.roundRect(x - 10, y - 10, size + 20, size + 20, 30);
+        graphics.stroke();
+
+        const gap = 4;
+        const cellSize = Math.floor((size - gap * (Math.max(cols, 1) - 1)) / Math.max(cols, 1));
+        const gridWidth = cellSize * cols + gap * (cols - 1);
+        const gridHeight = cellSize * rows + gap * (rows - 1);
+        const startX = x + (size - gridWidth) / 2;
+        const startY = y + (size - gridHeight) / 2;
+
+        for (let row = 0; row < rows; row += 1) {
+            for (let col = 0; col < cols; col += 1) {
+                const cellX = startX + col * (cellSize + gap);
+                const cellY = startY + (rows - 1 - row) * (cellSize + gap);
+                const color = palette[(row + col) % palette.length];
+                const isAccent = row === col || row + col === cols - 1;
+                const fill = isAccent
+                    ? new Color(
+                          Math.min(255, color.r + 8),
+                          Math.min(255, color.g + 10),
+                          Math.min(255, color.b + 6),
+                          255,
+                      )
+                    : color;
+                graphics.fillColor = fill;
+                graphics.roundRect(cellX, cellY, cellSize, cellSize, 7);
+                graphics.fill();
+                graphics.lineWidth = 1;
+                graphics.strokeColor = isAccent ? new Color(244, 201, 111, 220) : new Color(226, 216, 201, 196);
+                graphics.roundRect(cellX, cellY, cellSize, cellSize, 7);
+                graphics.stroke();
+
+                if (isAccent) {
+                    graphics.fillColor = new Color(255, 242, 191, 178);
+                    graphics.circle(cellX + cellSize / 2, cellY + cellSize / 2, Math.max(4, cellSize * 0.16));
+                    graphics.fill();
+                }
+            }
+        }
+    }
+
     private drawFormalWinOverlay(graphics: Graphics, width: number): void {
         const settlement = this.formalSettlement ?? this.buildFormalRewardSettlement(getProgressionState().levelIndex);
+        const stagePresentation = this.getBoardTierStagePresentation(this.currentLevel?.sizeTier);
+        const chapterProgress = stagePresentation
+            ? `${settlement.chapterProgress} \u00b7 ${stagePresentation.headerLabel}`
+            : settlement.chapterProgress;
         const cardWidth = Math.min(width - 48, 566);
         const cardHeight = 528;
         const cardX = -cardWidth / 2;
@@ -1973,10 +2223,21 @@ export class LevelSceneRoot extends Component {
         const flowerCenterY = titleY + 128;
         this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
 
-        this.setOverlayLabel('OverlayEyebrowLabel', '\u901a\u5173\u6210\u529f', -(cardWidth - 94) / 2, cardTop - 56, cardWidth - 94, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.setOverlayLabel(
+            'OverlayEyebrowLabel',
+            stagePresentation?.winEyebrow ?? '\u901a\u5173\u6210\u529f',
+            -(cardWidth - 94) / 2,
+            cardTop - 56,
+            cardWidth - 94,
+            24,
+            18,
+            24,
+            true,
+            new Color(141, 128, 111, 255),
+        );
         this.drawOverlayFlower(graphics, 0, flowerCenterY, 168);
         this.setOverlayLabel('OverlayTitleLabel', '\u82b1\u82b1\u627e\u5168\u4e86', -(cardWidth - 80) / 2, titleY, cardWidth - 80, 40, 31, 40, true, new Color(78, 62, 48, 255));
-        this.setOverlayLabel('OverlayBodyLabel', settlement.chapterProgress, -(cardWidth - 108) / 2, bodyY, cardWidth - 108, 24, 17, 24, false, new Color(137, 121, 101, 255));
+        this.setOverlayLabel('OverlayBodyLabel', chapterProgress, -(cardWidth - 108) / 2, bodyY, cardWidth - 108, 24, 17, 24, false, new Color(137, 121, 101, 255));
 
         this.drawRewardSummaryRow(graphics, cardX + 38, rewardY, cardWidth - 76, rewardHeight, [
             { key: 'OverlaySun', title: '\u9633\u5149\u5165\u5e93', value: `+${settlement.sunshine}`, iconColor: new Color(255, 217, 93, 255) },

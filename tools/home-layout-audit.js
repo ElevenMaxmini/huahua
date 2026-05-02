@@ -94,6 +94,10 @@ async function setProgressionState(page, patch) {
             ...base.collectionState.fertilizerStock,
             ...(patchState.collectionState?.fertilizerStock ?? {}),
           },
+          unlockedAtmosphereEffectIds: {
+            ...base.collectionState.unlockedAtmosphereEffectIds,
+            ...(patchState.collectionState?.unlockedAtmosphereEffectIds ?? {}),
+          },
           claimedChests: {
             ...base.collectionState.claimedChests,
             ...(patchState.collectionState?.claimedChests ?? {}),

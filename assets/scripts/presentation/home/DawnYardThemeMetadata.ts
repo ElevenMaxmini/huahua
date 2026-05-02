@@ -102,7 +102,7 @@ export const DAWN_YARD_SLOT_LAYOUT = {
         slotSizePercent: 0.138,
         faceScale: 0.36,
         faceSmile: 0.28,
-        unlockNodeCount: 3,
+        unlockNodeCount: 10,
     },
     'chapter-01-slot-02': {
         slotId: 'chapter-01-slot-02',
@@ -111,7 +111,7 @@ export const DAWN_YARD_SLOT_LAYOUT = {
         slotSizePercent: 0.155,
         faceScale: 0.32,
         faceSmile: 0.62,
-        unlockNodeCount: 5,
+        unlockNodeCount: 13,
     },
 } as const;
 

@@ -99,7 +99,7 @@ export const TERRACE_HOUSE_SLOT_LAYOUT = {
         slotSizePercent: 0.122,
         faceScale: 0.3,
         faceSmile: 0.28,
-        unlockNodeCount: 2,
+        unlockNodeCount: 8,
     },
     'chapter-02-slot-02': {
         slotId: 'chapter-02-slot-02',
@@ -108,7 +108,7 @@ export const TERRACE_HOUSE_SLOT_LAYOUT = {
         slotSizePercent: 0.15,
         faceScale: 0.34,
         faceSmile: 0.55,
-        unlockNodeCount: 4,
+        unlockNodeCount: 13,
     },
 } as const;
 

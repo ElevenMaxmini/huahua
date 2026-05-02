@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "cards": {
+    "dawn-yard-classic": {
+      "cardId": "dawn-yard-classic",
+      "cardName": "街角花店",
+      "assetPath": "garden/theme-cards/dawn-yard-classic",
+      "fileName": "dawn-yard-classic.png",
+      "sourceFileName": "jimeng-2026-04-28-3395-只参考上传图片的手绘插画风格、清透粉彩上色、春日治愈氛围和绘本感，不要延续参考图....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T06:41:12.563Z"
+    },
+    "dawn-yard-gilded": {
+      "cardId": "dawn-yard-gilded",
+      "cardName": "午后甜点屋",
+      "assetPath": "garden/theme-cards/dawn-yard-gilded",
+      "fileName": "dawn-yard-gilded.png",
+      "sourceFileName": "jimeng-2026-04-28-4371-只参考上传图片的手绘插画风格、清透粉彩上色、春日治愈氛围和绘本感，不要延续参考图....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T06:41:55.611Z"
+    },
+    "dawn-yard-sunlit": {
+      "cardId": "dawn-yard-sunlit",
+      "cardName": "爷爷的茶室",
+      "assetPath": "garden/theme-cards/dawn-yard-sunlit",
+      "fileName": "dawn-yard-sunlit.png",
+      "sourceFileName": "jimeng-2026-04-28-5916-只参考上传图片的手绘插画风格、清透粉彩上色、春日治愈氛围和绘本感，不要延续参考图....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T06:42:47.958Z"
+    },
+    "terrace-house-classic": {
+      "cardId": "terrace-house-classic",
+      "cardName": "小镇书屋",
+      "assetPath": "garden/theme-cards/terrace-house-classic",
+      "fileName": "terrace-house-classic.png",
+      "sourceFileName": "jimeng-2026-04-28-6804-只参考上传图片的手绘插画风格、清透粉彩上色、春日治愈氛围和绘本感，不要延续参考图....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T06:43:40.592Z"
+    },
+    "terrace-house-tea": {
+      "cardId": "terrace-house-tea",
+      "cardName": "宝宝玩具屋",
+      "assetPath": "garden/theme-cards/terrace-house-tea",
+      "fileName": "terrace-house-tea.png",
+      "sourceFileName": "",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T08:06:55.945Z"
+    },
+    "terrace-house-glow": {
+      "cardId": "terrace-house-glow",
+      "cardName": "夏日冰激凌",
+      "assetPath": "garden/theme-cards/terrace-house-glow",
+      "fileName": "terrace-house-glow.png",
+      "sourceFileName": "jimeng-2026-04-28-3362-只参考上传图片的手绘插画风格、清透粉彩上色、春日治愈氛围和绘本感，不要延续参考图....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T08:06:30.704Z"
+    },
+    "glass-garden-classic": {
+      "cardId": "glass-garden-classic",
+      "cardName": "湖边的小船",
+      "assetPath": "garden/theme-cards/glass-garden-classic",
+      "fileName": "glass-garden-classic.png",
+      "sourceFileName": "jimeng-2026-04-28-5580-只参考上传图片的美术风格：油画棒和粉蜡笔混合的粗颗粒手绘质感、柔和叠色、松软边缘....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T08:07:43.835Z"
+    },
+    "glass-garden-silver": {
+      "cardId": "glass-garden-silver",
+      "cardName": "春日湖岸",
+      "assetPath": "garden/theme-cards/glass-garden-silver",
+      "fileName": "glass-garden-silver.png",
+      "sourceFileName": "jimeng-2026-04-28-9032-只参考上传图片的美术风格：油画棒和粉蜡笔混合的粗颗粒手绘质感、柔和叠色、松软边缘....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T08:09:15.174Z"
+    },
+    "glass-garden-aurora": {
+      "cardId": "glass-garden-aurora",
+      "cardName": "乡间的绿皮车",
+      "assetPath": "garden/theme-cards/glass-garden-aurora",
+      "fileName": "glass-garden-aurora.png",
+      "sourceFileName": "jimeng-2026-04-28-1819-只参考上传图片的美术风格：油画棒和粉蜡笔混合的粗颗粒手绘质感、柔和叠色、松软边缘....png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-04-28T08:10:02.644Z"
+    }
+  }
+}

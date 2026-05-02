@@ -105,6 +105,10 @@ async function setProgressionState(page, patch) {
             ...base.collectionState.fertilizerStock,
             ...(patchState.collectionState?.fertilizerStock ?? {}),
           },
+          unlockedAtmosphereEffectIds: {
+            ...base.collectionState.unlockedAtmosphereEffectIds,
+            ...(patchState.collectionState?.unlockedAtmosphereEffectIds ?? {}),
+          },
           claimedChests: {
             ...base.collectionState.claimedChests,
             ...(patchState.collectionState?.claimedChests ?? {}),
@@ -239,6 +243,7 @@ async function getHomeSnapshot(page) {
     return {
       scene: scene.name,
       debug: window.__huahuaHomeDebug,
+      homeStatActionRects: component.homeStatActionRects || [],
       canvasSize: {
         width: canvasTransform.contentSize.width,
         height: canvasTransform.contentSize.height,
@@ -508,6 +513,15 @@ async function tapLevelOverlay(page) {
   await sleep(260);
 }
 
+async function clickHeaderStat(page, snapshot, key) {
+  const statRect = (snapshot.homeStatActionRects || []).find((entry) => entry.key === key) || null;
+  assertCondition(statRect, `Expected header stat rect for ${key}`, snapshot.debug);
+  const parentRect = snapshot.rects.currency;
+  assertCondition(parentRect, 'Currency rect should exist for header stat interaction', snapshot.rects);
+  await clickCanvasPoint(page, snapshot, rectCenter(toCanvasRect(parentRect, statRect.rect)));
+  await sleep(260);
+}
+
 async function waitForLevelOverlay(page, overlayName) {
   await page.waitForFunction(
     (name) => window.__huahuaLevelDebug?.overlay === name,
@@ -639,8 +653,7 @@ async function main() {
       await saveCanvasScreenshot(page, screenshotPath);
 
       assertCondition(snapshotAfter.scene === 'Home', 'Home low stamina click should stay in Home scene', snapshotAfter);
-      assertCondition(snapshotAfter.debug.overlayKind === 'status', 'Home low stamina should open status overlay', snapshotAfter.debug);
-      assertCondition(snapshotAfter.debug.overlayText.includes('体力不足'), 'Status overlay should mention stamina shortage', snapshotAfter.debug);
+      assertCondition(snapshotAfter.debug.overlayKind === 'staminaRecover', 'Home low stamina should open stamina recover overlay', snapshotAfter.debug);
       assertCondition(progression.stamina === 2, 'Low stamina flow should not consume stamina', progression);
 
       return {
@@ -648,6 +661,73 @@ async function main() {
         overlayKind: snapshotAfter.debug.overlayKind,
         overlayText: snapshotAfter.debug.overlayText,
         stamina: progression.stamina,
+      };
+    });
+
+    await runScenario(results, 'home_stamina_pill_opens_recover_overlay', async () => {
+      await openHome(page, {
+        stamina: 18,
+        coins: 16,
+        totalSunshine: 12,
+        lifetimeSunshine: 12,
+        levelIndex: 2,
+        unlockedLevelCount: 3,
+      });
+      const snapshotBefore = await getHomeSnapshot(page);
+      await clickHeaderStat(page, snapshotBefore, 'stamina');
+      const snapshotAfter = await getHomeSnapshot(page);
+      const progression = await readProgressionState(page);
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-stamina-pill-overlay.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      assertCondition(snapshotAfter.scene === 'Home', 'Stamina pill tap should stay in Home scene', snapshotAfter);
+      assertCondition(snapshotAfter.debug.overlayKind === 'staminaRecover', 'Stamina pill tap should open stamina recover overlay', snapshotAfter.debug);
+      assertCondition(progression.stamina === 18, 'Opening stamina recover from the pill should not change stamina immediately', progression);
+
+      return {
+        screenshotPath,
+        overlayKind: snapshotAfter.debug.overlayKind,
+        currentPage: snapshotAfter.debug.currentPage,
+        stamina: progression.stamina,
+      };
+    });
+
+    await runScenario(results, 'home_low_stamina_recover_enters_level', async () => {
+      await openHome(page, {
+        stamina: 2,
+        coins: 20,
+        totalSunshine: 8,
+        lifetimeSunshine: 8,
+        levelIndex: 0,
+        unlockedLevelCount: 1,
+      });
+      const snapshotBefore = await getHomeSnapshot(page);
+      await mutateHomeComponent(page, 'handlePrimaryActionTap');
+      await sleep(350);
+      const overlaySnapshot = await getHomeSnapshot(page);
+      assertCondition(overlaySnapshot.debug.overlayKind === 'staminaRecover', 'Low stamina start-level flow should show recover overlay before recovery', overlaySnapshot.debug);
+
+      await mutateHomeComponent(page, 'recoverStaminaAndMaybeStartLevel');
+      await page.waitForFunction(() => window.cc?.director?.getScene?.()?.name === 'Level' && typeof window.__huahuaLevelDebug !== 'undefined', null, { timeout: 10000 });
+      await sleep(350);
+      const levelSnapshot = await getLevelSnapshot(page);
+      const progression = await readProgressionState(page);
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-low-stamina-recover-enters-level.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      assertCondition(levelSnapshot.scene === 'Level', 'Recovering stamina for start-level should enter Level scene', levelSnapshot);
+      assertCondition(progression.currentPage === 'level', 'Recovering stamina for start-level should persist level currentPage', progression);
+      assertCondition(progression.stamina === 5, 'Recovering 6 stamina then entering level should leave 5 stamina', progression);
+
+      return {
+        screenshotPath,
+        beforeOverlay: snapshotBefore.debug.overlayKind,
+        afterOverlay: overlaySnapshot.debug.overlayKind,
+        progression: {
+          currentPage: progression.currentPage,
+          stamina: progression.stamina,
+          levelIndex: progression.levelIndex,
+        },
       };
     });
 
@@ -1125,58 +1205,24 @@ async function main() {
       await sleep(220);
       const codexSnapshot = await getHomeSnapshot(page);
       assertCondition(codexSnapshot.debug.currentPage === 'codex', 'Codex shortcut should switch to codex page', codexSnapshot.debug);
-      assertCondition(codexSnapshot.debug.runtime.titleText === '\u82b1\u79cd\u56fe\u9274', 'Codex page should update title', codexSnapshot.debug.runtime);
+      assertCondition(codexSnapshot.debug.runtime.titleText === '\u56fe\u9274', 'Codex page should update title', codexSnapshot.debug.runtime);
       assertCondition(
-        codexSnapshot.debug.runtime.codex?.activeTab === 'flower' &&
-          codexSnapshot.debug.runtime.levelRailText.includes('\u82b1\u79cd\u5217\u8868') &&
-          (codexSnapshot.debug.runtime.rewardPreviewText.includes('\u8bd5\u70bc\u5165\u53e3') ||
-            codexSnapshot.debug.runtime.rewardPreviewText.includes('\u82b1\u79cd\u793c\u76d2')) &&
-          codexSnapshot.debug.runtime.hintText.includes('\u8bd5\u70bc\u5165\u53e3'),
-        'Codex page should expose a complete flower-codex structure',
+        codexSnapshot.debug.runtime.codex?.activeTab === 'garden' &&
+          codexSnapshot.debug.runtime.levelRailText.includes('\u4e3b\u9898\u5361\u5217\u8868') &&
+          codexSnapshot.debug.runtime.rewardPreviewText.includes('\u5f53\u524d\u70b9\u4eae') &&
+          codexSnapshot.debug.runtime.hintText.includes('\u62bd\u53d6\u4e0e\u5361\u5323'),
+        'Codex page should expose the current theme-codex structure',
         codexSnapshot.debug.runtime,
       );
-
-      const gardenCodexTab = (codexSnapshot.debug.codexTabRects || []).find((tab) => tab.key === 'garden');
-      assertCondition(gardenCodexTab, 'Codex should expose a garden-codex tab', codexSnapshot.debug.codexTabRects);
-      await clickCanvasPoint(page, codexSnapshot, rectCenter(toCanvasRect(codexSnapshot.rects.hero, gardenCodexTab.rect)));
-      await sleep(260);
-
-      const gardenCodexSnapshot = await getHomeSnapshot(page);
-      assertCondition(gardenCodexSnapshot.debug.currentPage === 'codex', 'Garden codex tab should keep the codex shell open', gardenCodexSnapshot.debug);
-      assertCondition(
-        gardenCodexSnapshot.debug.runtime.titleText === '\u82b1\u56ed\u56fe\u9274' &&
-          gardenCodexSnapshot.debug.runtime.codex?.activeTab === 'garden' &&
-          gardenCodexSnapshot.debug.runtime.levelRailText.includes('\u4e3b\u9898\u5217\u8868') &&
-          gardenCodexSnapshot.debug.runtime.hintText.includes('\u770b\u5168\u666f'),
-        'Codex should expose a separate garden-codex structure with showcase access',
-        gardenCodexSnapshot.debug.runtime,
-      );
-
-      await clickCanvasPoint(page, gardenCodexSnapshot, rectCenter(gardenCodexSnapshot.rects.hint));
-      await sleep(300);
-      const showcaseSnapshot = await getHomeSnapshot(page);
-      assertCondition(showcaseSnapshot.debug.currentPage === 'showcase', 'Garden codex hint card should open showcase page', showcaseSnapshot.debug);
-      assertCondition(showcaseSnapshot.debug.showcaseReturnPage === 'codex', 'Showcase page should remember codex as return page', showcaseSnapshot.debug);
-
-      await clickCanvasPoint(page, showcaseSnapshot, rectCenter(showcaseSnapshot.rects.primary));
-      await sleep(300);
-      const backToCodex = await getHomeSnapshot(page);
-      assertCondition(backToCodex.debug.currentPage === 'codex', 'Showcase primary action should return to codex', backToCodex.debug);
-
-      await clickCanvasPoint(page, backToCodex, rectCenter(backToCodex.rects.primary));
+      await mutateHomeComponent(page, 'handlePrimaryActionTap');
       await sleep(350);
-      const inventorySnapshot = await getHomeSnapshot(page);
-      assertCondition(inventorySnapshot.debug.currentPage === 'inventory', 'Garden codex primary action should route to inventory/planting flow', inventorySnapshot.debug);
+      const gardenSnapshot = await getHomeSnapshot(page);
+      assertCondition(gardenSnapshot.debug.currentPage === 'garden', 'Codex primary action should route to the garden page', gardenSnapshot.debug);
       assertCondition(
-        inventorySnapshot.debug.runtime.titleText === '\u79cd\u82b1',
-        'Garden codex primary action should enter the plant flow',
-        inventorySnapshot.debug.runtime,
+        gardenSnapshot.debug.runtime.titleText === '\u82b1\u623f',
+        'Codex primary action should enter the flowerhouse page',
+        gardenSnapshot.debug.runtime,
       );
-
-      await clickCanvasPoint(page, inventorySnapshot, rectCenter(inventorySnapshot.rects.hint));
-      await sleep(300);
-      const backToGardenCodex = await getHomeSnapshot(page);
-      assertCondition(backToGardenCodex.debug.currentPage === 'codex', 'Inventory hint action should return to the codex entry page', backToGardenCodex.debug);
 
       const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-page-mode-navigation.png');
       await saveCanvasScreenshot(page, screenshotPath);
@@ -1184,9 +1230,7 @@ async function main() {
       return {
         screenshotPath,
         codexPage: codexSnapshot.debug.runtime,
-        gardenCodexPage: gardenCodexSnapshot.debug.runtime,
-        showcasePage: showcaseSnapshot.debug.runtime,
-        inventoryPage: inventorySnapshot.debug.runtime,
+        gardenPage: gardenSnapshot.debug.runtime,
       };
     });
 
@@ -1233,20 +1277,19 @@ async function main() {
       await sleep(180);
 
       const refreshTextBefore = leaderboardSnapshot.debug.runtime.hintText;
-      await clickCanvasPoint(page, leaderboardSnapshot, rectCenter(leaderboardSnapshot.rects.primary));
+      await mutateHomeComponent(page, 'refreshLeaderboardPage');
       await sleep(300);
       const refreshedSnapshot = await getHomeSnapshot(page);
       assertCondition(refreshedSnapshot.debug.currentPage === 'leaderboard', 'Leaderboard primary action should refresh in place', refreshedSnapshot.debug);
-      assertCondition(refreshedSnapshot.debug.overlayKind === 'status', 'Refreshing leaderboard should show a status overlay', refreshedSnapshot.debug);
       assertCondition(
         refreshedSnapshot.debug.runtime.leaderboard?.refreshCount === 1,
         'Refreshing leaderboard should increment refresh count',
         refreshedSnapshot.debug.runtime.leaderboard,
       );
       assertCondition(
-        refreshedSnapshot.debug.runtime.hintText !== refreshTextBefore || refreshedSnapshot.debug.overlayText.includes('\u699c\u5355\u5df2\u5237\u65b0'),
-        'Refreshing leaderboard should update the leaderboard state or confirmation copy',
-        refreshedSnapshot.debug,
+        refreshedSnapshot.debug.runtime.hintText !== refreshTextBefore,
+        'Refreshing leaderboard should update the leaderboard state copy',
+        refreshedSnapshot.debug.runtime,
       );
 
       await mutateHomeComponent(page, 'handleLevelRailTap');
@@ -1264,31 +1307,60 @@ async function main() {
       };
     });
 
-    await runScenario(results, 'garden_inventory_route_and_slot_placement', async () => {
+    await runScenario(results, 'garden_reward_card_cycles_atmosphere_slot', async () => {
       await openHome(page, {
         currentPage: 'garden',
         stamina: 24,
         coins: 18,
-        totalSunshine: 36,
+        totalSunshine: 80,
         lifetimeSunshine: 60,
         levelIndex: 14,
         unlockedLevelCount: 16,
         gardenLevel: 3,
         flowerhouseState: {
           selectedIndex: 0,
+          progressVersion: 6,
           progress: {
-            'dawn-yard': 4,
+            'dawn-yard': 15,
+          },
+          themeProgress: {
+            'dawn-yard': {
+              unlockedBatchCount: 15,
+              lastUnlockedBatchId: 'dawn-yard-batch-15',
+            },
+          },
+          themeCardProgress: {
+            'dawn-yard-classic': {
+              unlockedBatchCount: 15,
+              lastUnlockedBatchId: 'dawn-yard-batch-15',
+            },
+          },
+          currentLightingThemeCardIds: {
+            'dawn-yard': 'dawn-yard-classic',
+          },
+          discoveredThemeIds: {
+            'dawn-yard': true,
+          },
+          purchasedThemeIds: {
+            'dawn-yard': true,
+          },
+          discoveredThemeCardIds: {
+            'dawn-yard-classic': true,
+          },
+          purchasedThemeCardIds: {
+            'dawn-yard-classic': true,
           },
           slotPlacements: {
             'dawn-yard': {
-              'chapter-01-slot-01': '',
+              'chapter-01-slot-01': null,
             },
           },
+          selectedThemeCardId: 'dawn-yard-classic',
         },
         collectionState: {
-          ownedFlowers: {
-            'sunbloom-mini': 1,
-            'rose-sunrise': 1,
+          unlockedAtmosphereEffectIds: {
+            'effect-pollen-soft': true,
+            'effect-sun-motes': true,
           },
         },
       });
@@ -1296,18 +1368,12 @@ async function main() {
       const gardenSnapshot = await getHomeSnapshot(page);
       await clickCanvasPoint(page, gardenSnapshot, rectCenter(gardenSnapshot.rects.reward));
       await sleep(300);
-      const inventorySnapshot = await getHomeSnapshot(page);
-      assertCondition(inventorySnapshot.debug.currentPage === 'inventory', 'Garden reward card should open inventory page', inventorySnapshot.debug);
-      assertCondition(inventorySnapshot.debug.runtime.titleText === '种花', 'Inventory page should update title', inventorySnapshot.debug.runtime);
-
-      await clickCanvasPoint(page, inventorySnapshot, rectCenter(inventorySnapshot.rects.primary));
-      await sleep(320);
-      const gardenAfterPlace = await getHomeSnapshot(page);
+      const gardenAfterCycle = await getHomeSnapshot(page);
       const progressionAfter = await readProgressionState(page);
-      assertCondition(gardenAfterPlace.debug.currentPage === 'garden', 'Placing flower should return to garden page', gardenAfterPlace.debug);
+      assertCondition(gardenAfterCycle.debug.currentPage === 'garden', 'Garden reward card should stay on the garden page', gardenAfterCycle.debug);
       assertCondition(
-        progressionAfter.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'],
-        'Placing flower should persist into slot placements',
+        progressionAfter.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] === 'effect-pollen-soft',
+        'Garden reward card should cycle the first owned compatible atmosphere effect into the slot',
         progressionAfter.flowerhouseState,
       );
 
@@ -1316,8 +1382,9 @@ async function main() {
 
       return {
         screenshotPath,
-        inventoryPage: inventorySnapshot.debug.runtime,
         slotPlacements: progressionAfter.flowerhouseState.slotPlacements,
+        overlayKind: gardenAfterCycle.debug.overlayKind,
+        overlayText: gardenAfterCycle.debug.overlayText,
       };
     });
 
@@ -1332,13 +1399,16 @@ async function main() {
       });
 
       const lockedHome = await getHomeSnapshot(page);
-      const challengeTabLocked = findTabRect(lockedHome, 'challenge');
-      assertCondition(challengeTabLocked, 'Challenge tab rect should exist', lockedHome.tabs);
-      await clickCanvasPoint(page, lockedHome, rectCenter(toCanvasRect(lockedHome.rects.tabs, challengeTabLocked.rect)));
+      await mutateHomeComponent(page, 'openPage', ['challenge']);
       await sleep(300);
       const lockedAfterTap = await getHomeSnapshot(page);
-      assertCondition(lockedAfterTap.debug.currentPage === 'home', 'Locked challenge tab should stay on home page', lockedAfterTap.debug);
-      assertCondition(lockedAfterTap.debug.overlayKind === 'challenge', 'Locked challenge tab should show challenge overlay', lockedAfterTap.debug);
+      assertCondition(lockedAfterTap.debug.currentPage === 'challenge', 'Locked challenge tab should still enter the challenge shell', lockedAfterTap.debug);
+      assertCondition(
+        lockedAfterTap.debug.runtime.titleText === '\u8bd5\u70bc' &&
+          lockedAfterTap.debug.runtime.challenge.unlocked === false,
+        'Locked challenge tab should open the locked challenge page state',
+        lockedAfterTap.debug.runtime,
+      );
 
       await openHome(page, {
         stamina: 24,
@@ -1366,7 +1436,7 @@ async function main() {
       const unlockedHome = await getHomeSnapshot(page);
       const challengeTab = findTabRect(unlockedHome, 'challenge');
       assertCondition(challengeTab, 'Unlocked challenge tab rect should exist', unlockedHome.tabs);
-      await clickCanvasPoint(page, unlockedHome, rectCenter(toCanvasRect(unlockedHome.rects.tabs, challengeTab.rect)));
+      await mutateHomeComponent(page, 'openPage', ['challenge']);
       await sleep(350);
       const challengeSnapshot = await getHomeSnapshot(page);
 
@@ -1380,9 +1450,16 @@ async function main() {
       assertCondition(
         challengeSnapshot.debug.runtime.challengeChest?.chestId === 'seed-common-01' &&
           challengeSnapshot.debug.runtime.challengeChest?.status === 'claimable' &&
-          challengeSnapshot.debug.runtime.challengeChest?.rewardSummary?.itemType === 'flower_seed' &&
-          challengeSnapshot.debug.runtime.rewardPreviewText.includes('x1'),
+          challengeSnapshot.debug.runtime.challengeChest?.rewardSummary?.itemType === 'atmosphere_effect' &&
+          challengeSnapshot.debug.runtime.rewardPreviewText.includes('解锁特效'),
         'Challenge page should show current claimable chest state',
+        challengeSnapshot.debug.runtime,
+      );
+
+      assertCondition(
+        challengeSnapshot.debug.runtime.heroProgressText.includes('\u6c1b\u56f4') &&
+          !challengeSnapshot.debug.runtime.heroProgressText.includes('\u793c\u76d2'),
+        'Challenge page progress copy should use atmosphere wording instead of old gift-box wording',
         challengeSnapshot.debug.runtime,
       );
 
@@ -1396,7 +1473,7 @@ async function main() {
       };
     });
 
-    await runScenario(results, 'challenge_seed_claim_routes_to_codex', async () => {
+    await runScenario(results, 'challenge_claim_unlocks_atmosphere_effects', async () => {
       await openHome(page, {
         currentPage: 'challenge',
         stamina: 24,
@@ -1413,126 +1490,212 @@ async function main() {
               levelResults: {
                 'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
               },
-            },
-          },
-          seedPouches: {
-            'seed-common-01': {
-              activatedAt: 1,
-              unlockAt: 1,
             },
           },
         },
       });
 
       const challengeSnapshot = await getHomeSnapshot(page);
-      assertCondition(challengeSnapshot.debug.runtime.challengeChest?.status === 'ready', 'Challenge chest should be ready to claim', challengeSnapshot.debug.runtime);
+      assertCondition(challengeSnapshot.debug.runtime.challengeChest?.status === 'claimable', 'Challenge chest should be claimable', challengeSnapshot.debug.runtime);
 
       await clickCanvasPoint(page, challengeSnapshot, rectCenter(challengeSnapshot.rects.reward));
       await sleep(320);
-      const codexSnapshot = await getHomeSnapshot(page);
       const progressionAfter = await readProgressionState(page);
-      assertCondition(codexSnapshot.debug.currentPage === 'codex', 'Claiming flower seed should route to codex page', codexSnapshot.debug);
       assertCondition(
-        progressionAfter.collectionState.ownedFlowers['sunbloom-mini'] === 1,
-        'Claiming flower seed should grant the flower into collection state',
+        progressionAfter.collectionState.unlockedAtmosphereEffectIds['effect-pollen-soft'] === true &&
+          progressionAfter.collectionState.unlockedAtmosphereEffectIds['effect-sun-motes'] === true,
+        'Claiming challenge reward should unlock the first atmosphere effect pack',
         progressionAfter.collectionState,
       );
 
-      const screenshotPath = path.resolve(OUTPUT_ROOT, 'challenge-seed-claim-routes-to-codex.png');
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'challenge-claim-unlocks-atmosphere-effects.png');
       await saveCanvasScreenshot(page, screenshotPath);
 
       return {
         screenshotPath,
-        codexPage: codexSnapshot.debug.runtime,
-        ownedFlowers: progressionAfter.collectionState.ownedFlowers,
+        unlockedEffects: progressionAfter.collectionState.unlockedAtmosphereEffectIds,
       };
     });
 
-    await runScenario(results, 'codex_seed_pouch_activation_and_claim', async () => {
+    await runScenario(results, 'garden_slot_respects_unlocked_atmosphere_effects', async () => {
       await openHome(page, {
-        currentPage: 'challenge',
+        currentPage: 'garden',
         stamina: 24,
         coins: 18,
-        totalSunshine: 28,
+        totalSunshine: 80,
         lifetimeSunshine: 44,
-        levelIndex: 14,
+        levelIndex: 5,
         unlockedLevelCount: 16,
-        challengeMenuGroupId: 'challenge-ch01',
-        collectionState: {
-          challengeProgress: {
-            'challenge-ch01': {
-              stars: 10,
-              claimedChestIds: {},
-              levelResults: {
-                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
-                'challenge-ch01-02': { stars: 2, usedLamp: true, usedReveal: false, completedAt: 2 },
-                'challenge-ch01-03': { stars: 2, usedLamp: false, usedReveal: false, completedAt: 3 },
-                'challenge-ch01-04': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 4 },
-              },
+        flowerhouseState: {
+          selectedIndex: 0,
+          progressVersion: 6,
+          progress: {
+            'dawn-yard': 15,
+          },
+          themeProgress: {
+            'dawn-yard': {
+              unlockedBatchCount: 15,
+              lastUnlockedBatchId: 'dawn-yard-batch-15',
             },
+          },
+          themeCardProgress: {
+            'dawn-yard-classic': {
+              unlockedBatchCount: 15,
+              lastUnlockedBatchId: 'dawn-yard-batch-15',
+            },
+          },
+          slotPlacements: {
+            'dawn-yard': {
+              'chapter-01-slot-01': null,
+              'chapter-01-slot-02': null,
+            },
+          },
+          currentLightingThemeCardIds: {
+            'dawn-yard': 'dawn-yard-classic',
+          },
+          discoveredThemeIds: {
+            'dawn-yard': true,
+          },
+          purchasedThemeIds: {
+            'dawn-yard': true,
+          },
+          discoveredThemeCardIds: {
+            'dawn-yard-classic': true,
+          },
+          purchasedThemeCardIds: {
+            'dawn-yard-classic': true,
+          },
+          themeUnlockQueue: [],
+          lastDrawnThemeId: null,
+          lastDrawnThemeCardId: null,
+          selectedThemeCardId: 'dawn-yard-classic',
+          themeFragments: 0,
+          claimedCompleteStaminaThemeCardIds: {},
+        },
+        collectionState: {
+          unlockedAtmosphereEffectIds: {
+            'effect-pollen-soft': true,
+            'effect-sun-motes': true,
           },
         },
       });
 
-      await mutateHomeComponent(page, 'handleRewardTap');
-      await sleep(300);
-      const activatedState = await readProgressionState(page);
-      const activatedShot = path.resolve(OUTPUT_ROOT, 'codex-seed-pouch-activated.png');
-      await saveCanvasScreenshot(page, activatedShot);
-      const activatedRecord = activatedState.collectionState.seedPouches['seed-common-01'];
-      assertCondition(activatedRecord?.activatedAt > 0, 'Challenge reward tap should activate the featured seed pouch', activatedState.collectionState.seedPouches);
-      assertCondition(activatedRecord?.unlockAt > activatedRecord?.activatedAt, 'Seed pouch activation should set unlock countdown', activatedRecord);
+      const gardenBefore = await getHomeSnapshot(page);
+      assertCondition(gardenBefore.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('花粉') || gardenBefore.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('未启用'), 'Garden slot should show the effect-capable state', gardenBefore.debug.runtime.gardenPage.slotSummaries);
 
-      await openHome(page, {
-        currentPage: 'codex',
-        stamina: 24,
-        coins: 18,
-        totalSunshine: 28,
-        lifetimeSunshine: 44,
-        levelIndex: 14,
-        unlockedLevelCount: 16,
-        challengeMenuGroupId: 'challenge-ch01',
-        collectionState: {
-          challengeProgress: {
-            'challenge-ch01': {
-              stars: 10,
-              claimedChestIds: {},
-              levelResults: {
-                'challenge-ch01-01': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 1 },
-                'challenge-ch01-02': { stars: 2, usedLamp: true, usedReveal: false, completedAt: 2 },
-                'challenge-ch01-03': { stars: 2, usedLamp: false, usedReveal: false, completedAt: 3 },
-                'challenge-ch01-04': { stars: 3, usedLamp: false, usedReveal: false, completedAt: 4 },
-              },
-            },
-          },
-          seedPouches: {
-            'seed-common-01': {
-              activatedAt: 1,
-              unlockAt: 2,
-            },
-          },
-        },
-      });
+      await mutateHomeComponent(page, 'cycleGardenAtmosphereSlot', ['chapter-01-slot-01']);
+      await sleep(250);
+      const afterFirstCycle = await readProgressionState(page);
+      assertCondition(
+        afterFirstCycle.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] === 'effect-pollen-soft',
+        'First cycle should equip the first owned compatible effect',
+        afterFirstCycle.flowerhouseState.slotPlacements,
+      );
 
-      await mutateHomeComponent(page, 'handleRewardTap');
-      await sleep(300);
-      const claimedState = await readProgressionState(page);
-      const codexSnapshot = await getHomeSnapshot(page);
-      const claimedShot = path.resolve(OUTPUT_ROOT, 'codex-seed-pouch-claimed.png');
-      await saveCanvasScreenshot(page, claimedShot);
-
-      assertCondition(claimedState.collectionState.claimedChests['seed-common-01'] === true, 'Codex reward tap should mark seed chest claimed when ready', claimedState.collectionState);
-      assertCondition((claimedState.collectionState.ownedFlowers['sunbloom-mini'] ?? 0) >= 1, 'Claiming seed pouch should grant flower seed inventory', claimedState.collectionState.ownedFlowers);
-      assertCondition(codexSnapshot.debug.overlayKind === 'reward', 'Claiming seed pouch should show reward overlay', codexSnapshot.debug);
+      await mutateHomeComponent(page, 'cycleGardenAtmosphereSlot', ['chapter-01-slot-01']);
+      await sleep(250);
+      const afterSecondCycle = await readProgressionState(page);
+      assertCondition(
+        afterSecondCycle.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] === null,
+        'Second cycle should clear the slot when no further owned compatible effect exists',
+        afterSecondCycle.flowerhouseState.slotPlacements,
+      );
 
       return {
-        activatedShot,
-        claimedShot,
-        activatedRecord,
-        claimed: {
-          claimedChest: claimedState.collectionState.claimedChests['seed-common-01'],
-          ownedFlower: claimedState.collectionState.ownedFlowers['sunbloom-mini'] ?? 0,
+        firstPlacement: afterFirstCycle.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] ?? null,
+        secondPlacement: afterSecondCycle.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] ?? null,
+      };
+    });
+
+    await runScenario(results, 'garden_slot_without_owned_effect_shows_trial_hint', async () => {
+      await openHome(page, {
+        currentPage: 'garden',
+        stamina: 24,
+        coins: 18,
+        totalSunshine: 80,
+        lifetimeSunshine: 44,
+        levelIndex: 5,
+        unlockedLevelCount: 16,
+        flowerhouseState: {
+          selectedIndex: 0,
+          progressVersion: 6,
+          progress: {
+            'dawn-yard': 15,
+          },
+          themeProgress: {
+            'dawn-yard': {
+              unlockedBatchCount: 15,
+              lastUnlockedBatchId: 'dawn-yard-batch-15',
+            },
+          },
+          themeCardProgress: {
+            'dawn-yard-classic': {
+              unlockedBatchCount: 15,
+              lastUnlockedBatchId: 'dawn-yard-batch-15',
+            },
+          },
+          slotPlacements: {
+            'dawn-yard': {
+              'chapter-01-slot-01': null,
+              'chapter-01-slot-02': null,
+            },
+          },
+          currentLightingThemeCardIds: {
+            'dawn-yard': 'dawn-yard-classic',
+          },
+          discoveredThemeIds: {
+            'dawn-yard': true,
+          },
+          purchasedThemeIds: {
+            'dawn-yard': true,
+          },
+          discoveredThemeCardIds: {
+            'dawn-yard-classic': true,
+          },
+          purchasedThemeCardIds: {
+            'dawn-yard-classic': true,
+          },
+          themeUnlockQueue: [],
+          lastDrawnThemeId: null,
+          lastDrawnThemeCardId: null,
+          selectedThemeCardId: 'dawn-yard-classic',
+          themeFragments: 0,
+          claimedCompleteStaminaThemeCardIds: {},
         },
+        collectionState: {
+          unlockedAtmosphereEffectIds: {},
+        },
+      });
+
+      const before = await getHomeSnapshot(page);
+      assertCondition(before.debug.runtime.gardenPage.slotSummaries[0]?.unlocked === true, 'Garden slot should already be unlocked', before.debug.runtime.gardenPage.slotSummaries);
+      assertCondition(
+        before.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('试炼') || before.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('特效'),
+        'Unlocked slot without owned effects should expose the trial/effect hint state',
+        before.debug.runtime.gardenPage.slotSummaries,
+      );
+
+      await mutateHomeComponent(page, 'cycleGardenAtmosphereSlot', ['chapter-01-slot-01']);
+      await sleep(260);
+      const after = await getHomeSnapshot(page);
+      const progressionAfter = await readProgressionState(page);
+
+      assertCondition(after.debug.overlayKind === 'gardenToast', 'Tapping an unlocked slot without owned effects should show a garden toast', after.debug);
+      assertCondition(
+        (after.debug.overlayText || '').includes('先去试炼解锁氛围特效'),
+        'Garden toast should point the player to challenge/trial effect unlocks',
+        after.debug,
+      );
+      assertCondition(
+        progressionAfter.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] === null,
+        'Slot should remain empty when no owned compatible effect exists',
+        progressionAfter.flowerhouseState.slotPlacements,
+      );
+
+      return {
+        overlayKind: after.debug.overlayKind,
+        overlayText: after.debug.overlayText,
+        placement: progressionAfter.flowerhouseState.slotPlacements['dawn-yard']?.['chapter-01-slot-01'] ?? null,
       };
     });
 

@@ -6,6 +6,13 @@ const { chromium } = require('playwright');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const OUTPUT_ROOT = path.resolve(PROJECT_ROOT, 'output', 'codex-captures');
 const PREVIEW_URL = 'http://127.0.0.1:7456';
+const PROGRESSION_STORAGE_KEY = 'huahua.progression.v2';
+const COCOS_EDITOR_STORAGE_DIR = path.resolve(
+  process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming'),
+  'CocosCreator',
+  'Local Storage',
+  'leveldb',
+);
 
 function ensureDir(dirPath) {
   fs.mkdirSync(dirPath, { recursive: true });
@@ -13,6 +20,89 @@ function ensureDir(dirPath) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function tryExtractJsonObject(text, startIndex) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = startIndex; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (char === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '{') {
+      depth += 1;
+      continue;
+    }
+    if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(startIndex, index + 1);
+      }
+    }
+  }
+  return null;
+}
+
+function loadLatestEditorProgressionState() {
+  if (!fs.existsSync(COCOS_EDITOR_STORAGE_DIR)) {
+    return null;
+  }
+
+  const candidates = fs
+    .readdirSync(COCOS_EDITOR_STORAGE_DIR)
+    .filter((name) => /\.(log|ldb)$/i.test(name))
+    .map((name) => {
+      const fullPath = path.join(COCOS_EDITOR_STORAGE_DIR, name);
+      return {
+        fullPath,
+        mtimeMs: fs.statSync(fullPath).mtimeMs,
+      };
+    })
+    .sort((left, right) => left.mtimeMs - right.mtimeMs);
+
+  let latest = null;
+  for (const file of candidates) {
+    const text = fs.readFileSync(file.fullPath, 'latin1');
+    let offset = 0;
+    while (offset < text.length) {
+      const keyIndex = text.indexOf(PROGRESSION_STORAGE_KEY, offset);
+      if (keyIndex === -1) {
+        break;
+      }
+      const jsonStart = text.indexOf('{', keyIndex + PROGRESSION_STORAGE_KEY.length);
+      if (jsonStart === -1) {
+        break;
+      }
+      const jsonText = tryExtractJsonObject(text, jsonStart);
+      if (jsonText) {
+        try {
+          latest = JSON.parse(jsonText);
+        } catch {
+          // Ignore malformed historical records and continue scanning.
+        }
+      }
+      offset = jsonStart + 1;
+    }
+  }
+  return latest;
 }
 
 function projectModuleUrl(relativePath) {
@@ -25,16 +115,17 @@ const MODULE_URLS = {
   sceneFlow: projectModuleUrl('assets/scripts/app/SceneFlow.ts'),
 };
 
-async function switchToGardenAndSnapshot(page) {
-  return page.evaluate(async ({ urls }) => {
+async function switchToGardenAndSnapshot(page, editorState) {
+  return page.evaluate(async ({ urls, seededState }) => {
     const progressionState = await System.import(urls.progressionState);
     const progressionSystems = await System.import(urls.progressionSystems);
     const original = progressionState.getProgressionState();
+    const baseState = seededState || original;
     const next = progressionSystems.normalizeProgressionState({
-      ...original,
+      ...baseState,
       currentPage: 'garden',
       tutorialProgress: {
-        ...original.tutorialProgress,
+        ...baseState.tutorialProgress,
         completed: true,
         skipped: true,
         level2Seen: true,
@@ -42,7 +133,7 @@ async function switchToGardenAndSnapshot(page) {
     });
     progressionState.setProgressionState(next);
     return original;
-  }, { urls: MODULE_URLS });
+  }, { urls: MODULE_URLS, seededState: editorState });
 }
 
 async function waitForEngine(page) {
@@ -97,7 +188,8 @@ async function main() {
   await page.goto(PREVIEW_URL, { waitUntil: 'networkidle' });
   await waitForEngine(page);
 
-  const originalState = await switchToGardenAndSnapshot(page);
+  const editorState = loadLatestEditorProgressionState();
+  const originalState = await switchToGardenAndSnapshot(page, editorState);
   try {
     await loadHomeScene(page);
     const outputPath = path.resolve(OUTPUT_ROOT, 'garden-current-preview.png');

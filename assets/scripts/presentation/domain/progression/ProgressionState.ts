@@ -12,6 +12,7 @@ export type AppPage =
     | 'garden'
     | 'challenge'
     | 'codex'
+    | 'themeDraw'
     | 'showcase'
     | 'leaderboard'
     | 'inventory';
@@ -23,6 +24,7 @@ export const PROTOTYPE_STAMINA_RULE_VERSION = 2;
 export const PROTOTYPE_DEFAULT_HINT_STOCK = 3;
 export const PROTOTYPE_DEFAULT_REVEAL_STOCK = 0;
 export const PROTOTYPE_MAX_LIVES = 3;
+export const FLOWERHOUSE_PROGRESS_VERSION = 6;
 
 export interface DailyTaskProgressState {
     clear_levels: number;
@@ -44,8 +46,35 @@ export interface DailyTaskState {
 
 export interface FlowerhouseState {
     selectedIndex: number;
+    progressVersion: number;
     progress: Record<string, number>;
+    themeProgress: Record<string, FlowerhouseThemeProgressState>;
+    themeCardProgress: Record<string, FlowerhouseThemeProgressState>;
     slotPlacements: Record<string, Record<string, FlowerSlotPlacementState | string | null>>;
+    currentLightingThemeCardIds: Record<string, string>;
+    discoveredThemeIds: Record<string, boolean>;
+    purchasedThemeIds: Record<string, boolean>;
+    discoveredThemeCardIds: Record<string, boolean>;
+    purchasedThemeCardIds: Record<string, boolean>;
+    themeUnlockQueue: FlowerhouseThemeUnlockQueueEntryState[];
+    lastDrawnThemeId: string | null;
+    lastDrawnThemeCardId: string | null;
+    selectedThemeCardId: string | null;
+    themeFragments: number;
+    claimedCompleteStaminaThemeCardIds: Record<string, boolean>;
+}
+
+export interface FlowerhouseThemeProgressState {
+    unlockedBatchCount: number;
+    lastUnlockedBatchId: string | null;
+}
+
+export interface FlowerhouseThemeUnlockQueueEntryState {
+    themeId: string;
+    themeCardId?: string;
+    queuedAt: number;
+    unlockStartedAt: number;
+    unlockReadyAt: number;
 }
 
 export interface FlowerSlotPlacementState {
@@ -71,6 +100,7 @@ export interface CollectionState {
     ownedFlowers: Record<string, number>;
     flowerExp: Record<string, number>;
     fertilizerStock: Record<string, number>;
+    unlockedAtmosphereEffectIds: Record<string, boolean>;
     codexMilestoneClaims: Record<string, boolean>;
     claimedChests: Record<string, boolean>;
     challengeProgress: Record<string, ChallengeGroupProgressState>;
@@ -121,6 +151,8 @@ export interface ProgressionState {
     collectionState: CollectionState;
     tutorialProgress: TutorialProgressState;
     gardenGuideLevel5Shown: boolean;
+    gardenSunBottleGuidePending: boolean;
+    boardTierIntroSeen: Record<string, boolean>;
 }
 
 export interface ActiveLevelRoute {
@@ -162,8 +194,22 @@ export function createDailyTaskState(dateKey = getCurrentDateKey()): DailyTaskSt
 export function createFlowerhouseState(): FlowerhouseState {
     return {
         selectedIndex: 0,
+        progressVersion: FLOWERHOUSE_PROGRESS_VERSION,
         progress: {},
+        themeProgress: {},
+        themeCardProgress: {},
         slotPlacements: {},
+        currentLightingThemeCardIds: {},
+        discoveredThemeIds: {},
+        purchasedThemeIds: {},
+        discoveredThemeCardIds: {},
+        purchasedThemeCardIds: {},
+        themeUnlockQueue: [],
+        lastDrawnThemeId: null,
+        lastDrawnThemeCardId: null,
+        selectedThemeCardId: null,
+        themeFragments: 0,
+        claimedCompleteStaminaThemeCardIds: {},
     };
 }
 
@@ -179,6 +225,7 @@ export function createCollectionState(): CollectionState {
         ownedFlowers: {},
         flowerExp: {},
         fertilizerStock: {},
+        unlockedAtmosphereEffectIds: {},
         codexMilestoneClaims: {},
         claimedChests: {},
         challengeProgress: Object.fromEntries(
@@ -198,7 +245,7 @@ export function createCollectionState(): CollectionState {
 export function createDefaultProgressionState(): ProgressionState {
     return {
         currentPage: 'level',
-        codexTab: 'flower',
+        codexTab: 'garden',
         levelIndex: 0,
         activeChallenge: null,
         challengeMenuGroupId: CHALLENGE_GROUPS[0]?.id ?? '',
@@ -226,6 +273,8 @@ export function createDefaultProgressionState(): ProgressionState {
             level2Seen: false,
         },
         gardenGuideLevel5Shown: false,
+        gardenSunBottleGuidePending: false,
+        boardTierIntroSeen: {},
     };
 }
 
@@ -255,6 +304,10 @@ export function patchProgressionState(patch: Partial<ProgressionState>): Progres
         tutorialProgress: {
             ...sessionProgressionState.tutorialProgress,
             ...patch.tutorialProgress,
+        },
+        boardTierIntroSeen: {
+            ...(sessionProgressionState.boardTierIntroSeen ?? {}),
+            ...(patch.boardTierIntroSeen ?? {}),
         },
     };
     persistProgressionState(sessionProgressionState);

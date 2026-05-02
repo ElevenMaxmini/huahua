@@ -7,6 +7,7 @@ const ENDPOINT = process.env.COCOS_MCP_ENDPOINT || 'http://127.0.0.1:3000/mcp';
 const DEBUG_LOG_PATH = path.join(__dirname, 'cocos-mcp-stdio-proxy.log');
 
 let inputBuffer = Buffer.alloc(0);
+let outputMode = 'content-length';
 
 function appendDebugLog(label, payload) {
   try {
@@ -20,9 +21,96 @@ function appendDebugLog(label, payload) {
 function writeMessage(message) {
   appendDebugLog('OUT', message);
   const json = JSON.stringify(message);
+  if (outputMode === 'raw-json') {
+    process.stdout.write(`${json}\n`);
+    return;
+  }
   const payload = Buffer.from(json, 'utf8');
   const header = Buffer.from(`Content-Length: ${payload.length}\r\n\r\n`, 'utf8');
   process.stdout.write(Buffer.concat([header, payload]));
+}
+
+function findHeaderSeparator(buffer) {
+  const crlfIndex = buffer.indexOf('\r\n\r\n');
+  if (crlfIndex !== -1) {
+    return { index: crlfIndex, length: 4 };
+  }
+  const lfIndex = buffer.indexOf('\n\n');
+  if (lfIndex !== -1) {
+    return { index: lfIndex, length: 2 };
+  }
+  return null;
+}
+
+function tryParseJsonMessage(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    return null;
+  }
+}
+
+function consumeRawJsonMessages() {
+  while (true) {
+    const text = inputBuffer.toString('utf8');
+    const trimmed = text.trim();
+    if (!trimmed || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
+      return false;
+    }
+
+    const newlineIndex = text.indexOf('\n');
+    if (newlineIndex !== -1) {
+      const line = text.slice(0, newlineIndex).trim();
+      if (!line) {
+        inputBuffer = inputBuffer.slice(newlineIndex + 1);
+        continue;
+      }
+      const message = tryParseJsonMessage(line);
+      if (!message) {
+        return false;
+      }
+      outputMode = 'raw-json';
+      appendDebugLog('RAW_JSON_LINE', line);
+      inputBuffer = inputBuffer.slice(newlineIndex + 1);
+      Promise.resolve(handleRequest(message)).catch((error) => {
+        if (message && message.id !== undefined) {
+          writeMessage({
+            jsonrpc: '2.0',
+            id: message.id,
+            error: {
+              code: -32000,
+              message: error instanceof Error ? error.message : String(error)
+            }
+          });
+        }
+      });
+      return true;
+    }
+
+    if (!trimmed.endsWith('}') && !trimmed.endsWith(']')) {
+      return false;
+    }
+    const message = tryParseJsonMessage(trimmed);
+    if (!message) {
+      return false;
+    }
+    outputMode = 'raw-json';
+    appendDebugLog('RAW_JSON_BUFFER', trimmed);
+    inputBuffer = Buffer.alloc(0);
+    Promise.resolve(handleRequest(message)).catch((error) => {
+      if (message && message.id !== undefined) {
+        writeMessage({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: {
+            code: -32000,
+            message: error instanceof Error ? error.message : String(error)
+          }
+        });
+      }
+    });
+    return true;
+  }
 }
 
 async function postToCocos(message) {
@@ -53,9 +141,15 @@ async function handleRequest(message) {
       jsonrpc: '2.0',
       id,
       result: {
-        protocolVersion: '2024-11-05',
+        protocolVersion: params?.protocolVersion || '2025-06-18',
         capabilities: {
-          tools: {}
+          tools: {
+            listChanged: false
+          },
+          resources: {
+            subscribe: false,
+            listChanged: false
+          }
         },
         serverInfo: {
           name: 'cocos-mcp-stdio-proxy',
@@ -75,6 +169,28 @@ async function handleRequest(message) {
       jsonrpc: '2.0',
       id,
       result: {}
+    });
+    return;
+  }
+
+  if (method === 'resources/list') {
+    writeMessage({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        resources: []
+      }
+    });
+    return;
+  }
+
+  if (method === 'resources/templates/list') {
+    writeMessage({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        resourceTemplates: []
+      }
     });
     return;
   }
@@ -119,18 +235,27 @@ async function handleRequest(message) {
 
 function consumeBuffer() {
   while (true) {
-    const separatorIndex = inputBuffer.indexOf('\r\n\r\n');
-    if (separatorIndex === -1) return;
+    if (consumeRawJsonMessages()) {
+      continue;
+    }
+
+    const separator = findHeaderSeparator(inputBuffer);
+    if (!separator) return;
+
+    const { index: separatorIndex, length: separatorLength } = separator;
 
     const headerText = inputBuffer.slice(0, separatorIndex).toString('utf8');
+    appendDebugLog('HEADER', headerText);
     const contentLengthMatch = headerText.match(/Content-Length:\s*(\d+)/i);
     if (!contentLengthMatch) {
-      inputBuffer = inputBuffer.slice(separatorIndex + 4);
+      appendDebugLog('HEADER_SKIP', headerText);
+      inputBuffer = inputBuffer.slice(separatorIndex + separatorLength);
       continue;
     }
 
     const contentLength = Number(contentLengthMatch[1]);
-    const messageStart = separatorIndex + 4;
+    outputMode = 'content-length';
+    const messageStart = separatorIndex + separatorLength;
     const messageEnd = messageStart + contentLength;
     if (inputBuffer.length < messageEnd) return;
 

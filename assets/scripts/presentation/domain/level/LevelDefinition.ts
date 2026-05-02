@@ -1,7 +1,11 @@
 import { BoardDefinition } from '../board/BoardModel';
+import { CHAPTER_DEFINITIONS } from '../chapter/ChapterDefinition';
+import { buildMainlineCampaignBucketEntries, MainlineCampaignBucketEntry } from './MainlineCampaignRolloutPlan';
+import { CURRENT_CHAPTER_LEVEL_POOL_BINDINGS } from './MainlineLevelPoolPlan';
 
 export type LevelDifficulty = 'simple' | 'normal' | 'hard';
 export type BoardTransform = 'none' | 'flipH' | 'flipV' | 'rotate180' | 'transpose';
+export type BoardSizeTier = '4x4' | '5x5' | '6x6' | '7x7' | '8x8' | '9x9' | '10x10';
 
 export interface RegionStyle {
     color: string;
@@ -14,7 +18,7 @@ export interface LevelDefinition {
     chapterIndex?: number;
     levelIndexInChapter?: number;
     subtitle?: string;
-    sizeTier?: '4x4' | '5x5';
+    sizeTier?: BoardSizeTier;
     difficulty?: LevelDifficulty;
     coinReward?: number;
     designNote?: string;
@@ -34,7 +38,7 @@ export interface LevelDefinition {
 }
 
 interface BaseTemplate {
-    sizeTier: '4x4' | '5x5';
+    sizeTier: BoardSizeTier;
     difficulty: LevelDifficulty;
     coinReward: number;
     board: {
@@ -52,7 +56,16 @@ interface ChapterPlan {
     transform: BoardTransform;
 }
 
-const CHAPTER_NAME = '\u6668\u5149\u5c0f\u9662';
+interface RoutedChapterPlan extends ChapterPlan {
+    bucketId: string;
+    chapterId: string;
+    chapterIndex: number;
+    chapterName: string;
+    chapterLevelIndex: number;
+    globalLevelIndex: number;
+}
+
+const IMPLEMENTED_MAINLINE_CHAPTER_ID = 'chapter-01';
 
 const BASE_TEMPLATES = {
     simpleA: {
@@ -229,30 +242,180 @@ const BASE_TEMPLATES = {
             { row: 4, col: 4 },
         ],
     },
+    expertA: {
+        sizeTier: '6x6',
+        difficulty: 'normal',
+        coinReward: 12,
+        board: {
+            rows: 6,
+            cols: 6,
+            regionGrid: [
+                ['R1', 'R1', 'R1', 'R1', 'R2', 'R2'],
+                ['R3', 'R1', 'R4', 'R1', 'R2', 'R5'],
+                ['R3', 'R4', 'R4', 'R2', 'R2', 'R5'],
+                ['R3', 'R3', 'R4', 'R6', 'R2', 'R5'],
+                ['R3', 'R3', 'R4', 'R6', 'R6', 'R5'],
+                ['R3', 'R3', 'R6', 'R6', 'R6', 'R5'],
+            ],
+            regionStyleMap: {
+                R1: { color: '#97D879' },
+                R2: { color: '#64B7EE' },
+                R3: { color: '#F0C464' },
+                R4: { color: '#9B86E0' },
+                R5: { color: '#E9A5C2' },
+                R6: { color: '#76C6AF' },
+            },
+        },
+        preset: [{ row: 2, col: 0 }],
+        solution: [
+            { row: 0, col: 1 },
+            { row: 1, col: 4 },
+            { row: 2, col: 0 },
+            { row: 3, col: 2 },
+            { row: 4, col: 5 },
+            { row: 5, col: 3 },
+        ],
+    },
+    expertB: {
+        sizeTier: '6x6',
+        difficulty: 'hard',
+        coinReward: 14,
+        board: {
+            rows: 6,
+            cols: 6,
+            regionGrid: [
+                ['R1', 'R1', 'R1', 'R1', 'R2', 'R2'],
+                ['R1', 'R3', 'R1', 'R3', 'R2', 'R2'],
+                ['R5', 'R3', 'R3', 'R3', 'R2', 'R2'],
+                ['R5', 'R5', 'R4', 'R4', 'R4', 'R2'],
+                ['R5', 'R5', 'R4', 'R6', 'R4', 'R2'],
+                ['R5', 'R5', 'R6', 'R6', 'R6', 'R6'],
+            ],
+            regionStyleMap: {
+                R1: { color: '#9EDB7F' },
+                R2: { color: '#6BB9F1' },
+                R3: { color: '#EEC764' },
+                R4: { color: '#9D89E2' },
+                R5: { color: '#E7A4C0' },
+                R6: { color: '#7FC8B5' },
+            },
+        },
+        preset: [],
+        solution: [
+            { row: 0, col: 2 },
+            { row: 1, col: 5 },
+            { row: 2, col: 1 },
+            { row: 3, col: 4 },
+            { row: 4, col: 0 },
+            { row: 5, col: 3 },
+        ],
+    },
+    expertC: {
+        sizeTier: '6x6',
+        difficulty: 'hard',
+        coinReward: 16,
+        board: {
+            rows: 6,
+            cols: 6,
+            regionGrid: [
+                ['R1', 'R1', 'R1', 'R1', 'R3', 'R3'],
+                ['R2', 'R2', 'R1', 'R1', 'R3', 'R3'],
+                ['R2', 'R4', 'R4', 'R5', 'R3', 'R3'],
+                ['R2', 'R4', 'R4', 'R5', 'R5', 'R5'],
+                ['R2', 'R4', 'R4', 'R6', 'R6', 'R5'],
+                ['R2', 'R4', 'R6', 'R6', 'R6', 'R5'],
+            ],
+            regionStyleMap: {
+                R1: { color: '#9CD97E' },
+                R2: { color: '#E8A1BD' },
+                R3: { color: '#63B7EE' },
+                R4: { color: '#F0C55F' },
+                R5: { color: '#9B86DE' },
+                R6: { color: '#79C7B1' },
+            },
+        },
+        preset: [],
+        solution: [
+            { row: 0, col: 3 },
+            { row: 1, col: 0 },
+            { row: 2, col: 4 },
+            { row: 3, col: 1 },
+            { row: 4, col: 5 },
+            { row: 5, col: 2 },
+        ],
+    },
 } satisfies Record<string, BaseTemplate>;
 
-const CHAPTER_ONE_PLAN: ChapterPlan[] = [
-    { template: 'simpleA', transform: 'none' },
-    { template: 'simpleB', transform: 'none' },
-    { template: 'simpleA', transform: 'flipH' },
-    { template: 'simpleB', transform: 'flipV' },
-    { template: 'simpleA', transform: 'rotate180' },
-    { template: 'simpleB', transform: 'rotate180' },
-    { template: 'normalA', transform: 'none' },
-    { template: 'normalB', transform: 'none' },
-    { template: 'normalA', transform: 'flipH' },
-    { template: 'normalB', transform: 'flipV' },
-    { template: 'normalA', transform: 'rotate180' },
-    { template: 'normalB', transform: 'rotate180' },
-    { template: 'normalA', transform: 'transpose' },
-    { template: 'normalB', transform: 'flipH' },
-    { template: 'hardA', transform: 'none' },
-    { template: 'hardB', transform: 'none' },
-    { template: 'hardA', transform: 'flipH' },
-    { template: 'hardB', transform: 'rotate180' },
-    { template: 'hardA', transform: 'transpose' },
-    { template: 'hardB', transform: 'flipV' },
-];
+const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
+    '4x4-gentle': [
+        { template: 'simpleA', transform: 'none' },
+        { template: 'simpleB', transform: 'none' },
+        { template: 'simpleA', transform: 'flipH' },
+        { template: 'simpleB', transform: 'flipV' },
+        { template: 'simpleA', transform: 'rotate180' },
+        { template: 'simpleB', transform: 'rotate180' },
+    ],
+    '4x4-standard': [
+        { template: 'normalA', transform: 'none' },
+        { template: 'normalB', transform: 'none' },
+        { template: 'normalA', transform: 'flipH' },
+        { template: 'normalB', transform: 'flipV' },
+        { template: 'normalA', transform: 'rotate180' },
+    ],
+    '4x4-dense': [
+        { template: 'normalB', transform: 'rotate180' },
+        { template: 'normalA', transform: 'transpose' },
+        { template: 'normalB', transform: 'flipH' },
+    ],
+    '5x5-gentle': [
+        { template: 'hardA', transform: 'none' },
+        { template: 'hardB', transform: 'none' },
+        { template: 'hardA', transform: 'flipH' },
+        { template: 'hardB', transform: 'flipH' },
+        { template: 'hardA', transform: 'flipV' },
+        { template: 'hardB', transform: 'rotate180' },
+        { template: 'hardA', transform: 'transpose' },
+    ],
+    '5x5-standard': [
+        { template: 'hardB', transform: 'rotate180' },
+        { template: 'hardA', transform: 'transpose' },
+        { template: 'hardB', transform: 'flipV' },
+        { template: 'hardA', transform: 'rotate180' },
+        { template: 'hardB', transform: 'transpose' },
+        { template: 'hardA', transform: 'flipV' },
+        { template: 'hardB', transform: 'flipH' },
+    ],
+    '5x5-dense': [
+        { template: 'hardB', transform: 'flipV' },
+        { template: 'hardA', transform: 'rotate180' },
+        { template: 'hardB', transform: 'transpose' },
+        { template: 'hardA', transform: 'none' },
+    ],
+    '6x6-gentle': [
+        { template: 'expertA', transform: 'none' },
+        { template: 'expertA', transform: 'flipH' },
+        { template: 'expertB', transform: 'none' },
+        { template: 'expertA', transform: 'flipV' },
+        { template: 'expertB', transform: 'transpose' },
+        { template: 'expertA', transform: 'rotate180' },
+        { template: 'expertA', transform: 'transpose' },
+        { template: 'expertB', transform: 'flipH' },
+    ],
+    '6x6-standard': [
+        { template: 'expertB', transform: 'flipH' },
+        { template: 'expertC', transform: 'none' },
+        { template: 'expertB', transform: 'transpose' },
+        { template: 'expertC', transform: 'flipV' },
+        { template: 'expertB', transform: 'rotate180' },
+    ],
+    '6x6-dense': [
+        { template: 'expertC', transform: 'flipH' },
+        { template: 'expertC', transform: 'transpose' },
+        { template: 'expertC', transform: 'rotate180' },
+    ],
+};
+
+const MAINLINE_LEVEL_PLANS = buildMainlineLevelPlans(buildMainlineCampaignBucketEntries('live'));
 
 const TUTORIAL_LEVELS: LevelDefinition[] = [
     {
@@ -326,8 +489,8 @@ const TUTORIAL_LEVELS: LevelDefinition[] = [
 ];
 
 export function getMainLevelDefinition(index = 0): LevelDefinition {
-    const safeIndex = Math.max(0, Math.min(CHAPTER_ONE_PLAN.length - 1, index));
-    return buildLevelFromTemplate(CHAPTER_ONE_PLAN[safeIndex], safeIndex);
+    const safeIndex = Math.max(0, Math.min(MAINLINE_LEVEL_PLANS.length - 1, index));
+    return buildLevelFromTemplate(MAINLINE_LEVEL_PLANS[safeIndex]);
 }
 
 export function getMainLevelDefinitionById(levelId: string): LevelDefinition | null {
@@ -339,8 +502,9 @@ export function getMainLevelDefinitionById(levelId: string): LevelDefinition | n
 }
 
 export function findMainLevelIndexById(levelId: string): number {
-    for (let index = 0; index < CHAPTER_ONE_PLAN.length; index += 1) {
-        if (buildLevelId(index) === levelId) {
+    for (let index = 0; index < MAINLINE_LEVEL_PLANS.length; index += 1) {
+        const plan = MAINLINE_LEVEL_PLANS[index];
+        if (buildLevelId(plan.chapterIndex, plan.chapterLevelIndex) === levelId) {
             return index;
         }
     }
@@ -353,7 +517,19 @@ export function getTutorialLevelDefinition(index = 0): LevelDefinition {
 }
 
 export function getMainLevelCount(): number {
-    return CHAPTER_ONE_PLAN.length;
+    return MAINLINE_LEVEL_PLANS.length;
+}
+
+export function getMainLevelBucketId(index = 0): string | null {
+    if (MAINLINE_LEVEL_PLANS.length <= 0) {
+        return null;
+    }
+    const safeIndex = Math.max(0, Math.min(MAINLINE_LEVEL_PLANS.length - 1, index));
+    return MAINLINE_LEVEL_PLANS[safeIndex]?.bucketId ?? null;
+}
+
+export function getMainlineRouteId(chapterId = IMPLEMENTED_MAINLINE_CHAPTER_ID): string {
+    return CURRENT_CHAPTER_LEVEL_POOL_BINDINGS.find((binding) => binding.chapterId === chapterId)?.routeId ?? 'route-01-onboarding';
 }
 
 export function toBoardDefinition(level: LevelDefinition): BoardDefinition {
@@ -368,18 +544,18 @@ export function toBoardDefinition(level: LevelDefinition): BoardDefinition {
     };
 }
 
-function buildLevelFromTemplate(plan: ChapterPlan, index: number): LevelDefinition {
+function buildLevelFromTemplate(plan: RoutedChapterPlan): LevelDefinition {
     const template = BASE_TEMPLATES[plan.template];
     const regionGrid = transformGrid(template.board.regionGrid, plan.transform);
     const rows = regionGrid.length;
     const cols = regionGrid[0].length;
 
     return {
-        levelId: buildLevelId(index),
-        name: `\u7b2c ${index + 1} \u5173`,
-        chapterName: CHAPTER_NAME,
-        chapterIndex: 1,
-        levelIndexInChapter: index + 1,
+        levelId: buildLevelId(plan.chapterIndex, plan.chapterLevelIndex),
+        name: `\u7b2c ${plan.globalLevelIndex + 1} \u5173`,
+        chapterName: plan.chapterName,
+        chapterIndex: plan.chapterIndex,
+        levelIndexInChapter: plan.chapterLevelIndex,
         sizeTier: template.sizeTier,
         difficulty: template.difficulty,
         coinReward: template.coinReward,
@@ -401,8 +577,38 @@ function buildLevelFromTemplate(plan: ChapterPlan, index: number): LevelDefiniti
     };
 }
 
-function buildLevelId(index: number): string {
-    return `CH01-L${String(index + 1).padStart(3, '0')}`;
+function buildMainlineLevelPlans(bucketEntries: MainlineCampaignBucketEntry[]): RoutedChapterPlan[] {
+    const usageByBucket = new Map<string, number>();
+    return bucketEntries.map((entry) => {
+        const plans = MAINLINE_LEVEL_POOL_LIBRARY[entry.bucketId];
+        if (!plans || plans.length <= 0) {
+            throw new Error(`No mainline template library found for bucket ${entry.bucketId}.`);
+        }
+        const usageCount = usageByBucket.get(entry.bucketId) ?? 0;
+        const plan = plans[usageCount];
+        if (!plan) {
+            throw new Error(`Bucket ${entry.bucketId} needs at least ${usageCount + 1} plans, only ${plans.length} configured.`);
+        }
+        const chapter = CHAPTER_DEFINITIONS.find((chapterEntry) => chapterEntry.id === entry.chapterId) ?? null;
+        if (!chapter) {
+            throw new Error(`No chapter definition found for level entry chapter ${entry.chapterId}.`);
+        }
+        usageByBucket.set(entry.bucketId, usageCount + 1);
+        return {
+            bucketId: entry.bucketId,
+            chapterId: entry.chapterId,
+            chapterIndex: chapter.chapterIndex,
+            chapterName: chapter.name,
+            chapterLevelIndex: entry.chapterLevelIndex,
+            globalLevelIndex: entry.globalLevelIndex,
+            template: plan.template,
+            transform: plan.transform,
+        };
+    });
+}
+
+function buildLevelId(chapterIndex: number, levelIndexInChapter: number): string {
+    return `CH${String(chapterIndex).padStart(2, '0')}-L${String(levelIndexInChapter).padStart(3, '0')}`;
 }
 
 function transformPoint(point: { row: number; col: number }, rows: number, cols: number, transform: BoardTransform): { row: number; col: number } {

@@ -197,9 +197,10 @@ export class LevelInputController {
         this.singleTapTimer = setTimeout(() => {
             this.delegate.toggleBlocked(row, col);
             this.singleTapTimer = null;
-            if (this.lastTap && this.lastTap.row === row && this.lastTap.col === col) {
-                this.lastTap = null;
-            }
+            // Keep the tap record alive for the rest of the double-tap window so
+            // a fast second tap can still promote the cell into a flower attempt.
+            // This restores the "wrong flower costs a life" behavior without
+            // slowing down the single-tap X marker.
         }, delayMs);
     }
 

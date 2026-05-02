@@ -32,6 +32,7 @@ export interface FormalHudChromeOptions {
     coins: number;
     stamina: number;
     maxStamina: number;
+    lifeText: string;
     taskSummary: DailyTaskSummary;
     taskTitle?: string;
     taskHeadline?: string;
@@ -137,7 +138,14 @@ export class LevelChromeRenderer {
     }
 
     drawFormalHud(options: FormalHudChromeOptions): void {
-        this.drawFormalHeader(options.headerRoot, options.layout, options.coins, options.stamina, options.maxStamina);
+        this.drawFormalHeader(
+            options.headerRoot,
+            options.layout,
+            options.coins,
+            options.stamina,
+            options.maxStamina,
+            options.lifeText,
+        );
         this.drawSunBottleCard(
             options.sunBottleRoot,
             options.bottleLabel,
@@ -194,7 +202,14 @@ export class LevelChromeRenderer {
         graphics.stroke();
     }
 
-    private drawFormalHeader(headerRoot: Node | null, layout: FormalRuntimeLayout, coins: number, stamina: number, maxStamina: number): void {
+    private drawFormalHeader(
+        headerRoot: Node | null,
+        layout: FormalRuntimeLayout,
+        coins: number,
+        stamina: number,
+        maxStamina: number,
+        lifeText: string,
+    ): void {
         if (!headerRoot) {
             return;
         }
@@ -204,8 +219,12 @@ export class LevelChromeRenderer {
         this.drawResourceStrip(graphics, headerRoot, layout, coins, stamina, maxStamina);
         this.drawRuleStrip(graphics, headerRoot, layout);
         const remainWidth = 136 * layout.scale;
+        const lifeWidth = 108 * layout.scale;
         const remainHeight = 28 * layout.scale;
-        const remainX = layout.remain.x + (layout.remain.width - remainWidth) / 2;
+        const capsuleGap = 8 * layout.scale;
+        const totalWidth = remainWidth + lifeWidth + capsuleGap;
+        const remainX = layout.remain.x + (layout.remain.width - totalWidth) / 2;
+        const lifeX = remainX + remainWidth + capsuleGap;
         const remainY = layout.remain.y - 2 * layout.scale;
         this.drawRoundRectScreen(
             graphics,
@@ -221,6 +240,41 @@ export class LevelChromeRenderer {
         );
         const flowerCenter = this.toLocalPoint(remainX + 24 * layout.scale, remainY + remainHeight / 2 + 1 * layout.scale, layout);
         drawSunflowerFaceArt(graphics, flowerCenter.x, flowerCenter.y, 28 * layout.scale, false, 0.18);
+        this.drawRoundRectScreen(
+            graphics,
+            lifeX,
+            remainY,
+            lifeWidth,
+            remainHeight,
+            14 * layout.scale,
+            PROTOTYPE_COLORS.card,
+            PROTOTYPE_COLORS.border,
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        const legacyLifeIcon = headerRoot.getChildByName('LifeIconRuntimeLabel');
+        if (legacyLifeIcon) {
+            legacyLifeIcon.active = false;
+        }
+        const heartCenter = this.toLocalPoint(
+            lifeX + 18 * layout.scale,
+            remainY + remainHeight / 2 + 1 * layout.scale,
+            layout,
+        );
+        this.drawLifeHeart(graphics, heartCenter.x, heartCenter.y, 12 * layout.scale);
+        this.setDynamicLabel(
+            headerRoot,
+            'LifeValueRuntimeLabel',
+            `生命 ${lifeText}`,
+            lifeX + 28 * layout.scale,
+            remainY + 4 * layout.scale,
+            lifeWidth - 36 * layout.scale,
+            remainHeight - 2 * layout.scale,
+            12 * layout.scale,
+            true,
+            PROTOTYPE_COLORS.text,
+            layout,
+        );
     }
 
     private drawRuleStrip(graphics: Graphics, parent: Node, layout: FormalRuntimeLayout): void {
@@ -793,6 +847,36 @@ export class LevelChromeRenderer {
             width,
             height,
         };
+    }
+
+    private drawLifeHeart(graphics: Graphics, centerX: number, centerY: number, size: number): void {
+        const halfWidth = size * 0.56;
+        const bottomY = centerY - size * 0.54;
+        const topY = centerY + size * 0.3;
+        graphics.fillColor = new Color(229, 124, 136, 255);
+        graphics.moveTo(centerX, bottomY);
+        graphics.bezierCurveTo(
+            centerX - halfWidth * 1.08,
+            centerY - size * 0.12,
+            centerX - halfWidth,
+            topY,
+            centerX,
+            centerY + size * 0.02,
+        );
+        graphics.bezierCurveTo(
+            centerX + halfWidth,
+            topY,
+            centerX + halfWidth * 1.08,
+            centerY - size * 0.12,
+            centerX,
+            bottomY,
+        );
+        graphics.close();
+        graphics.fill();
+
+        graphics.fillColor = new Color(255, 206, 214, 168);
+        graphics.circle(centerX - size * 0.16, centerY + size * 0.1, size * 0.1);
+        graphics.fill();
     }
 
     private toLocalPoint(x: number, y: number, layout: Pick<FormalRuntimeLayout, 'canvasWidth' | 'canvasHeight'>): { x: number; y: number } {

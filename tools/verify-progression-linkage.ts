@@ -1,21 +1,15 @@
-import { getMainLevelDefinitionById } from '../assets/scripts/presentation/domain/level/LevelDefinition';
-import { createDefaultProgressionState, ProgressionState } from '../assets/scripts/presentation/domain/progression/ProgressionState';
+import { getMainLevelDefinitionById } from '../assets/scripts/presentation/domain/level/LevelDefinition.ts';
+import { createDefaultProgressionState, ProgressionState } from '../assets/scripts/presentation/domain/progression/ProgressionState.ts';
 import {
-    activateSeedPouch,
-    applyGardenUpgrade,
     applyChallengeSettlement,
     applyMainLevelSettlement,
     buildGardenPageSummary,
-    buildFlowerGrowthSummary,
-    canUpgradeGarden,
-    claimCodexMilestoneReward,
     claimChallengeChestReward,
+    cycleFlowerhouseSlotAtmosphere,
     getClaimableChallengeChest,
-    lightNextFlowerhouseNode,
     normalizeProgressionState,
-    useFertilizerOnFlower,
-} from '../assets/scripts/presentation/domain/progression/ProgressionSystems';
-import { CHALLENGE_GROUPS } from '../assets/scripts/presentation/domain/progression/ChallengeConfig';
+} from '../assets/scripts/presentation/domain/progression/ProgressionSystems.ts';
+import { CHALLENGE_GROUPS } from '../assets/scripts/presentation/domain/progression/ChallengeConfig.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
     if (!condition) {
@@ -68,193 +62,183 @@ function main(): void {
 
     let progress = createDefaultProgressionState();
 
-    // Unlock chapter-one challenge group by formally clearing the chapter.
     for (let level = 1; level <= group.levelCount; level += 1) {
         const levelId = `CH01-L${String(level).padStart(3, '0')}`;
         progress = completeMainLevelById(progress, levelId);
     }
     progress = normalizeProgressionState(progress);
 
-    const unlockedGroupProgress = progress.collectionState.challengeProgress[group.id];
-    const sunshineAfterMain = progress.totalSunshine;
-
-    // Scenario 1: 9 stars should expose a claimable seed chest.
     progress = seedChallengeStars(progress, group.id, 3, 3);
     const chest9 = getClaimableChallengeChest(progress, group);
     assert(chest9?.chestId === 'seed-common-01', '9-star chest did not become claimable');
-    assert(chest9.status === 'claimable', `9-star chest status mismatch: ${chest9.status}`);
+    assert(chest9.status === 'claimable', `9-star chest status mismatch: ${chest9?.status}`);
+    const reward9 = claimChallengeChestReward(progress, group.id, chest9.chestId);
+    assert(reward9, '9-star chest claim failed');
+    assert(reward9.reward.itemType === 'atmosphere_effect', '9-star reward should unlock atmosphere effects');
+    assert(
+        reward9.nextProgress.collectionState.unlockedAtmosphereEffectIds['effect-pollen-soft'] === true &&
+            reward9.nextProgress.collectionState.unlockedAtmosphereEffectIds['effect-sun-motes'] === true,
+        '9-star reward should unlock the first effect pack',
+    );
+    progress = reward9.nextProgress;
 
-    // Scenario 2: seed pouch activation then ready-state claim should grant flower inventory.
-    const activatedAt = Date.now() - 31 * 60 * 1000;
-    progress = activateSeedPouch(progress, chest9.chestId, activatedAt);
-    const claimedSeed = claimChallengeChestReward(progress, group.id, chest9.chestId);
-    assert(claimedSeed, 'Seed chest was not claimable after countdown');
-    const flowerId = claimedSeed.reward.itemId;
-    assert(claimedSeed.nextProgress.collectionState.ownedFlowers[flowerId] === 1, 'Seed reward did not enter flower inventory');
-    progress = claimedSeed.nextProgress;
-
-    // Scenario 3: 18 stars should grant fertilizer into stock.
     progress = seedChallengeStars(progress, group.id, 3, 6);
     const chest18 = getClaimableChallengeChest(progress, group);
     assert(chest18?.chestId === 'fertilizer-box-01', '18-star chest did not become claimable');
-    const fertilizerReward = claimChallengeChestReward(progress, group.id, chest18.chestId);
-    assert(fertilizerReward, 'Fertilizer chest claim failed');
+    const reward18 = claimChallengeChestReward(progress, group.id, chest18.chestId);
+    assert(reward18, '18-star chest claim failed');
     assert(
-        fertilizerReward.nextProgress.collectionState.fertilizerStock['fertilizer-basic'] === 2,
-        'Fertilizer reward did not enter stock correctly',
+        reward18.nextProgress.collectionState.unlockedAtmosphereEffectIds['effect-sparkle-gold'] === true &&
+            reward18.nextProgress.collectionState.unlockedAtmosphereEffectIds['effect-window-dust'] === true,
+        '18-star reward should unlock the second effect pack',
     );
-    progress = fertilizerReward.nextProgress;
+    progress = reward18.nextProgress;
 
-    // Scenario 4: fertilizer use should reduce stock and raise flower growth stage.
+    progress = seedChallengeStars(progress, group.id, 3, 9);
+    const chest27 = getClaimableChallengeChest(progress, group);
+    assert(chest27?.chestId === 'seed-rare-01', '27-star chest did not become claimable');
+    const reward27 = claimChallengeChestReward(progress, group.id, chest27.chestId);
+    assert(reward27, '27-star chest claim failed');
+    assert(
+        reward27.nextProgress.collectionState.unlockedAtmosphereEffectIds['effect-butterfly-drift'] === true &&
+            reward27.nextProgress.collectionState.unlockedAtmosphereEffectIds['effect-dew-glimmer'] === true,
+        '27-star reward should unlock the third effect pack',
+    );
+    progress = reward27.nextProgress;
+
     progress = normalizeProgressionState({
         ...progress,
         flowerhouseState: {
             ...progress.flowerhouseState,
+            selectedIndex: 0,
+            selectedThemeCardId: 'dawn-yard-classic',
+            purchasedThemeIds: {
+                ...progress.flowerhouseState.purchasedThemeIds,
+                'dawn-yard': true,
+            },
+            purchasedThemeCardIds: {
+                ...progress.flowerhouseState.purchasedThemeCardIds,
+                'dawn-yard-classic': true,
+            },
+            currentLightingThemeCardIds: {
+                ...progress.flowerhouseState.currentLightingThemeCardIds,
+                'dawn-yard': 'dawn-yard-classic',
+            },
+            themeCardProgress: {
+                ...progress.flowerhouseState.themeCardProgress,
+                'dawn-yard-classic': {
+                    unlockedBatchCount: 15,
+                    lastUnlockedBatchId: 'dawn-yard-batch-15',
+                },
+            },
+            themeProgress: {
+                ...progress.flowerhouseState.themeProgress,
+                'dawn-yard': {
+                    unlockedBatchCount: 15,
+                    lastUnlockedBatchId: 'dawn-yard-batch-15',
+                },
+            },
+            progress: {
+                ...progress.flowerhouseState.progress,
+                'dawn-yard': 15,
+            },
             slotPlacements: {
                 ...progress.flowerhouseState.slotPlacements,
                 'dawn-yard': {
                     ...(progress.flowerhouseState.slotPlacements['dawn-yard'] ?? {}),
-                    'chapter-01-slot-01': flowerId,
+                    'chapter-01-slot-01': null,
+                    'chapter-01-slot-02': null,
                 },
             },
         },
     });
-    const beforeGrowth = buildFlowerGrowthSummary(progress, flowerId);
-    const fertilize1 = useFertilizerOnFlower(progress, 'chapter-01-slot-01');
-    assert(fertilize1, 'First fertilizer application failed');
-    const afterFirstGrowth = buildFlowerGrowthSummary(fertilize1.nextProgress, flowerId);
-    assert(
-        fertilize1.nextProgress.collectionState.fertilizerStock['fertilizer-basic'] === 1,
-        'Fertilizer stock did not decrease after first use',
-    );
-    assert(afterFirstGrowth.exp === beforeGrowth.exp + 1, 'Flower exp did not increase after first fertilizer');
 
-    const fertilize2 = useFertilizerOnFlower(fertilize1.nextProgress, 'chapter-01-slot-01');
-    assert(fertilize2, 'Second fertilizer application failed');
-    const afterSecondGrowth = buildFlowerGrowthSummary(fertilize2.nextProgress, flowerId);
-    assert(
-        fertilize2.nextProgress.collectionState.fertilizerStock['fertilizer-basic'] === 0,
-        'Fertilizer stock did not decrease after second use',
-    );
-    assert(afterSecondGrowth.stage === 2, 'Flower stage did not advance to Lv2 after second fertilizer');
-    progress = fertilize2.nextProgress;
+    const gardenBefore = buildGardenPageSummary(progress);
+    const slot1 = gardenBefore.slotSummaries.find((slot) => slot.slotId === 'chapter-01-slot-01');
+    const slot2 = gardenBefore.slotSummaries.find((slot) => slot.slotId === 'chapter-01-slot-02');
+    assert(slot1?.unlocked === true, 'Slot 1 should be unlocked in complete dawn-yard state');
+    assert(slot2?.unlocked === true, 'Slot 2 should be unlocked in complete dawn-yard state');
+    assert(slot1.unlockedEffectCount === 2, 'Slot 1 should expose two unlocked compatible effects');
+    assert(slot2.unlockedEffectCount === 2, 'Slot 2 should expose two unlocked compatible effects');
 
-    // Scenario 5: 27 stars should unlock the rare seed chest and claim into owned flowers.
-    progress = seedChallengeStars(progress, group.id, 3, 9);
-    const chest27 = getClaimableChallengeChest(progress, group);
-    assert(chest27?.chestId === 'seed-rare-01', '27-star chest did not become claimable');
-    progress = activateSeedPouch(progress, chest27.chestId, Date.now() - 61 * 60 * 1000);
-    const rareSeedReward = claimChallengeChestReward(progress, group.id, chest27.chestId);
-    assert(rareSeedReward, 'Rare seed chest was not claimable after countdown');
-    assert(
-        rareSeedReward.nextProgress.collectionState.ownedFlowers['rose-sunrise'] === 1,
-        'Rare seed reward did not enter flower inventory',
-    );
-    progress = rareSeedReward.nextProgress;
+    const firstCycle = cycleFlowerhouseSlotAtmosphere(progress, 'chapter-01-slot-01');
+    assert(firstCycle?.effect?.id === 'effect-pollen-soft', 'First slot cycle should equip the first owned compatible effect');
+    const secondCycle = cycleFlowerhouseSlotAtmosphere(firstCycle.nextProgress, 'chapter-01-slot-01');
+    assert(secondCycle?.effect?.id === 'effect-sparkle-gold', 'Second slot cycle should equip the second owned compatible effect');
+    const thirdCycle = cycleFlowerhouseSlotAtmosphere(secondCycle.nextProgress, 'chapter-01-slot-01');
+    assert(thirdCycle?.effect === null, 'Third slot cycle should clear the equipped effect');
 
-    // Scenario 6: light garden nodes and claim codex milestones tied to garden/flower progression.
-    assert(progress.totalSunshine >= 30, 'Not enough sunshine to verify garden lighting');
-    progress = lightNextFlowerhouseNode(progress);
-    progress = lightNextFlowerhouseNode(progress);
-    progress = lightNextFlowerhouseNode(progress);
-    assert(progress.flowerhouseState.progress['dawn-yard'] === 4, 'Garden lighting progress did not reach 4 nodes');
-
-    const gardenMilestone = claimCodexMilestoneReward(progress, 'codex-garden-04');
-    assert(gardenMilestone, 'Garden codex milestone at 4 lit nodes was not claimable');
-    assert(gardenMilestone.reward.rewardType === 'sunshine', 'Garden codex milestone reward type mismatch');
-    progress = gardenMilestone.nextProgress;
-
-    const flowerMilestone = claimCodexMilestoneReward(progress, 'codex-flower-02');
-    assert(flowerMilestone, 'Flower codex milestone at 2 owned flowers was not claimable');
-    assert(flowerMilestone.reward.rewardType === 'coins', 'Flower codex milestone reward type mismatch');
-    progress = flowerMilestone.nextProgress;
-
-    // Scenario 7: garden upgrade should be reachable and consume sunshine.
-    progress = normalizeProgressionState({
-        ...progress,
-        totalSunshine: Math.max(progress.totalSunshine, 25),
-        lifetimeSunshine: Math.max(progress.lifetimeSunshine, 25),
-    });
-    assert(canUpgradeGarden(progress), 'Garden upgrade was not affordable at 25 sunshine');
-    const sunshineBeforeUpgrade = progress.totalSunshine;
-    progress = applyGardenUpgrade(progress);
-    assert(progress.gardenLevel === 2, 'Garden level did not upgrade to Lv2');
-    assert(progress.totalSunshine === sunshineBeforeUpgrade - 20, 'Garden upgrade did not consume 20 sunshine');
-
-    // Scenario 8: chapter-two terrace-house theme should be selectable and use its own node/slot rules.
-    progress = normalizeProgressionState({
-        ...progress,
-        gardenLevel: 3,
-        unlockedLevelCount: Math.max(progress.unlockedLevelCount, 16),
-        totalSunshine: Math.max(progress.totalSunshine, 80),
-        lifetimeSunshine: Math.max(progress.lifetimeSunshine, 120),
+    let lockedEffectProgress = normalizeProgressionState({
+        ...createDefaultProgressionState(),
         flowerhouseState: {
-            ...progress.flowerhouseState,
-            selectedIndex: 1,
+            ...createDefaultProgressionState().flowerhouseState,
+            selectedIndex: 2,
+            discoveredThemeIds: {
+                'glass-garden': true,
+            },
+            purchasedThemeIds: {
+                'glass-garden': true,
+            },
+            discoveredThemeCardIds: {
+                'glass-garden-classic': true,
+            },
+            purchasedThemeCardIds: {
+                'glass-garden-classic': true,
+            },
+            currentLightingThemeCardIds: {
+                'glass-garden': 'glass-garden-classic',
+            },
+            selectedThemeCardId: 'glass-garden-classic',
+            themeCardProgress: {
+                'glass-garden-classic': {
+                    unlockedBatchCount: 15,
+                    lastUnlockedBatchId: 'glass-garden-batch-15',
+                },
+            },
+            themeProgress: {
+                'glass-garden': {
+                    unlockedBatchCount: 15,
+                    lastUnlockedBatchId: 'glass-garden-batch-15',
+                },
+            },
             progress: {
-                ...progress.flowerhouseState.progress,
-                'terrace-house': 0,
+                'glass-garden': 15,
             },
         },
     });
-    const terraceInitial = buildGardenPageSummary(progress);
-    assert(terraceInitial.themeId === 'terrace-house', 'Terrace-house theme was not selected');
-    assert(terraceInitial.totalNodeCount === 6, 'Terrace-house node count mismatch');
-    assert(terraceInitial.totalSlotCount === 3, 'Terrace-house slot count mismatch');
-    assert(terraceInitial.nextNodeTitle === '\u9732\u53f0\u7eff\u690d', 'Terrace-house first node title mismatch');
-
-    const terraceSunshineBefore = progress.totalSunshine;
-    progress = lightNextFlowerhouseNode(progress);
-    assert(progress.flowerhouseState.progress['terrace-house'] === 1, 'Terrace-house first free node did not light');
-    assert(progress.totalSunshine === terraceSunshineBefore, 'Terrace-house free first node should not consume sunshine');
-    progress = lightNextFlowerhouseNode(progress);
-    progress = lightNextFlowerhouseNode(progress);
-    const terraceAfterTree = buildGardenPageSummary(progress);
-    assert(progress.flowerhouseState.progress['terrace-house'] === 3, 'Terrace-house lighting progress did not reach tree node');
-    assert(
-        terraceAfterTree.slotSummaries.find((slot) => slot.slotId === 'chapter-02-slot-01')?.unlocked === true,
-        'Terrace-house first flower slot did not unlock after tree node',
-    );
+    lockedEffectProgress = normalizeProgressionState({
+        ...lockedEffectProgress,
+        collectionState: {
+            ...lockedEffectProgress.collectionState,
+            unlockedAtmosphereEffectIds: {
+                'effect-pollen-soft': true,
+            },
+        },
+    });
+    const lockedSlotResult = cycleFlowerhouseSlotAtmosphere(lockedEffectProgress, 'chapter-03-slot-01');
+    assert(lockedSlotResult?.effect === null, 'Unsupported or locked effect pool should not equip any effect');
 
     const report = {
-        unlockedChallengeStarsBefore: unlockedGroupProgress?.stars ?? 0,
-        sunshineAfterMain,
         verified: {
-            challenge9SeedChest: {
-                chestId: chest9.chestId,
-                status: chest9.status,
+            challengeRewards: {
+                nineStar: reward9.reward.label,
+                eighteenStar: reward18.reward.label,
+                twentySevenStar: reward27.reward.label,
             },
-            seedClaim: {
-                flowerId,
-                ownedCount: claimedSeed.nextProgress.collectionState.ownedFlowers[flowerId],
+            unlockedEffects: Object.keys(progress.collectionState.unlockedAtmosphereEffectIds).filter(
+                (effectId) => progress.collectionState.unlockedAtmosphereEffectIds[effectId],
+            ),
+            dawnYardSlots: gardenBefore.slotSummaries.map((slot) => ({
+                slotId: slot.slotId,
+                unlockedEffectCount: slot.unlockedEffectCount,
+                statusLabel: slot.statusLabel,
+            })),
+            slotCycling: {
+                first: firstCycle?.effect?.id ?? null,
+                second: secondCycle?.effect?.id ?? null,
+                third: thirdCycle?.effect?.id ?? null,
             },
-            fertilizerClaim: {
-                stock: fertilizerReward.nextProgress.collectionState.fertilizerStock['fertilizer-basic'],
-            },
-            fertilizerUse: {
-                beforeStage: beforeGrowth.stage,
-                afterFirstExp: afterFirstGrowth.exp,
-                afterSecondStage: afterSecondGrowth.stage,
-                remainingStock: fertilize2.nextProgress.collectionState.fertilizerStock['fertilizer-basic'],
-            },
-            rareSeedClaim: {
-                ownedCount: rareSeedReward.nextProgress.collectionState.ownedFlowers['rose-sunrise'],
-            },
-            codexMilestones: {
-                garden04Reward: gardenMilestone.reward.rewardValue,
-                flower02Reward: flowerMilestone.reward.rewardValue,
-            },
-            gardenProgression: {
-                litNodes: progress.flowerhouseState.progress['dawn-yard'],
-                gardenLevel: progress.gardenLevel,
-                sunshineAfterUpgrade: progress.totalSunshine,
-            },
-            terraceHouse: {
-                selectedTheme: terraceAfterTree.themeId,
-                litNodes: progress.flowerhouseState.progress['terrace-house'],
-                unlockedSlots: terraceAfterTree.unlockedSlotCount,
-                nextNodeTitle: terraceAfterTree.nextNodeTitle,
-            },
+            lockedSlotResult: lockedSlotResult?.effect?.id ?? null,
         },
     };
 

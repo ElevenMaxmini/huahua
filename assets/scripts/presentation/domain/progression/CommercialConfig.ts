@@ -10,13 +10,15 @@ export interface RemoteConfigDefaults {
     lifeRecoverMinutes: number;
     rewardedCoinMultiplier: number;
     rewardedReviveLife: number;
+    rewardedStaminaRecover: number;
+    rewardedThemeUnlockAccelerateMinutes: number;
     shareRewardCoins: number;
     shareRewardSunshine: number;
     featureFlags: FeatureFlags;
 }
 
 export interface CommercialPlacementDefinition {
-    id: 'win-rewarded-coins' | 'fail-revive-life' | 'share-entry';
+    id: 'win-rewarded-coins' | 'fail-revive-life' | 'stamina-recover' | 'theme-unlock-accelerate' | 'share-entry';
     label: string;
     rewardLabel: string;
     enabled: boolean;
@@ -38,6 +40,8 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
         lifeRecoverMinutes: 15,
         rewardedCoinMultiplier: 3,
         rewardedReviveLife: 1,
+        rewardedStaminaRecover: 6,
+        rewardedThemeUnlockAccelerateMinutes: 5,
         shareRewardCoins: 0,
         shareRewardSunshine: 0,
         featureFlags: {
@@ -62,6 +66,18 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
             enabled: true,
         },
         {
+            id: 'stamina-recover',
+            label: '\u4f53\u529b\u6062\u590d',
+            rewardLabel: '\u5e7f\u544a\u8865\u4f53\u529b',
+            enabled: true,
+        },
+        {
+            id: 'theme-unlock-accelerate',
+            label: '\u4e3b\u9898\u6fc0\u6d3b',
+            rewardLabel: '\u5e7f\u544a\u52a0\u901f',
+            enabled: true,
+        },
+        {
             id: 'share-entry',
             label: '\u5206\u4eab\u5165\u53e3',
             rewardLabel: '\u5206\u4eab\u5956\u52b1',
@@ -76,6 +92,15 @@ export function getRewardedCoinMultiplier(): number {
 
 export function getRewardedReviveLife(): number {
     return Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedReviveLife || 1));
+}
+
+export function getRewardedStaminaRecover(): number {
+    return Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedStaminaRecover || 1));
+}
+
+export function getRewardedThemeUnlockAccelerateMs(): number {
+    const minutes = Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedThemeUnlockAccelerateMinutes || 1));
+    return minutes * 60 * 1000;
 }
 
 export function getShareRewardCoins(): number {
