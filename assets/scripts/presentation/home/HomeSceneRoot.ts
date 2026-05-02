@@ -1757,10 +1757,10 @@ export class HomeSceneRoot extends Component {
             this.subTitleLabel && (this.subTitleLabel.node.active = true);
             this.gardenNameLabel && (this.gardenNameLabel.node.active = true);
             this.gardenDescLabel && (this.gardenDescLabel.node.active = true);
-            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = true);
-            this.levelRailLabel && (this.levelRailLabel.node.active = true);
-            this.rewardLabel && (this.rewardLabel.node.active = true);
-            this.lockedHintLabel && (this.lockedHintLabel.node.active = true);
+            this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
+            this.levelRailLabel && (this.levelRailLabel.node.active = false);
+            this.rewardLabel && (this.rewardLabel.node.active = false);
+            this.lockedHintLabel && (this.lockedHintLabel.node.active = false);
             this.actionLabel && (this.actionLabel.node.active = true);
         } else if (this.runtime.currentPage === 'codex') {
             this.gardenNameLabel && (this.gardenNameLabel.node.active = false);
@@ -1908,18 +1908,8 @@ export class HomeSceneRoot extends Component {
         );
         taskTitle.string = '\u4efb\u52a1';
         const taskProgress = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'HomeTaskCardProgress');
-        this.placeSimpleLabel(
-            taskProgress,
-            taskSize.width,
-            taskSize.height,
-            { x: taskSize.width - 28 * taskUnit, y: 13 * taskUnit, width: 14 * taskUnit, height: 22 * taskUnit },
-            18 * taskUnit,
-            18 * taskUnit,
-            true,
-            1,
-            claimable ? new Color(236, 176, 46, 255) : new Color(158, 203, 127, 255),
-        );
-        taskProgress.string = claimable ? '\u25cf' : '\u2022';
+        taskProgress.node.active = false;
+        taskProgress.string = '';
         const taskStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'HomeTaskCardStatus');
         taskStatus.node.active = false;
         taskStatus.string = '';
@@ -9557,6 +9547,16 @@ export class HomeSceneRoot extends Component {
                 claimable ? new Color(255, 249, 236, 255) : new Color(255, 252, 247, 255),
                 claimable ? new Color(231, 193, 94, 226) : COLORS.border,
             );
+            if (claimable) {
+                const dotX = size.width / 2 - 18 * unit;
+                const dotY = size.height / 2 - 14 * unit;
+                graphics.fillColor = new Color(255, 86, 77, 255);
+                graphics.circle(dotX, dotY, 6.2 * unit);
+                graphics.fill();
+                graphics.fillColor = new Color(255, 255, 255, 178);
+                graphics.circle(dotX - 2 * unit, dotY + 2 * unit, 1.7 * unit);
+                graphics.fill();
+            }
             return;
         }
 
@@ -10056,6 +10056,7 @@ export class HomeSceneRoot extends Component {
         isFull: boolean;
         gardenActionVisible: boolean;
         gardenActionText: string;
+        gardenActionAlert: boolean;
     } {
         const progress = normalizeProgressionState(getProgressionState());
         const gardenPage = buildGardenPageSummary(progress);
@@ -10073,6 +10074,17 @@ export class HomeSceneRoot extends Component {
                 ? `第 ${intent.resumeLevelIndex + 1} 关`
                 : `第 ${progress.levelIndex + 1} 关`;
         const nextGardenNode = gardenPage.nodeSummaries.find((entry) => entry.next) ?? null;
+        const remainingGardenCost = gardenPage.nodeSummaries.reduce((sum, entry) => {
+            if (entry.lit) {
+                return sum;
+            }
+            return sum + Math.max(0, entry.cost);
+        }, 0);
+        const canCompleteCurrentGarden =
+            gardenPage.themePurchased &&
+            gardenPage.litNodeCount < gardenPage.totalNodeCount &&
+            remainingGardenCost > 0 &&
+            progress.totalSunshine >= remainingGardenCost;
         const gardenActionVisible =
             usesLevelGoal &&
             !!nextGardenNode &&
@@ -10110,6 +10122,7 @@ export class HomeSceneRoot extends Component {
             isFull,
             gardenActionVisible,
             gardenActionText: gardenActionVisible ? '\u5148\u53bb\u82b1\u623f\u70b9\u4eae' : '',
+            gardenActionAlert: gardenActionVisible && canCompleteCurrentGarden,
         };
     }
 
@@ -10340,6 +10353,16 @@ export class HomeSceneRoot extends Component {
                 new Color(255, 250, 240, 255),
                 new Color(232, 213, 181, 220),
             );
+            if (snapshot.gardenActionAlert) {
+                const dotX = layout.gardenButtonRect.x + layout.gardenButtonRect.width - 9 * layout.unit - size.width / 2;
+                const dotY = size.height / 2 - layout.gardenButtonRect.y - 7 * layout.unit;
+                graphics.fillColor = new Color(255, 86, 77, 255);
+                graphics.circle(dotX, dotY, 5.8 * layout.unit);
+                graphics.fill();
+                graphics.fillColor = new Color(255, 255, 255, 180);
+                graphics.circle(dotX - 1.8 * layout.unit, dotY + 1.8 * layout.unit, 1.5 * layout.unit);
+                graphics.fill();
+            }
         }
     }
 
@@ -10945,6 +10968,26 @@ export class HomeSceneRoot extends Component {
             codex.themeCardEntries.find((entry) => entry.stateKey === 'queued') ??
             null
         );
+    }
+
+    private getCodexActivationCandidateEntry(codex: CodexPageSummary): CodexPageSummary['themeCardEntries'][number] | null {
+        if (codex.lastDrawnThemeCardId) {
+            const lastDrawn = codex.themeCardEntries.find(
+                (entry) => entry.cardId === codex.lastDrawnThemeCardId && entry.stateKey === 'drawn',
+            );
+            if (lastDrawn) {
+                return lastDrawn;
+            }
+        }
+        if (codex.selectedThemeCardId) {
+            const selected = codex.themeCardEntries.find(
+                (entry) => entry.cardId === codex.selectedThemeCardId && entry.stateKey === 'drawn',
+            );
+            if (selected) {
+                return selected;
+            }
+        }
+        return codex.themeCardEntries.find((entry) => entry.stateKey === 'drawn') ?? null;
     }
 
     private getCodexSelectedOrLightingThemeCardEntry(): CodexPageSummary['themeCardEntries'][number] | null {
@@ -12125,7 +12168,7 @@ export class HomeSceneRoot extends Component {
             if (!slotLayout) {
                 return;
             }
-            const statusText = this.getGardenSupportSlotStatusText(slot);
+            const statusText = slot.statusLabel;
             const statusColor = slot.unlocked
                 ? slot.placedEffectId
                     ? new Color(86, 154, 72, 255)
@@ -12169,19 +12212,6 @@ export class HomeSceneRoot extends Component {
         challengeStatus.node.active = false;
     }
 
-    private getGardenSupportSlotStatusText(slot: GardenPageSummary['slotSummaries'][number]): string {
-        if (!slot.unlocked) {
-            return '未解锁';
-        }
-        if (slot.placedEffectName) {
-            return slot.placedEffectName;
-        }
-        if (slot.unlockedEffectCount > 0) {
-            return '可设置';
-        }
-        return '待试炼';
-    }
-
     private renderChallengePageLabels(): void {
         const parents = [this.gardenHeroRoot, this.levelRailRoot, this.rewardPreviewRoot, this.lockedHintRoot];
         const names = [
@@ -12195,8 +12225,10 @@ export class HomeSceneRoot extends Component {
             'ChallengeRailTitle2',
             'ChallengeRailValue2',
             'ChallengeRewardChip',
+            'ChallengeRewardDetail',
             'ChallengeRewardAction',
             'ChallengeHintChip',
+            'ChallengeHintText',
         ];
         const challengeVisible = !!this.runtime && this.runtime.currentPage === 'challenge';
         names.forEach((name) => {
@@ -12258,12 +12290,38 @@ export class HomeSceneRoot extends Component {
         const rewardAction = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'ChallengeRewardAction');
         this.placeSimpleLabel(rewardAction, rewardSize.width, rewardSize.height, { x: rewardSize.width - 98 * rewardUnit, y: 30 * rewardUnit, width: 84 * rewardUnit, height: 30 * rewardUnit }, 11 * rewardUnit, 15 * rewardUnit, true, 1, COLORS.text);
         rewardAction.string = chest?.status === 'claimable' ? '领取' : '预览';
+        const rewardDetail = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'ChallengeRewardDetail');
+        this.placeSimpleLabel(
+            rewardDetail,
+            rewardSize.width,
+            rewardSize.height,
+            { x: 24 * rewardUnit, y: 42 * rewardUnit, width: rewardSize.width - 142 * rewardUnit, height: 20 * rewardUnit },
+            10.5 * rewardUnit,
+            14 * rewardUnit,
+            false,
+            0,
+            COLORS.subText,
+        );
+        rewardDetail.string = this.buildChallengeRewardInlineText(chest);
 
         const hintSize = this.getNodeSize(this.lockedHintRoot);
         const hintUnit = Math.min(hintSize.width / 357, hintSize.height / 58);
         const hintChip = this.ensureRuntimeLabel(this.lockedHintRoot, 'ChallengeHintChip');
         this.placeSimpleLabel(hintChip, hintSize.width, hintSize.height, { x: 16 * hintUnit, y: 12 * hintUnit, width: 56 * hintUnit, height: 16 * hintUnit }, 9.2 * hintUnit, 12 * hintUnit, true, 1, new Color(121, 151, 84, 255));
         hintChip.string = '提示';
+        const hintText = this.ensureRuntimeLabel(this.lockedHintRoot, 'ChallengeHintText');
+        this.placeSimpleLabel(
+            hintText,
+            hintSize.width,
+            hintSize.height,
+            { x: 82 * hintUnit, y: 12 * hintUnit, width: hintSize.width - 104 * hintUnit, height: 18 * hintUnit },
+            10.5 * hintUnit,
+            14 * hintUnit,
+            false,
+            0,
+            COLORS.subText,
+        );
+        hintText.string = challenge.unlocked ? '自由挑战拿星，特效回花房使用' : challenge.hint;
     }
 
     private renderShowcaseActionLabels(): void {
@@ -15693,12 +15751,7 @@ export class HomeSceneRoot extends Component {
             );
             return;
         }
-        const selectedCard =
-            (codex.selectedThemeCardId
-                ? codex.themeCardEntries.find((entry) => entry.cardId === codex.selectedThemeCardId)
-                : null) ??
-            codex.themeCardEntries.find((entry) => entry.stateKey === 'drawn') ??
-            null;
+        const selectedCard = this.getCodexActivationCandidateEntry(codex);
         if (!selectedCard || selectedCard.stateKey !== 'drawn') {
             this.showOverlay(
                 'codex',
@@ -16459,6 +16512,16 @@ export class HomeSceneRoot extends Component {
         return `\u8fd8\u5dee ${chest.remainingStars} \u661f\n${chest.title}\n${chest.rewardLabel}`;
     }
 
+    private buildChallengeRewardInlineText(chest: ChallengeChestSummary | null): string {
+        if (!chest) {
+            return '9/18/27 星解锁花房特效';
+        }
+        if (chest.status === 'claimable') {
+            return `${chest.rewardLabel}`;
+        }
+        return `还差 ${chest.remainingStars} 星 · ${chest.rewardLabel}`;
+    }
+
     private buildChallengeHintText(challenge: ChallengeHomeSummary, chest: ChallengeChestSummary | null): string {
         if (!chest) {
             return challenge.hint;
@@ -16877,6 +16940,18 @@ export class HomeSceneRoot extends Component {
             leaderboardEntryRects: this.leaderboardEntryRects,
             showcaseReturnPage: this.showcaseReturnPage,
             showcaseViewMode: this.showcaseViewMode,
+            guidanceBadges: this.runtime
+                ? {
+                      dailyTaskClaimable: this.runtime.dailyTask.claimableReward.count > 0,
+                      staminaGardenCompletionAlert:
+                          this.overlayKind === 'staminaRecover'
+                              ? this.getStaminaRecoverOverlaySnapshot().gardenActionAlert
+                              : false,
+                  }
+                : {
+                      dailyTaskClaimable: false,
+                      staminaGardenCompletionAlert: false,
+                  },
             runtime: this.runtime,
         };
     }

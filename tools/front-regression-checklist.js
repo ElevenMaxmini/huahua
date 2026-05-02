@@ -692,6 +692,90 @@ async function main() {
       };
     });
 
+    await runScenario(results, 'home_daily_task_claimable_badge', async () => {
+      await openHome(page, {
+        stamina: 12,
+        coins: 5,
+        totalSunshine: 12,
+        lifetimeSunshine: 12,
+        levelIndex: 2,
+        unlockedLevelCount: 3,
+        dailyTasks: {
+          progress: {
+            clear_levels: 3,
+            collect_sun: 12,
+            perfect_clear: 1,
+          },
+          claimed: {
+            clear_levels: false,
+            collect_sun: false,
+            perfect_clear: false,
+          },
+        },
+      });
+      const snapshot = await getHomeSnapshot(page);
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'home-daily-task-claimable-badge.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      assertCondition(
+        snapshot.debug.guidanceBadges?.dailyTaskClaimable === true,
+        'Completed daily tasks should mark the home task card with a claimable badge',
+        snapshot.debug.guidanceBadges,
+      );
+
+      return {
+        screenshotPath,
+        guidanceBadges: snapshot.debug.guidanceBadges,
+        claimableReward: snapshot.debug.runtime.dailyTask.claimableReward,
+      };
+    });
+
+    await runScenario(results, 'stamina_recover_garden_completion_badge', async () => {
+      await openHome(page, {
+        stamina: 2,
+        coins: 10,
+        totalSunshine: 54,
+        lifetimeSunshine: 54,
+        levelIndex: 10,
+        unlockedLevelCount: 11,
+        flowerhouseState: {
+          selectedIndex: 0,
+          selectedThemeCardId: 'dawn-yard-classic',
+          themeCardProgress: {
+            'dawn-yard-classic': {
+              unlockedBatchCount: 3,
+              lastUnlockedBatchId: null,
+            },
+          },
+          currentLightingThemeCardIds: {
+            'dawn-yard': 'dawn-yard-classic',
+          },
+        },
+      });
+      await mutateHomeComponent(page, 'handlePrimaryActionTap');
+      await sleep(350);
+      const snapshot = await getHomeSnapshot(page);
+      const screenshotPath = path.resolve(OUTPUT_ROOT, 'stamina-recover-garden-completion-badge.png');
+      await saveCanvasScreenshot(page, screenshotPath);
+
+      assertCondition(snapshot.debug.overlayKind === 'staminaRecover', 'Expected stamina recover overlay', snapshot.debug);
+      assertCondition(
+        snapshot.debug.guidanceBadges?.staminaGardenCompletionAlert === true,
+        'Stamina recover overlay should badge the flowerhouse action when current sunshine can complete the illustration',
+        snapshot.debug.guidanceBadges,
+      );
+
+      return {
+        screenshotPath,
+        guidanceBadges: snapshot.debug.guidanceBadges,
+        gardenPage: {
+          litNodeCount: snapshot.debug.runtime.gardenPage.litNodeCount,
+          totalNodeCount: snapshot.debug.runtime.gardenPage.totalNodeCount,
+          totalSunshine: snapshot.debug.runtime.totalSunshine,
+        },
+      };
+    });
+
     await runScenario(results, 'home_low_stamina_recover_enters_level', async () => {
       await openHome(page, {
         stamina: 2,
@@ -1443,8 +1527,9 @@ async function main() {
       assertCondition(challengeSnapshot.debug.currentPage === 'challenge', 'Challenge tab should switch to challenge page', challengeSnapshot.debug);
       assertCondition(challengeSnapshot.debug.runtime.titleText === '试炼', 'Challenge page should update title', challengeSnapshot.debug.runtime);
       assertCondition(
-        challengeSnapshot.debug.runtime.heroProgressText.includes('已通过 4/9 关'),
-        'Challenge page should show completed challenge count',
+        challengeSnapshot.debug.runtime.heroProgressText.includes('星') &&
+          challengeSnapshot.debug.runtime.rewardPreviewText.includes('解锁特效'),
+        'Challenge page should show the star/effect unlock goal',
         challengeSnapshot.debug.runtime,
       );
       assertCondition(
@@ -1457,9 +1542,10 @@ async function main() {
       );
 
       assertCondition(
-        challengeSnapshot.debug.runtime.heroProgressText.includes('\u6c1b\u56f4') &&
+        (challengeSnapshot.debug.runtime.heroProgressText.includes('\u6c1b\u56f4') ||
+          challengeSnapshot.debug.runtime.heroProgressText.includes('\u7279\u6548')) &&
           !challengeSnapshot.debug.runtime.heroProgressText.includes('\u793c\u76d2'),
-        'Challenge page progress copy should use atmosphere wording instead of old gift-box wording',
+        'Challenge page progress copy should use effect wording instead of old gift-box wording',
         challengeSnapshot.debug.runtime,
       );
 
@@ -1581,7 +1667,12 @@ async function main() {
       });
 
       const gardenBefore = await getHomeSnapshot(page);
-      assertCondition(gardenBefore.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('花粉') || gardenBefore.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('未启用'), 'Garden slot should show the effect-capable state', gardenBefore.debug.runtime.gardenPage.slotSummaries);
+      assertCondition(
+        gardenBefore.debug.runtime.gardenPage.slotSummaries[0]?.statusKey === 'available' &&
+          gardenBefore.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel === '可设置',
+        'Garden slot should show the effect-capable state',
+        gardenBefore.debug.runtime.gardenPage.slotSummaries,
+      );
 
       await mutateHomeComponent(page, 'cycleGardenAtmosphereSlot', ['chapter-01-slot-01']);
       await sleep(250);
@@ -1670,7 +1761,8 @@ async function main() {
       const before = await getHomeSnapshot(page);
       assertCondition(before.debug.runtime.gardenPage.slotSummaries[0]?.unlocked === true, 'Garden slot should already be unlocked', before.debug.runtime.gardenPage.slotSummaries);
       assertCondition(
-        before.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('试炼') || before.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel.includes('特效'),
+        before.debug.runtime.gardenPage.slotSummaries[0]?.statusKey === 'trial_locked' &&
+          before.debug.runtime.gardenPage.slotSummaries[0]?.statusLabel === '待试炼',
         'Unlocked slot without owned effects should expose the trial/effect hint state',
         before.debug.runtime.gardenPage.slotSummaries,
       );

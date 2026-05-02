@@ -176,7 +176,7 @@ export function getTutorialStepConfig(flow: TutorialFlowState | null): TutorialS
                 pulseCells: getTutorialTargetSet(0, 'second'),
                 bubbles: [
                     {
-                        text: '\u73b0\u5728\u9ec4\u8272\u533a\u57df\u53ea\u5269\u4e00\u4e2a\u4f4d\u7f6e\uff0c\u53cc\u51fb\u627e\u5230\u82b1\u82b1',
+                        text: '\u73b0\u5728\u7eff\u8272\u533a\u57df\u53ea\u5269\u4e00\u4e2a\u4f4d\u7f6e\uff0c\u53cc\u51fb\u627e\u5230\u82b1\u82b1',
                         anchor: 'bottom',
                     },
                 ],

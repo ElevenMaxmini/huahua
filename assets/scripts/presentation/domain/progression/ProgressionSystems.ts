@@ -324,6 +324,7 @@ export interface FlowerhouseSlotSummary {
     slotId: string;
     title: string;
     unlocked: boolean;
+    statusKey: 'locked' | 'equipped' | 'available' | 'trial_locked';
     placedEffectId: string | null;
     placedEffectName: string | null;
     placedEffectKind: AtmosphereEffectDefinition['kind'] | null;
@@ -1723,7 +1724,6 @@ export function buildCodexPageSummary(progress: ProgressionState): CodexPageSumm
         normalized.flowerhouseState.lastDrawnThemeCardId
             ? getFlowerhouseThemeCardById(normalized.flowerhouseState.lastDrawnThemeCardId)
             : null;
-    const currentLightingThemeCard = getCurrentLightingFlowerhouseThemeCard(normalized, getSelectedFlowerhouseTheme(normalized));
     const themeDrawPoolCount = getFlowerhouseThemeDrawPool(normalized).length;
     const themeCardDrawPoolCount = getFlowerhouseThemeCardDrawPool(normalized).length;
 
@@ -1754,7 +1754,7 @@ export function buildCodexPageSummary(progress: ProgressionState): CodexPageSumm
         lastDrawnThemeCardId: lastDrawnThemeCard?.id ?? null,
         lastDrawnThemeCardName: lastDrawnThemeCard?.name ?? null,
         selectedThemeCardId: normalized.flowerhouseState.selectedThemeCardId,
-        currentLightingThemeCardId: currentLightingThemeCard?.id ?? null,
+        currentLightingThemeCardId: gardenPage.currentLightingThemeCardId,
         themeFragmentCount: 0,
         duplicateThemeFragmentReward: 0,
         fertilizerCount: 0,
@@ -2125,7 +2125,7 @@ function isFlowerhouseUnlockQueueFull(progress: ProgressionState): boolean {
 export function buildGardenPageSummary(progress: ProgressionState): GardenPageSummary {
     const normalized = normalizeProgressionState(progress);
     const fallbackTheme = getSelectedFlowerhouseTheme(normalized);
-    const selectedTheme = fallbackTheme;
+    const selectedTheme = getGardenDisplayFlowerhouseTheme(normalized, fallbackTheme);
     const currentLightingCard = getCurrentLightingFlowerhouseThemeCard(normalized, selectedTheme);
     const selectedThemeCard = getSelectedFlowerhouseThemeCard(normalized, selectedTheme);
     const displayThemeCard = currentLightingCard ?? selectedThemeCard;
@@ -2162,17 +2162,18 @@ export function buildGardenPageSummary(progress: ProgressionState): GardenPageSu
         const unlockedEffectIds = getUnlockedAtmosphereEffectIdsForSlot(normalized, slot);
         const placedEffectId = unlocked ? resolveOwnedAtmosphereEffectIdForSlot(normalized, slot, placement) : null;
         const placedEffect = placedEffectId ? getAtmosphereEffectDefinition(placedEffectId) : null;
-        const statusLabel = !unlocked ? '\u672a\u89e3\u9501' : placedEffect?.name ?? '\u5f85\u6fc0\u6d3b';
+        const status = describeFlowerhouseSlotRuntimeState(unlocked, placedEffect, unlockedEffectIds.length);
         return {
             slotId: slot.slotId,
             title: slot.title,
             unlocked,
+            statusKey: status.statusKey,
             placedEffectId: placedEffectId || null,
             placedEffectName: placedEffect?.name ?? null,
             placedEffectKind: placedEffect?.kind ?? null,
             unlockedEffectCount: unlockedEffectIds.length,
             totalEffectCount: slot.effectIds.length,
-            statusLabel,
+            statusLabel: status.statusLabel,
         };
     });
     const unlockedThemeCount = FLOWERHOUSE_THEME_DEFINITIONS.filter((theme) =>
@@ -3377,6 +3378,35 @@ function resolveOwnedAtmosphereEffectIdForSlot(
     return null;
 }
 
+function describeFlowerhouseSlotRuntimeState(
+    unlocked: boolean,
+    placedEffect: AtmosphereEffectDefinition | null,
+    unlockedEffectCount: number,
+): Pick<FlowerhouseSlotSummary, 'statusKey' | 'statusLabel'> {
+    if (!unlocked) {
+        return {
+            statusKey: 'locked',
+            statusLabel: '\u672a\u89e3\u9501',
+        };
+    }
+    if (placedEffect) {
+        return {
+            statusKey: 'equipped',
+            statusLabel: placedEffect.name,
+        };
+    }
+    if (unlockedEffectCount > 0) {
+        return {
+            statusKey: 'available',
+            statusLabel: '\u53ef\u8bbe\u7f6e',
+        };
+    }
+    return {
+        statusKey: 'trial_locked',
+        statusLabel: '\u5f85\u8bd5\u70bc',
+    };
+}
+
 function getFlowerhouseThemeSlotById(
     slotId: string,
 ): { theme: FlowerhouseThemeDefinition; slot: FlowerhouseSlotDefinition } | null {
@@ -3657,6 +3687,25 @@ function getSelectedFlowerhouseTheme(progress: ProgressionState): FlowerhouseThe
         Math.min(FLOWERHOUSE_THEME_DEFINITIONS.length - 1, Math.floor(progress.flowerhouseState.selectedIndex || 0)),
     );
     return FLOWERHOUSE_THEME_DEFINITIONS[selectedIndex] ?? FLOWERHOUSE_THEME_DEFINITIONS[0];
+}
+
+function getGardenDisplayFlowerhouseTheme(
+    progress: ProgressionState,
+    preferredTheme: FlowerhouseThemeDefinition = getSelectedFlowerhouseTheme(progress),
+): FlowerhouseThemeDefinition {
+    if (getCurrentLightingFlowerhouseThemeCard(progress, preferredTheme)) {
+        return preferredTheme;
+    }
+
+    return (
+        FLOWERHOUSE_THEME_DEFINITIONS.find((theme) => {
+            const currentLightingCardId = progress.flowerhouseState.currentLightingThemeCardIds?.[theme.id] ?? '';
+            const currentLightingCard = getFlowerhouseThemeCardById(currentLightingCardId);
+            return !!currentLightingCard && currentLightingCard.themeId === theme.id && isFlowerhouseThemeCardPurchased(progress, currentLightingCard);
+        }) ??
+        FLOWERHOUSE_THEME_DEFINITIONS.find((theme) => !!getCurrentLightingFlowerhouseThemeCard(progress, theme)) ??
+        preferredTheme
+    );
 }
 
 function getCurrentLightingFlowerhouseThemeCard(
@@ -4041,22 +4090,19 @@ export function assignFlowerhouseThemeUnlockQueueSlot(
         nextQueue.splice(0, nextQueue.length, activeEntry, ...tail);
     }
 
-    const themeIndex = FLOWERHOUSE_THEME_DEFINITIONS.findIndex((entry) => entry.id === theme.id);
-        return {
-            code: 'success',
-            assignedSlotIndex: safeSlotIndex,
+    return {
+        code: 'success',
+        assignedSlotIndex: safeSlotIndex,
         movedFromSlotIndex,
         replacedCardId,
-            nextProgress: normalizeProgressionState({
-                ...normalized,
-                flowerhouseState: {
-                    ...normalized.flowerhouseState,
-                    themeUnlockQueue: nextQueue,
-                    selectedThemeCardId: card.id,
-                    selectedIndex: themeIndex >= 0 ? themeIndex : normalized.flowerhouseState.selectedIndex,
-                },
-            }),
-        };
+        nextProgress: normalizeProgressionState({
+            ...normalized,
+            flowerhouseState: {
+                ...normalized.flowerhouseState,
+                themeUnlockQueue: nextQueue,
+            },
+        }),
+    };
 }
 
 export function enqueueFlowerhouseThemeUnlock(
@@ -4102,7 +4148,6 @@ export function enqueueFlowerhouseThemeUnlock(
         flowerhouseState: {
             ...normalized.flowerhouseState,
             themeUnlockQueue: nextQueue,
-            selectedThemeCardId: card.id,
         },
     });
 }
@@ -4158,8 +4203,6 @@ export function drawFlowerhouseTheme(progress: ProgressionState, now = Date.now(
             themeFragments: Math.max(0, normalized.flowerhouseState.themeFragments + fragmentReward),
             lastDrawnThemeId: theme.id,
             lastDrawnThemeCardId: card.id,
-            selectedThemeCardId: card.id,
-            selectedIndex: FLOWERHOUSE_THEME_DEFINITIONS.findIndex((entry) => entry.id === theme.id),
         },
     });
     return {

@@ -225,3 +225,34 @@ TODO
   - `HomeSceneRoot.ts` now gives codex/garden a two-layer header: centered page title on top, `主页` + `花房` navigation on the lower row, system action on the right.
   - The codex content modules are shifted down by increasing only the header zone; activation card, draw strip, unlocked collection, and target wall internals were not restructured.
   - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, and `output/codex-captures/codex-current-preview.png`.
+- 2026-05-02: Ran the new-player flow audit for `1-20 mainline -> flowerhouse -> codex draw -> trial effect unlock`.
+  - Added `tools/new-player-flow-audit.js` to reset a new-player state, simulate 20 mainline clears, complete the first illustration, draw and activate a new theme card, clear 3 trial levels for 9 stars, claim the first atmosphere-effect pack, and place an effect back in flowerhouse.
+  - Verified current preview health first with `node tools/front-regression-checklist.js` (`allPassed: true`), then ran `node tools/new-player-flow-audit.js`.
+  - Confirmed the main resource loop is mostly connected: 20 clears reached level index 20 / unlocked level count 21, required 7 stamina ad recoveries, produced 134 coins and 86 sunshine, completed `dawn-yard-classic` with 12 additional lighting actions, returned +6 stamina on illustration completion, drew one new theme card for 120 coins, and unlocked `effect-pollen-soft` / `effect-sun-motes` after 9 trial stars.
+  - Current product-flow finding: `drawFlowerhouseTheme()` still changes `selectedThemeCardId` and `selectedIndex` to the newly drawn, not-yet-activated card. This makes the flowerhouse summary jump from the completed current card (`晨光小院`) to the activating card (`窗边花阅室`) before it is usable. The expected behavior is that draw/activation changes codex state only; flowerhouse current-lighting target should remain on the current purchased card until activation completes or the player explicitly switches.
+  - Audit artifacts: `output/new-player-flow-audit/new-player-flow-audit-report.json`, plus screenshots `01-initial-home.png` through `05-challenge-after-claim.png`.
+- 2026-05-02: Fixed the theme-card draw/activation flow stealing the flowerhouse current-lighting target.
+  - `drawFlowerhouseTheme()`, `enqueueFlowerhouseThemeUnlock()`, and `assignFlowerhouseThemeUnlockQueueSlot()` no longer mutate `flowerhouseState.selectedThemeCardId` or `selectedIndex`; draw/activation now stays in codex/activation state and leaves flowerhouse lighting on the current card.
+  - `buildGardenPageSummary()` now falls back to an existing purchased `currentLightingThemeCardIds` entry if stale selection points at a non-lightable theme, protecting old saves that were already switched by the previous bug.
+  - `HomeSceneRoot.ts` now starts codex activation from `lastDrawnThemeCardId`/drawn card candidates instead of relying on flowerhouse selection.
+  - Tightened `tools/new-player-flow-audit.js` with `draw_does_not_steal_flowerhouse_lighting_target` and `activation_does_not_steal_flowerhouse_lighting_target`, checking both displayed card and `currentLightingThemeCardId`.
+  - Verified with `npm run typecheck`, `node tools/front-regression-checklist.js`, Cocos `/api/project/refresh_assets` + `/api/sceneAdvanced/soft_reload_scene`, and `node tools/new-player-flow-audit.js` (`allPassed: true`).
+- 2026-05-02: Re-ran the current-version product/system walkthrough and fixed one visual regression found during review.
+  - Re-tested `npm run typecheck`, `node tools/front-regression-checklist.js`, and `node tools/new-player-flow-audit.js`; both automated reports are still `allPassed: true`.
+  - Product loop verified: home/mainline/stamina recovery, level-5 flowerhouse guide, flowerhouse sunshine lighting, codex draw/activation without stealing the current flowerhouse target, challenge star reward, and flowerhouse effect placement.
+  - Visual walkthrough found the challenge page still had legacy generic labels active, causing reward/hint text to clip along the left edge of the canvas.
+  - `HomeSceneRoot.ts` now disables the generic `levelRail/reward/hint` labels on the challenge page and renders compact challenge reward/hint copy inside the dedicated challenge cards.
+  - Cocos `/api/project/refresh_assets` + `/api/sceneAdvanced/soft_reload_scene` succeeded; latest challenge capture no longer shows left-edge clipped text.
+  - Residual product risks: first 20 mainline clears still require 7 stamina ad recoveries and only expose `4x4`/`5x5` board tiers, so early stamina pressure and board variety remain worth a product review.
+- 2026-05-02: Added non-short-circuit stamina-source guidance prompts.
+  - Product direction: keep the rewarded-ad stamina card as the main monetization path, but strongly remind players of existing production systems instead of redirecting them automatically.
+  - Home task card now shows a WeChat-style red dot when `dailyTask.claimableReward.count > 0`; the old text-dot label was removed so the cue is visual, not copy-heavy.
+  - The stamina-recover ad overlay now badges the flowerhouse shortcut only when the player is stamina-blocked and current sunshine is enough to fully complete the active illustration.
+  - Added `guidanceBadges` to `__huahuaHomeDebug` and two regression scenarios:
+    - `home_daily_task_claimable_badge`
+    - `stamina_recover_garden_completion_badge`
+  - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets` + `/api/sceneAdvanced/soft_reload_scene`, `node tools/front-regression-checklist.js`, and `node tools/new-player-flow-audit.js` (`allPassed: true`).
+- 2026-05-02: Fixed tutorial-01 region-color copy mismatch.
+  - `tutorial-01` second flower target is in green `R3`, but the guide bubble still said yellow region.
+  - Updated only the `place-second` tutorial copy to say green; `tutorial-02` keeps the yellow-region copy because its target remains in the yellow region.
+  - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets`, and `/api/sceneAdvanced/soft_reload_scene`.
