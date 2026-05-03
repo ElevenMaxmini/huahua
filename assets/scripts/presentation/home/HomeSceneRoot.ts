@@ -36,7 +36,6 @@ import {
     FlowerInventorySummary,
     GardenPageSummary,
     GardenUpgradeSummary,
-    FLOWERHOUSE_THEME_COMPLETE_STAMINA_REWARD,
     MAIN_LEVEL_STAMINA_COST,
     activateSeedPouch,
     advanceCompletedFlowerhouseLightingCard,
@@ -51,7 +50,6 @@ import {
     clearFlowerInventorySlot,
     claimChallengeChestReward,
     claimDailyTaskRewards,
-    cycleFlowerhouseSlotAtmosphere,
     drawFlowerhouseTheme,
     enqueueFlowerhouseThemeUnlock,
     assignFlowerhouseThemeUnlockQueueSlot,
@@ -65,7 +63,7 @@ import {
     getFlowerhouseUnlockQueueSlotUnlockLevel,
     normalizeProgressionState,
     resolveFlowerArtAssetId,
-    unlockNextFlowerhouseBatch,
+    unlockNextFlowerhouseBatchWithReward,
     useFertilizerOnFlower,
     accelerateFlowerhouseThemeUnlock,
 } from '../domain/progression/ProgressionSystems';
@@ -118,7 +116,6 @@ import {
     buildCodexGardenLevelRailText as buildCodexGardenLevelRailTextCopy,
     buildCodexGardenRewardPreviewText as buildCodexGardenRewardPreviewTextCopy,
     buildCodexOverlayText as buildCodexOverlayTextCopy,
-    buildGardenSideLoopText as buildGardenSideLoopTextCopy,
     buildGardenMainProgressText as buildGardenMainProgressTextCopy,
     buildHomeDailyTaskOverlayText as buildHomeDailyTaskOverlayTextCopy,
     buildInventoryCtaText,
@@ -320,7 +317,7 @@ export class HomeSceneRoot extends Component {
             this.gardenDescLabel.string = this.getShowcasePanelTitle(this.runtime.gardenPage);
         }
         if (this.gardenProgressLabel) {
-            this.gardenProgressLabel.string = `\u63d2\u753b\u5143\u7d20 ${this.getShowcaseLitCount(this.runtime.gardenPage)}/${this.runtime.gardenPage.totalNodeCount}\n\u88c5\u9970 ${this.runtime.gardenPage.placedSlotCount}/${this.runtime.gardenPage.unlockedSlotCount}  \u5df2\u542f\u7528`;
+            this.gardenProgressLabel.string = `\u63d2\u753b\u5143\u7d20 ${this.getShowcaseLitCount(this.runtime.gardenPage)}/${this.runtime.gardenPage.totalNodeCount}`;
         }
     }
 
@@ -441,14 +438,6 @@ export class HomeSceneRoot extends Component {
             const gardenThemeName = gardenPage.hasActiveThemeCard
                 ? this.getGardenPageDisplayCardName(gardenPage, codex)
                 : '\u5f85\u5b89\u6392\u4e3b\u9898\u5361';
-            const slotPreview = gardenPage.themeUnlockState !== 'unlocked'
-                ? gardenPage.themeStateLabel
-                : gardenPage.slotSummaries.length > 0
-                  ? gardenPage.slotSummaries
-                        .slice(0, 2)
-                        .map((slot) => `${slot.title}\uff1a${slot.statusLabel}`)
-                        .join(' / ')
-                  : '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u88c5\u9970\u4f4d';
             titleText = '\u82b1\u623f';
             subTitleText = '';
             heroTitleText = gardenThemeName;
@@ -462,10 +451,12 @@ export class HomeSceneRoot extends Component {
                       : gardenPage.themeUnlockState === 'drawable'
                         ? `\u4e3b\u9898\u56fe\u9274\n\u8bf7\u524d\u5f80\u56fe\u9274\u9875\u62bd\u53d6 ${gardenThemeName}`
                         : `\u89e3\u9501\u961f\u5217\n${gardenPage.themeStateLabel}`;
-            rewardPreviewText = slotPreview;
+            rewardPreviewText = gardenPage.themeUnlockState !== 'unlocked'
+                ? gardenPage.themeStateLabel
+                : `\u70b9\u4eae\u8fdb\u5ea6 ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}`;
             hintText =
                 gardenPage.themeUnlockState === 'unlocked'
-                    ? buildGardenSideLoopTextCopy(challenge, challengeChest)
+                    ? `\u6ce8\u5165\u9633\u5149\u70b9\u4eae\u63d2\u753b\n\u524d\u4e24\u6bb5\u53ef\u83b7\u5f97\u4f53\u529b\u5956\u52b1`
                     : '\u8fd9\u4e2a\u4e3b\u9898\u8fd8\u4e0d\u80fd\u70b9\u4eae\uff0c\u8bf7\u5148\u5728\u4e3b\u9898\u56fe\u9274\u5b8c\u6210\u62bd\u53d6\u6216\u89e3\u9501';
             ctaText = gardenPage.themeActionLabel;
             progressValue = gardenPage.litProgress;
@@ -473,11 +464,11 @@ export class HomeSceneRoot extends Component {
             titleText = '\u8bd5\u70bc';
             subTitleText = `${challenge.name}  \u661f\u7ea7 ${challenge.stars}/${challenge.totalStars}`;
             heroTitleText = challenge.name;
-            heroDesc = challenge.unlocked ? '\u5b8c\u6210\u8bd5\u70bc\u62ff\u661f\uff0c\u89e3\u9501\u82b1\u623f\u753b\u9762\u7279\u6548' : '\u8bd5\u70bc\u8fd8\u672a\u5f00\u542f';
+            heroDesc = challenge.unlocked ? '\u5b8c\u6210\u8bd5\u70bc\u62ff\u661f\uff0c\u8bb0\u5f55\u6311\u6218\u6210\u7ee9' : '\u8bd5\u70bc\u8fd8\u672a\u5f00\u542f';
             heroProgressText = challenge.unlocked
-                ? `\u5df2\u62ff\u661f ${challenge.stars}/${challenge.totalStars}\n\u4e0b\u7ec4\u7279\u6548\u8fd8\u5dee ${challenge.remainingStarsToNextChest} \u661f`
+                ? `\u5df2\u62ff\u661f ${challenge.stars}/${challenge.totalStars}\n\u4e0b\u4e2a\u76ee\u6807\u8fd8\u5dee ${challenge.remainingStarsToNextChest} \u661f`
                 : challenge.hint;
-            levelRailText = `\u7279\u6548\u8bd5\u70bc\n\u5173\u5361 ${challenge.completedCount}/${challenge.totalCount}\n\u661f\u661f ${challenge.stars}/${challenge.totalStars}`;
+            levelRailText = `\u8bd5\u70bc\u5173\u5361\n\u5173\u5361 ${challenge.completedCount}/${challenge.totalCount}\n\u661f\u661f ${challenge.stars}/${challenge.totalStars}`;
             rewardPreviewText = buildChallengeRewardPreviewTextCopy(challengeChest);
             hintText = buildChallengeHintTextCopy(challenge, challengeChest);
             ctaText = buildChallengeCtaTextCopy(challenge, challengeChest);
@@ -547,12 +538,12 @@ export class HomeSceneRoot extends Component {
             subTitleText = '';
             heroTitleText = `${showcaseThemeName}  ${this.getShowcaseStageChipLabel()}`;
             heroDesc = this.getShowcasePanelTitle(gardenPage);
-            heroProgressText = `\u63d2\u753b\u5143\u7d20 ${showcaseLitCount}/${gardenPage.totalNodeCount}\n\u6c1b\u56f4 ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount}  \u5df2\u542f\u7528`;
-            levelRailText = `${this.getShowcasePanelTitle(gardenPage)}\n${showcaseFocusNode ? `${showcaseFocusNode.title}  ${showcaseFocusNode.cost}\u9633\u5149` : '\u82b1\u56ed\u5df2\u7ecf\u5b8c\u6574\u70b9\u4eae'}`;
-            rewardPreviewText = `\u5f53\u524d\u6c1b\u56f4\u4f4d\n${gardenPage.slotSummaries.length > 0 ? gardenPage.slotSummaries.map((slot) => `${slot.title}\uff1a${slot.statusLabel}`).join('\n') : '\u6682\u65e0\u6c1b\u56f4\u4f4d'}`;
-            hintText = `\u4e3b\u9898\u5b8c\u6210\n\u5df2\u6fc0\u6d3b\u4e3b\u9898 ${codex.unlockedThemeCount}/${codex.totalThemeCount}\n\u88c5\u9970 ${gardenPage.placedSlotCount}/${gardenPage.unlockedSlotCount} \u5df2\u542f\u7528`;
+                heroProgressText = `\u63d2\u753b\u5143\u7d20 ${showcaseLitCount}/${gardenPage.totalNodeCount}`;
+                levelRailText = `${this.getShowcasePanelTitle(gardenPage)}\n${showcaseFocusNode ? `${showcaseFocusNode.title}  ${showcaseFocusNode.cost}\u9633\u5149` : '\u82b1\u56ed\u5df2\u7ecf\u5b8c\u6574\u70b9\u4eae'}`;
+                rewardPreviewText = `\u70b9\u4eae\u8fdb\u5ea6\n${showcaseLitCount}/${gardenPage.totalNodeCount}`;
+            hintText = `\u4e3b\u9898\u5b8c\u6210\n\u5df2\u6fc0\u6d3b\u4e3b\u9898 ${codex.unlockedThemeCount}/${codex.totalThemeCount}`;
             ctaText = '\u8fd4\u56de\u82b1\u623f';
-            progressValue = Math.max(showcaseProgress, gardenPage.placedSlotCount > 0 ? 1 : 0);
+            progressValue = showcaseProgress;
         } else if (currentPage === 'leaderboard') {
             const leader = leaderboard?.entries[0] ?? null;
             titleText = '\u597d\u53cb\u6392\u884c\u699c';
@@ -9280,76 +9271,22 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.runtime.currentPage === 'garden') {
-            const visibleSlots = this.runtime.gardenPage.slotSummaries.slice(0, 2);
-            const layout = this.getGardenSupportCardLayout(size, visibleSlots.length);
-            const unit = layout.unit;
+            const unit = Math.min(size.width / 154, size.height / 92);
+            const garden = this.runtime.gardenPage;
+            const progress = `${garden.litNodeCount}/${garden.totalNodeCount}`;
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 22 * unit, new Color(255, 251, 246, 255), COLORS.border);
             this.gardenSupportRects = [];
-            visibleSlots.forEach((slot, index) => {
-                const slotLayout = layout.slotLayouts[index];
-                if (!slotLayout) {
-                    return;
-                }
-                this.fillLayoutRect(graphics, size.width, size.height, slotLayout.slotRect, 14 * unit, new Color(255, 251, 245, 255), new Color(233, 222, 205, 228));
-                this.fillLayoutRect(
-                    graphics,
-                    size.width,
-                    size.height,
-                    slotLayout.iconRect,
-                    slotLayout.iconRect.height / 2,
-                    new Color(248, 242, 232, 255),
-                    new Color(232, 220, 201, 220),
-                );
-                this.fillLayoutRect(
-                    graphics,
-                    size.width,
-                    size.height,
-                    {
-                        x: slotLayout.iconRect.x + 2 * unit,
-                        y: slotLayout.iconRect.y + 2 * unit,
-                        width: slotLayout.iconRect.width - 4 * unit,
-                        height: slotLayout.iconRect.height * 0.42,
-                    },
-                    8 * unit,
-                    new Color(255, 255, 255, 54),
-                    new Color(0, 0, 0, 0),
-                );
-                const iconCenterX = slotLayout.iconRect.x + slotLayout.iconRect.width / 2 - size.width / 2;
-                const iconCenterY = size.height / 2 - slotLayout.iconRect.y - slotLayout.iconRect.height / 2;
-                if (slot.unlocked && slot.placedEffectId && slot.placedEffectKind) {
-                    this.drawAtmosphereEffectCluster(
-                        graphics,
-                        slot.placedEffectKind,
-                        iconCenterX,
-                        iconCenterY,
-                        slotLayout.iconRect.width * 1.06,
-                        slotLayout.iconRect.height * 0.86,
-                        1,
-                        index,
-                    );
-                } else if (!slot.unlocked) {
-                    graphics.fillColor = new Color(226, 220, 210, 180);
-                    graphics.circle(iconCenterX, iconCenterY, slotLayout.iconRect.width * 0.27);
-                    graphics.fill();
-                }
-                this.drawGardenSupportSlotStateIcon(
-                    graphics,
-                    slot.unlocked ? (slot.placedEffectId ? 'planted' : 'empty') : 'locked',
-                    slotLayout.stateCenterX - size.width / 2,
-                    size.height / 2 - slotLayout.stateCenterY,
-                    5.2 * unit,
-                );
-                this.gardenSupportRects.push({
-                    kind: 'slot',
-                    slotId: slot.slotId,
-                    rect: {
-                        x: slotLayout.slotRect.x,
-                        y: slotLayout.slotRect.y,
-                        width: slotLayout.slotRect.width,
-                        height: slotLayout.slotRect.height,
-                    },
-                });
-            });
+            const iconX = -size.width / 2 + 25 * unit;
+            const iconY = 0;
+            drawSunflowerFaceArt(graphics, iconX, iconY, 42 * unit, garden.litNodeCount > 0, 0.18);
+            const barX = -size.width / 2 + 56 * unit;
+            const barY = -size.height / 2 + 22 * unit;
+            const barWidth = size.width - 78 * unit;
+            const barHeight = 9 * unit;
+            this.fillRoundRect(graphics, barX, barY, barWidth, barHeight, barHeight / 2, new Color(235, 226, 211, 255), new Color(0, 0, 0, 0));
+            graphics.fillColor = COLORS.primary;
+            graphics.roundRect(barX, barY, Math.max(barHeight, barWidth * garden.litProgress), barHeight, barHeight / 2);
+            graphics.fill();
             return;
         }
 
@@ -11830,7 +11767,7 @@ export class HomeSceneRoot extends Component {
         labelNames.forEach((name) => {
             const existing = this.rewardPreviewRoot?.getChildByName(name)?.getComponent(Label) ?? null;
             if (existing) {
-                existing.node.active = !!this.runtime && this.runtime.currentPage === 'garden' && !name.startsWith('GardenSupportChallenge');
+                existing.node.active = !!this.runtime && this.runtime.currentPage === 'garden' && (name === 'GardenSupportSlot0' || name === 'GardenSupportSlot0Status');
             }
         });
 
@@ -11839,9 +11776,7 @@ export class HomeSceneRoot extends Component {
         }
 
         const size = this.getNodeSize(this.rewardPreviewRoot);
-        const visibleSlots = this.runtime.gardenPage.slotSummaries.slice(0, 2);
-        const layout = this.getGardenSupportCardLayout(size, visibleSlots.length);
-        const unit = layout.unit;
+        const unit = Math.min(size.width / 154, size.height / 92);
         const chip = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChip');
         this.placeSimpleLabel(chip, size.width, size.height, { x: 0, y: 0, width: 0, height: 0 }, 1, 1, false, 0, new Color(0, 0, 0, 0));
         chip.string = '';
@@ -11854,51 +11789,37 @@ export class HomeSceneRoot extends Component {
         for (let index = 0; index < 2; index += 1) {
             const slotTitle = this.rewardPreviewRoot.getChildByName(`GardenSupportSlot${index}`)?.getComponent(Label) ?? null;
             const slotStatus = this.rewardPreviewRoot.getChildByName(`GardenSupportSlot${index}Status`)?.getComponent(Label) ?? null;
-            slotTitle && (slotTitle.node.active = index < visibleSlots.length);
-            slotStatus && (slotStatus.node.active = index < visibleSlots.length);
+            slotTitle && (slotTitle.node.active = index === 0);
+            slotStatus && (slotStatus.node.active = index === 0);
         }
 
-        visibleSlots.forEach((slot, index) => {
-            const slotLayout = layout.slotLayouts[index];
-            if (!slotLayout) {
-                return;
-            }
-            const statusText = slot.statusLabel;
-            const statusColor = slot.unlocked
-                ? slot.placedEffectId
-                    ? new Color(86, 154, 72, 255)
-                    : slot.unlockedEffectCount > 0
-                      ? CARD_TEXT_ACCENT
-                      : COLORS.subText
-                : COLORS.subText;
-            const slotTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}`);
-            this.placeSimpleLabel(
-                slotTitle,
-                size.width,
-                size.height,
-                slotLayout.titleRect,
-                10.2 * unit,
-                13 * unit,
-                true,
-                0,
-                slot.unlocked ? CARD_TEXT_ACCENT : COLORS.subText,
-            );
-            slotTitle.string = slot.title;
+        const slotTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportSlot0');
+        this.placeSimpleLabel(
+            slotTitle,
+            size.width,
+            size.height,
+            { x: 54 * unit, y: 15 * unit, width: size.width - 66 * unit, height: 20 * unit },
+            13 * unit,
+            17 * unit,
+            true,
+            0,
+            COLORS.text,
+        );
+        slotTitle.string = '\u63d2\u753b\u70b9\u4eae';
 
-            const slotStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot!, `GardenSupportSlot${index}Status`);
-            this.placeSimpleLabel(
-                slotStatus,
-                size.width,
-                size.height,
-                slotLayout.statusRect,
-                8.4 * unit,
-                11 * unit,
-                false,
-                0,
-                statusColor,
-            );
-            slotStatus.string = statusText;
-        });
+        const slotStatus = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportSlot0Status');
+        this.placeSimpleLabel(
+            slotStatus,
+            size.width,
+            size.height,
+            { x: 54 * unit, y: 38 * unit, width: size.width - 66 * unit, height: 18 * unit },
+            11 * unit,
+            15 * unit,
+            false,
+            0,
+            CARD_TEXT_MUTED,
+        );
+        slotStatus.string = `${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}  \u6ce8\u5165\u9633\u5149\u53ef\u83b7\u5f97\u5956\u52b1`;
 
         const challengeTitle = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'GardenSupportChallenge');
         challengeTitle.node.active = false;
@@ -11946,7 +11867,7 @@ export class HomeSceneRoot extends Component {
         const heroUnit = Math.min(heroSize.width / 357, heroSize.height / 220);
         const heroChip = this.ensureRuntimeLabel(this.gardenHeroRoot, 'ChallengeHeroChip');
         this.placeSimpleLabel(heroChip, heroSize.width, heroSize.height, { x: 22 * heroUnit, y: 11 * heroUnit, width: 68 * heroUnit, height: 18 * heroUnit }, 10 * heroUnit, 12 * heroUnit, true, 1, new Color(154, 113, 48, 255));
-        heroChip.string = challenge.unlocked ? '特效试炼' : '待开启';
+        heroChip.string = challenge.unlocked ? '挑战试炼' : '待开启';
 
         const heroStars = this.ensureRuntimeLabel(this.gardenHeroRoot, 'ChallengeHeroStars');
         this.placeSimpleLabel(heroStars, heroSize.width, heroSize.height, { x: heroSize.width - 98 * heroUnit, y: 16 * heroUnit, width: 74 * heroUnit, height: 18 * heroUnit }, 10 * heroUnit, 12 * heroUnit, true, 1, new Color(150, 127, 94, 255));
@@ -11955,7 +11876,7 @@ export class HomeSceneRoot extends Component {
         const heroStat = this.ensureRuntimeLabel(this.gardenHeroRoot, 'ChallengeHeroStat');
         this.placeSimpleLabel(heroStat, heroSize.width, heroSize.height, { x: 24 * heroUnit, y: heroSize.height - 40 * heroUnit, width: heroSize.width - 48 * heroUnit, height: 18 * heroUnit }, 10.5 * heroUnit, 14 * heroUnit, true, 1, new Color(122, 106, 81, 255));
         heroStat.string = challenge.unlocked
-            ? `已拿星 ${challenge.stars}/${challenge.totalStars}    下组特效差 ${challenge.remainingStarsToNextChest} 星`
+            ? `已拿星 ${challenge.stars}/${challenge.totalStars}    下个目标差 ${challenge.remainingStarsToNextChest} 星`
             : challenge.hint;
         this.gardenProgressLabel && (this.gardenProgressLabel.node.active = false);
 
@@ -11964,7 +11885,7 @@ export class HomeSceneRoot extends Component {
         const railPairs = [
             { title: '关卡', value: `${challenge.completedCount}/${challenge.totalCount}` },
             { title: '星星', value: `${challenge.stars}/${challenge.totalStars}` },
-            { title: '特效包', value: challenge.unlocked ? `差 ${challenge.remainingStarsToNextChest} 星` : '待开启' },
+            { title: '目标', value: challenge.unlocked ? `差 ${challenge.remainingStarsToNextChest} 星` : '待开启' },
         ];
         railPairs.forEach((pair, index) => {
             const title = this.ensureRuntimeLabel(this.levelRailRoot!, `ChallengeRailTitle${index}`);
@@ -11981,7 +11902,7 @@ export class HomeSceneRoot extends Component {
         const rewardUnit = Math.min(rewardSize.width / 357, rewardSize.height / 92);
         const rewardChip = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'ChallengeRewardChip');
         this.placeSimpleLabel(rewardChip, rewardSize.width, rewardSize.height, { x: 16 * rewardUnit, y: 14 * rewardUnit, width: 84 * rewardUnit, height: 18 * rewardUnit }, 10 * rewardUnit, 12 * rewardUnit, true, 1, CARD_TEXT_ACCENT);
-        rewardChip.string = chest?.title ?? '特效奖励';
+        rewardChip.string = chest?.title ?? '试炼奖励';
         const rewardAction = this.ensureRuntimeLabel(this.rewardPreviewRoot, 'ChallengeRewardAction');
         this.placeSimpleLabel(rewardAction, rewardSize.width, rewardSize.height, { x: rewardSize.width - 98 * rewardUnit, y: 30 * rewardUnit, width: 84 * rewardUnit, height: 30 * rewardUnit }, 11 * rewardUnit, 15 * rewardUnit, true, 1, COLORS.text);
         rewardAction.string = chest?.status === 'claimable' ? '领取' : '预览';
@@ -12016,7 +11937,7 @@ export class HomeSceneRoot extends Component {
             0,
             COLORS.subText,
         );
-        hintText.string = challenge.unlocked ? '自由挑战拿星，特效回花房使用' : challenge.hint;
+        hintText.string = challenge.unlocked ? '自由挑战拿星，记录更高成绩' : challenge.hint;
     }
 
     private renderShowcaseActionLabels(): void {
@@ -14494,37 +14415,9 @@ export class HomeSceneRoot extends Component {
     }
 
     private cycleGardenAtmosphereSlot(slotId: string, anchorRect?: RectLayout | null): boolean {
-        const progress = normalizeProgressionState(getProgressionState());
         const slot = this.runtime?.gardenPage.slotSummaries.find((entry) => entry.slotId === slotId) ?? null;
-        if (!slot) {
-            return false;
-        }
-        if (!slot.unlocked) {
-            this.setGardenToastAnchor(this.rewardPreviewRoot, anchorRect ?? null);
-            this.showOverlay('gardenToast', `\u672a\u89e3\u9501\n${slot.title}`);
-            return true;
-        }
-
-        const result = cycleFlowerhouseSlotAtmosphere(progress, slotId);
-        if (!result) {
-            return false;
-        }
-        if (!result.effect && !slot.placedEffectId && slot.unlockedEffectCount <= 0) {
-            this.setGardenToastAnchor(this.rewardPreviewRoot, anchorRect ?? null);
-            this.showOverlay('gardenToast', `${slot.title}\n\u5148\u53bb\u8bd5\u70bc\u89e3\u9501\u6c1b\u56f4\u7279\u6548`);
-            return true;
-        }
-
-        setProgressionState({
-            ...result.nextProgress,
-            currentPage: 'garden',
-        });
         this.setGardenToastAnchor(this.rewardPreviewRoot, anchorRect ?? null);
-        this.refreshHome();
-        this.showOverlay(
-            'gardenToast',
-            result.effect ? `${result.slotTitle}\n${result.effect.name}` : `${result.slotTitle}\n\u5df2\u5173\u95ed\u6c1b\u56f4`,
-        );
+        this.showOverlay('gardenToast', `${slot?.title ?? '\u82b1\u623f\u6269\u5c55'}\n\u6682\u672a\u5f00\u653e`);
         return true;
     }
 
@@ -14533,22 +14426,8 @@ export class HomeSceneRoot extends Component {
             return;
         }
         if (this.runtime?.currentPage === 'garden') {
-            if (event && this.rewardPreviewRoot && this.gardenSupportRects.length > 0) {
-                const target = this.findNodeRectHit(this.rewardPreviewRoot, event, this.gardenSupportRects);
-                if (target?.kind === 'challenge') {
-                    this.handleGardenSideLoopAction();
-                    return;
-                }
-                if (target?.kind === 'slot' && target.slotId) {
-                    if (this.cycleGardenAtmosphereSlot(target.slotId, target.rect)) {
-                        return;
-                    }
-                }
-            }
-            const firstUnlockedSlot = this.runtime.gardenPage.slotSummaries.find((slot) => slot.unlocked) ?? null;
-            if (firstUnlockedSlot) {
-                this.cycleGardenAtmosphereSlot(firstUnlockedSlot.slotId);
-            }
+            this.setGardenToastAnchor(this.rewardPreviewRoot, null);
+            this.showOverlay('gardenToast', `\u70b9\u4eae\u8fdb\u5ea6\n${this.runtime.gardenPage.litNodeCount}/${this.runtime.gardenPage.totalNodeCount}`);
             return;
         }
         if (this.runtime?.currentPage === 'challenge') {
@@ -14790,11 +14669,7 @@ export class HomeSceneRoot extends Component {
                 }
                 return;
             }
-            if (gardenPage.unlockedSlotCount > 0) {
-                this.openPreferredFlowerInventory('garden');
-            } else {
-                this.openShowcasePage('garden', 'complete');
-            }
+            this.openShowcasePage('garden', 'complete');
             return;
         }
 
@@ -15323,20 +15198,21 @@ export class HomeSceneRoot extends Component {
                 return;
             }
 
-            const next = unlockNextFlowerhouseBatch(latest);
+            const unlockResult = unlockNextFlowerhouseBatchWithReward(latest);
+            const next = unlockResult.nextProgress;
             setProgressionState(next);
             this.refreshHome(true);
             const nextGarden = buildGardenPageSummary(next);
-            const staminaReward = Math.max(0, next.stamina - previousStamina);
-            const completedNow =
-                !previousCompleted &&
-                nextGarden.litNodeCount >= nextGarden.totalNodeCount &&
-                staminaReward > 0;
+            const completedNow = !previousCompleted && nextGarden.litNodeCount >= nextGarden.totalNodeCount;
+            const reward = unlockResult.reward;
+            const rewardParts = [
+                reward && reward.stamina > 0 ? `\u4f53\u529b +${reward.stamina}` : '',
+                reward && reward.coins > 0 ? `\u91d1\u5e01 +${reward.coins}` : '',
+            ].filter((entry) => entry.length > 0);
+            const rewardLine = rewardParts.length > 0 ? `\n${rewardParts.join('  ')}` : '';
             this.showOverlay(
                 'gardenToast',
-                completedNow
-                    ? `\u63d2\u753b\u5b8c\u6210\n\u4f53\u529b +${Math.min(staminaReward, FLOWERHOUSE_THEME_COMPLETE_STAMINA_REWARD)}`
-                    : `\u5df2\u70b9\u4eae\n${latestNextNode.title}`,
+                `${completedNow ? '\u63d2\u753b\u5b8c\u6210' : '\u5df2\u70b9\u4eae'}\n${latestNextNode.title}${rewardLine}`,
             );
         }, 460);
     }
@@ -15619,7 +15495,7 @@ export class HomeSceneRoot extends Component {
         const progress = normalizeProgressionState(getProgressionState());
         const slotId = getPreferredFlowerInventorySlotId(progress);
         if (!slotId) {
-            this.showOverlay('garden', '\u5f53\u524d\u4e3b\u9898\u8fd8\u6ca1\u6709\u53ef\u5207\u6362\u7684\u88c5\u9970\u4f4d');
+            this.showOverlay('garden', '\u82b1\u623f\u6269\u5c55\u6682\u672a\u5f00\u653e');
             return;
         }
         void entryPage;

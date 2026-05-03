@@ -275,3 +275,7 @@ TODO
   - Added `assets/scripts/presentation/home/HomePageCopy.ts` for challenge, codex, daily-task, garden side-loop, and inventory copy builders.
   - `HomeSceneRoot.ts` now calls these modules instead of owning the pure text/model builders directly. This keeps UI copy, formulas, and page behavior unchanged while reducing scene-root coupling.
   - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets`, `/api/sceneAdvanced/soft_reload_scene`, `node tools/front-regression-checklist.js`, and `node tools/new-player-flow-audit.js` (`allPassed: true`).
+- 2026-05-03: Froze the flowerhouse atmosphere/effect growth line and moved flowerhouse lighting rewards into the unlock process.
+  - Removed visible flowerhouse effect/decor slot entry points and copy from garden/showcase/challenge surfaces; the underlying effect data is left in place for future redesign.
+  - Flowerhouse lighting now grants immediate staged feedback: the first two unlocked batches award +1 stamina each, and each batch has a deterministic reserved coin-drop hook. Ad stamina bonus is represented in reward data for later placement work but is not auto-triggered.
+  - Verified with `npm run typecheck`. Existing Playwright audit scripts timed out because the current Cocos preview/debug hook was not available, so runtime visual QA still needs an editor/WeChat preview pass.

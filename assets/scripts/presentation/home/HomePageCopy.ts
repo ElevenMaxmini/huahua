@@ -14,7 +14,7 @@ export function buildChallengeOverlayText(challenge: ChallengeHomeSummary): stri
     if (!challenge.unlocked) {
         return `\u665a\u4e9b\u5f00\u542f\n${challenge.name}\n${challenge.hint}`;
     }
-    return `${challenge.name}\n\u8bd5\u70bc\u62ff\u661f\uff0c\u89e3\u9501\u82b1\u623f\u7279\u6548\n\u5df2\u62ff ${challenge.stars}/${challenge.totalStars} \u661f\n${challenge.hint}`;
+    return `${challenge.name}\n\u6311\u6218\u66f4\u9ad8\u96be\u5ea6\uff0c\u8bb0\u5f55\u5df2\u62ff ${challenge.stars}/${challenge.totalStars} \u661f\n${challenge.hint}`;
 }
 
 export function buildCodexOverlayText(codex: CodexPageSummary): string {
@@ -175,17 +175,17 @@ export function buildHomeDailyTaskOverlayText(summary: DailyTaskSummary): string
 
 export function buildChallengeRewardPreviewText(chest: ChallengeChestSummary | null): string {
     if (!chest) {
-        return `\u7279\u6548\u5956\u52b1\n9\u661f \u82b1\u7c89\u8f7b\u98d8 / \u6696\u9633\u5fae\u5149\n18\u661f \u91d1\u8272\u661f\u70b9 / \u7a97\u8fb9\u6d6e\u5c18\n27\u661f \u8776\u5f71\u8f7b\u7ed5 / \u9732\u5149\u95ea\u70c1`;
+        return `\u6311\u6218\u8bb0\u5f55\n\u5b8c\u6210\u8bd5\u70bc\u53ef\u83b7\u5f97\u661f\u7ea7\u8bc4\u4ef7`;
     }
     if (chest.status === 'claimable') {
-        return `\u7279\u6548\u5305\u53ef\u9886\u53d6\n${chest.title}\n${chest.rewardLabel}`;
+        return `\u8bd5\u70bc\u5956\u52b1\u53ef\u9886\u53d6\n${chest.title}\n${chest.rewardLabel}`;
     }
     return `\u8fd8\u5dee ${chest.remainingStars} \u661f\n${chest.title}\n${chest.rewardLabel}`;
 }
 
 export function buildChallengeRewardInlineText(chest: ChallengeChestSummary | null): string {
     if (!chest) {
-        return '9/18/27 星解锁花房特效';
+        return '\u5b8c\u6210\u8bd5\u70bc\u83b7\u5f97\u661f\u7ea7';
     }
     if (chest.status === 'claimable') {
         return `${chest.rewardLabel}`;
@@ -198,7 +198,7 @@ export function buildChallengeHintText(challenge: ChallengeHomeSummary, chest: C
         return challenge.hint;
     }
     if (chest.status === 'claimable') {
-        return `${challenge.hint}\n\u9886\u53d6\u540e\u53ef\u56de\u82b1\u623f\u4f7f\u7528\u65b0\u7279\u6548`;
+        return `${challenge.hint}\n\u5df2\u6709\u53ef\u9886\u53d6\u7684\u8bd5\u70bc\u5956\u52b1`;
     }
     return `\u4e0b\u4e2a\u76ee\u6807 ${chest.starsRequired} \u661f\n${chest.rewardLabel}`;
 }
@@ -221,12 +221,12 @@ export function buildGardenSideLoopText(challenge: ChallengeHomeSummary, chest: 
         return `\u652f\u7ebf\u5165\u53e3\n\u8bd5\u70bc\u672a\u5f00\u542f\n${challenge.hint}`;
     }
     if (!chest) {
-        return `\u8bd5\u70bc\u5165\u53e3\n\u53bb\u8bd5\u70bc  \u89e3\u9501\u7279\u6548\n${challenge.hint}`;
+        return `\u8bd5\u70bc\u5165\u53e3\n\u53bb\u8bd5\u70bc\n${challenge.hint}`;
     }
     if (chest.status === 'claimable') {
-        return `\u8bd5\u70bc\u5165\u53e3\n\u53ef\u9886\u53d6\u7279\u6548\uff1a${chest.title}\n${chest.rewardLabel}`;
+        return `\u8bd5\u70bc\u5165\u53e3\n\u53ef\u9886\u53d6\uff1a${chest.title}\n${chest.rewardLabel}`;
     }
-    return `\u8bd5\u70bc\u5165\u53e3\n\u4e0b\u7ec4\u7279\u6548\uff1a${chest.title}\n${chest.rewardLabel}`;
+    return `\u8bd5\u70bc\u5165\u53e3\n\u4e0b\u4e2a\u76ee\u6807\uff1a${chest.title}\n${chest.rewardLabel}`;
 }
 
 export function buildInventoryLevelRailText(inventory: FlowerInventorySummary | null, selected: FlowerInventoryItemSummary | null): string {

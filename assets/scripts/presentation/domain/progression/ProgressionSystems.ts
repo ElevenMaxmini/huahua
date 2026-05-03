@@ -37,7 +37,11 @@ export const FLOWERHOUSE_THEME_DRAW_COST = 120;
 export const FLOWERHOUSE_MAX_UNLOCK_QUEUE_SIZE = 3;
 export const FLOWERHOUSE_DUPLICATE_THEME_FRAGMENT_REWARD = 24;
 export const FLOWERHOUSE_THEME_UNLOCK_AD_ACCELERATE_MS = 5 * 60 * 1000;
-export const FLOWERHOUSE_THEME_COMPLETE_STAMINA_REWARD = 6;
+export const FLOWERHOUSE_LIGHTING_EARLY_STAMINA_REWARD = 1;
+export const FLOWERHOUSE_LIGHTING_COIN_REWARD_CHANCE = 0.24;
+export const FLOWERHOUSE_LIGHTING_COIN_REWARD_MIN = 6;
+export const FLOWERHOUSE_LIGHTING_COIN_REWARD_MAX = 12;
+export const FLOWERHOUSE_LIGHTING_AD_STAMINA_BONUS = 3;
 const FLOWERHOUSE_UNLOCK_QUEUE_SLOT_LEVELS = [1, 6, 12] as const;
 
 export interface GardenLevelConfig {
@@ -339,6 +343,15 @@ export interface GardenNodeSummary {
     cost: number;
     lit: boolean;
     next: boolean;
+}
+
+export interface FlowerhouseLightingRewardSummary {
+    stamina: number;
+    coins: number;
+    adStaminaBonus: number;
+    batchIndex: number;
+    batchId: string;
+    completedCard: boolean;
 }
 
 export interface GardenPageSummary {
@@ -1519,7 +1532,7 @@ export function buildChallengeHomeSummary(
     if (group) {
         if (unlocked) {
             hint = nextChest
-                ? `\u5df2\u6536\u96c6 ${challengeProgress.stars} \u661f\uff0c\u8ddd\u4e0b\u4e00\u7ec4\u7279\u6548\u8fd8\u5dee ${Math.max(0, nextChest.stars - challengeProgress.stars)} \u661f`
+                ? `\u5df2\u6536\u96c6 ${challengeProgress.stars} \u661f\uff0c\u8ddd\u4e0b\u4e2a\u76ee\u6807\u8fd8\u5dee ${Math.max(0, nextChest.stars - challengeProgress.stars)} \u661f`
                 : `\u8bd5\u70bc\u661f\u7ea7\u5df2\u62ff\u6ee1 ${challengeProgress.stars}/${group.totalStars}`;
         } else {
             hint = `\u5b8c\u6210${chapter?.name ?? '\u5bf9\u5e94\u7ae0\u8282'} ${chapter?.mainLevelCount ?? group.levelCount} \u5173\u540e\u89e3\u9501`;
@@ -1666,8 +1679,8 @@ export function buildCodexPageSummary(progress: ProgressionState): CodexPageSumm
             queueDurationMs: state.queueDurationMs,
             statusLabel: state.unlocked
                 ? themeProgress >= theme.puzzle.batches.length
-                    ? `\u63d2\u753b\u5b8c\u6210  \u88c5\u9970 ${placedSlotCount}/${totalSlotCount}`
-                    : `\u70b9\u4eae ${themeProgress}/${theme.puzzle.batches.length}  \u88c5\u9970 ${unlockedSlotCount}/${totalSlotCount}`
+                    ? '\u63d2\u753b\u5b8c\u6210'
+                    : `\u70b9\u4eae ${themeProgress}/${theme.puzzle.batches.length}`
                 : state.statusLabel,
         } satisfies CodexGardenEntrySummary;
     });
@@ -2223,7 +2236,7 @@ export function buildGardenPageSummary(progress: ProgressionState): GardenPageSu
                 themeActionLabel = '\u53bb\u56fe\u9274\u9009\u5361';
             } else {
                 themeStateLabel = completedTheme
-                    ? `\u63d2\u753b\u5df2\u5b8c\u6574\uff0c\u53ef\u7ee7\u7eed\u5207\u6362 ${slotSummaries.length} \u4e2a\u88c5\u9970\u4f4d`
+                    ? '\u63d2\u753b\u5df2\u5b8c\u6574'
                     : `\u5df2\u70b9\u4eae ${displayThemeProgress}/${selectedTheme.puzzle.batches.length} \u7ec4\u62fc\u7247`;
                 themeActionLabel = completedTheme
                     ? '\u8fdb\u5165\u82b1\u623f'
@@ -2551,18 +2564,39 @@ export function advanceCompletedFlowerhouseLightingCard(progress: ProgressionSta
     };
 }
 
-export function unlockNextFlowerhouseBatch(progress: ProgressionState): ProgressionState {
+function getFlowerhouseLightingStaminaReward(batchIndex: number): number {
+    return batchIndex === 0 || batchIndex === 1 ? FLOWERHOUSE_LIGHTING_EARLY_STAMINA_REWARD : 0;
+}
+
+function getFlowerhouseLightingCoinReward(cardId: string, batchId: string, batchIndex: number): number {
+    const seed = `${cardId}:${batchId}:${batchIndex}`;
+    let hash = 0;
+    for (let index = 0; index < seed.length; index += 1) {
+        hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
+    }
+    const roll = (hash % 1000) / 1000;
+    if (roll >= FLOWERHOUSE_LIGHTING_COIN_REWARD_CHANCE) {
+        return 0;
+    }
+    const range = FLOWERHOUSE_LIGHTING_COIN_REWARD_MAX - FLOWERHOUSE_LIGHTING_COIN_REWARD_MIN + 1;
+    return FLOWERHOUSE_LIGHTING_COIN_REWARD_MIN + (hash % range);
+}
+
+export function unlockNextFlowerhouseBatchWithReward(progress: ProgressionState): {
+    nextProgress: ProgressionState;
+    reward: FlowerhouseLightingRewardSummary | null;
+} {
     const normalized = normalizeProgressionState(progress);
     const gardenPage = buildGardenPageSummary(normalized);
     const theme = getFlowerhouseThemeById(gardenPage.themeId) ?? getSelectedFlowerhouseTheme(normalized);
     const card = getFlowerhouseThemeCardById(gardenPage.displayThemeCardId ?? gardenPage.themeCardId);
     if (!card || !isFlowerhouseThemeCardPurchased(normalized, card)) {
-        return normalized;
+        return { nextProgress: normalized, reward: null };
     }
     const currentProgress = getFlowerhouseThemeCardBatchProgress(card, normalized.flowerhouseState);
     const nextBatch = theme.puzzle.batches[currentProgress] ?? null;
     if (!nextBatch || normalized.totalSunshine < nextBatch.costSunshine) {
-        return normalized;
+        return { nextProgress: normalized, reward: null };
     }
     const nextUnlockedBatchCount = currentProgress + 1;
     const previousThemeProgress = getFlowerhouseThemeBatchProgressRecord(theme, normalized.flowerhouseState);
@@ -2574,15 +2608,13 @@ export function unlockNextFlowerhouseBatch(progress: ProgressionState): Progress
               }
             : previousThemeProgress;
     const completedCard = nextUnlockedBatchCount >= theme.puzzle.batches.length;
-    const shouldRewardCompletionStamina =
-        completedCard && !normalized.flowerhouseState.claimedCompleteStaminaThemeCardIds?.[card.id];
-    const nextStamina = shouldRewardCompletionStamina
-        ? clamp(normalized.stamina + FLOWERHOUSE_THEME_COMPLETE_STAMINA_REWARD, 0, normalized.maxStamina)
-        : normalized.stamina;
+    const staminaReward = getFlowerhouseLightingStaminaReward(currentProgress);
+    const coinReward = getFlowerhouseLightingCoinReward(card.id, nextBatch.id, currentProgress);
 
-    return normalizeProgressionState({
+    const nextProgress = normalizeProgressionState({
         ...normalized,
-        stamina: nextStamina,
+        stamina: clamp(normalized.stamina + staminaReward, 0, normalized.maxStamina),
+        coins: Math.max(0, normalized.coins + coinReward),
         totalSunshine: Math.max(0, normalized.totalSunshine - nextBatch.costSunshine),
         flowerhouseState: {
             ...normalized.flowerhouseState,
@@ -2601,14 +2633,24 @@ export function unlockNextFlowerhouseBatch(progress: ProgressionState): Progress
                     lastUnlockedBatchId: nextBatch.id,
                 },
             },
-            claimedCompleteStaminaThemeCardIds: shouldRewardCompletionStamina
-                ? {
-                      ...normalized.flowerhouseState.claimedCompleteStaminaThemeCardIds,
-                      [card.id]: true,
-                  }
-                : normalized.flowerhouseState.claimedCompleteStaminaThemeCardIds,
         },
     });
+
+    return {
+        nextProgress,
+        reward: {
+            stamina: Math.max(0, nextProgress.stamina - normalized.stamina),
+            coins: coinReward,
+            adStaminaBonus: FLOWERHOUSE_LIGHTING_AD_STAMINA_BONUS,
+            batchIndex: currentProgress,
+            batchId: nextBatch.id,
+            completedCard,
+        },
+    };
+}
+
+export function unlockNextFlowerhouseBatch(progress: ProgressionState): ProgressionState {
+    return unlockNextFlowerhouseBatchWithReward(progress).nextProgress;
 }
 
 export function lightNextFlowerhouseNode(progress: ProgressionState): ProgressionState {
@@ -3543,13 +3585,10 @@ function buildChallengeRewardSummary(drop: ChallengeChestDropDefinition): Challe
         };
     }
     if (drop.itemType === 'atmosphere_effect') {
-        const effectNames = (drop.effectIds ?? [])
-            .map((effectId) => getAtmosphereEffectDefinition(effectId)?.name ?? effectId)
-            .filter((name) => !!name);
         return {
             ...drop,
             effectIds: [...(drop.effectIds ?? [])],
-            label: effectNames.length > 0 ? `解锁特效 ${effectNames.join(' / ')}` : '解锁氛围特效',
+            label: '\u8bd5\u70bc\u5956\u52b1',
         };
     }
     return {
