@@ -95,6 +95,10 @@ interface BoardHitCell {
     col: number;
 }
 
+interface EngineHitTestTransform extends UITransform {
+    hitTest?: (screenPoint: { x: number; y: number }, windowId?: number) => boolean;
+}
+
 interface LevelDebugGlobal {
     __huahuaLevelDebug?: unknown;
     render_game_to_text?: () => string;
@@ -188,6 +192,8 @@ export class LevelSceneRoot extends Component {
     private boardView: BoardView | null = null;
     private boardModel: BoardModel | null = null;
     private boardLayerTransform: UITransform | null = null;
+    private uiCamera: Camera | null = null;
+    private boardHitRoot: Node | null = null;
     private particleLayer: BoardParticleLayer | null = null;
     private guideLayer: BoardGuideLayer | null = null;
     private canvasNode: Node | null = null;
@@ -228,6 +234,7 @@ export class LevelSceneRoot extends Component {
     private lastFormalHudAnimationAt = 0;
     private lastSettlementOverlayAnimationAt = 0;
     private lastInputDebug: Record<string, unknown> = {};
+    private lastBoardTouchDebug: Record<string, unknown> | null = null;
     private inputHistoryDebug: Array<Record<string, unknown>> = [];
     private inputDebugSequence = 0;
     private formalWinPending = false;
@@ -361,6 +368,8 @@ export class LevelSceneRoot extends Component {
 
         this.boardView = this.boardRoot?.getComponent(BoardView) ?? null;
         this.boardLayerTransform = this.boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
+        this.uiCamera = this.canvasNode?.getChildByName('Camera2D')?.getComponent(Camera) ?? null;
+        this.boardHitRoot = this.ensureBoardHitRoot();
         this.particleLayer = this.boardRoot?.getChildByName('ParticleLayer')?.getComponent(BoardParticleLayer) ?? null;
         this.guideLayer = this.boardRoot?.getChildByName('GuideLayer')?.getComponent(BoardGuideLayer) ?? null;
 
@@ -544,10 +553,25 @@ export class LevelSceneRoot extends Component {
     }
 
     private setBoardLayerContentSize(width: number, height: number): void {
-        const layerNames = ['GridBaseLayer', 'RegionColorLayer', 'MarkLayer', 'FlowerLayer', 'ParticleLayer', 'GuideLayer'];
+        const layerNames = ['GridBaseLayer', 'RegionColorLayer', 'MarkLayer', 'FlowerLayer', 'ParticleLayer', 'GuideLayer', 'HitAreaLayer'];
         layerNames.forEach((name) => {
             this.setNodeContentSize(this.boardRoot?.getChildByName(name) ?? null, width, height);
         });
+    }
+
+    private ensureBoardHitRoot(): Node | null {
+        if (!this.boardRoot) {
+            return null;
+        }
+
+        let node = this.boardRoot.getChildByName('HitAreaLayer');
+        if (!node) {
+            node = new Node('HitAreaLayer');
+            node.layer = this.boardRoot.layer;
+            node.addComponent(UITransform);
+            this.boardRoot.addChild(node);
+        }
+        return node;
     }
 
     private applyCameraBackground(): void {
@@ -747,6 +771,7 @@ export class LevelSceneRoot extends Component {
 
         this.boardView?.bind(this.boardModel);
         this.boardView?.refresh();
+        this.refreshBoardHitAreas();
 
         if (route.source === 'main' || route.source === 'challenge') {
             this.playInitialSunReleases();
@@ -832,6 +857,7 @@ export class LevelSceneRoot extends Component {
         const location = event.getUILocation();
         const topLeftCandidates = this.getCanvasTopLeftTouchPoints(event);
         const topLeft = topLeftCandidates[0] ?? null;
+        const cellHit = this.findCellAtTouch(event);
         this.lastInputDebug = {
             seq: ++this.inputDebugSequence,
             phase,
@@ -843,7 +869,8 @@ export class LevelSceneRoot extends Component {
             })),
             skipHit: this.isTutorialSkipHit(event),
             primaryHit: this.isTutorialPrimaryButtonHit(event),
-            cellHit: this.findCellAtTouch(event),
+            cellHit,
+            boardTouch: this.lastBoardTouchDebug,
         };
         this.inputHistoryDebug.push(this.lastInputDebug);
         if (this.inputHistoryDebug.length > 12) {
@@ -1633,9 +1660,9 @@ export class LevelSceneRoot extends Component {
         const next = claimDailyTaskRewards(progress);
         setProgressionState(next);
         this.message =
-            `棰嗗彇浠婃棩濂栧姳锛氶槼鍏?+${reward.rewardSun}` +
-            (reward.rewardCoin ? `锛岄噾甯?+${reward.rewardCoin}` : '') +
-            (reward.rewardStamina ? `锛屼綋鍔?+${reward.rewardStamina}` : '');
+            `领取今日奖励：阳光 +${reward.rewardSun}` +
+            (reward.rewardCoin ? `，金币 +${reward.rewardCoin}` : '') +
+            (reward.rewardStamina ? `，体力 +${reward.rewardStamina}` : '');
         this.overlayState = 'none';
         this.refreshHud();
         this.syncDebugState();
@@ -1666,6 +1693,7 @@ export class LevelSceneRoot extends Component {
         this.boardView?.bind(this.boardModel);
         this.guideLayer?.bind(this.boardModel);
         this.guideLayer?.setGuideConfig(null);
+        this.refreshBoardHitAreas();
         this.refreshBoardAndHud();
         if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
             this.playInitialSunReleases();
@@ -1845,30 +1873,106 @@ export class LevelSceneRoot extends Component {
         }
 
         const layout = this.getBoardLayout();
-        const canvasTransform = this.canvasNode?.getComponent(UITransform);
-        const touchPoints = this.getCanvasTopLeftTouchPoints(event);
-        if (!layout || !canvasTransform || touchPoints.length === 0) {
+        if (!layout) {
             return null;
         }
 
-        const boardCenterWorld = this.boardLayerTransform.convertToWorldSpaceAR(new Vec3(0, 0, 0));
-        const boardCenterCanvas = canvasTransform.convertToNodeSpaceAR(boardCenterWorld);
-        const gridLeft = boardCenterCanvas.x + canvasTransform.contentSize.width / 2 + layout.startX;
-        const gridTop = canvasTransform.contentSize.height / 2 - boardCenterCanvas.y - layout.startY;
+        const localHit = this.findCellAtBoardLocalTouch(event, layout);
+        if (localHit) {
+            return localHit;
+        }
 
-        for (const touchPoint of touchPoints) {
-            for (let row = 0; row < this.boardModel.rows; row += 1) {
-                for (let col = 0; col < this.boardModel.cols; col += 1) {
-                    const x = gridLeft + col * (layout.cellSize + layout.gap);
-                    const y = gridTop + row * (layout.cellSize + layout.gap);
-                    if (
-                        touchPoint.x >= x &&
-                        touchPoint.x <= x + layout.cellSize &&
-                        touchPoint.y >= y &&
-                        touchPoint.y <= y + layout.cellSize
-                    ) {
-                        return { row, col };
-                    }
+        return null;
+    }
+
+    private findCellAtBoardLocalTouch(event: EventTouch, layout: BoardLayoutMetrics): BoardHitCell | null {
+        if (!this.boardModel || !this.boardHitRoot) {
+            this.lastBoardTouchDebug = null;
+            return null;
+        }
+
+        this.refreshBoardHitAreas(layout);
+        const screenPoint = this.getHitTestScreenPoint(event);
+        const uiLocation = event.getUILocation();
+        const candidate = this.findCellByHitArea(screenPoint, event);
+        this.lastBoardTouchDebug = {
+            mode: 'cocos-ui-hit-area',
+            screen: { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) },
+            ui: { x: Math.round(uiLocation.x), y: Math.round(uiLocation.y) },
+            layout: {
+                cellSize: Math.round(layout.cellSize),
+                gap: Math.round(layout.gap),
+                startX: Math.round(layout.startX),
+                startY: Math.round(layout.startY),
+                gridWidth: Math.round(layout.gridWidth),
+                gridHeight: Math.round(layout.gridHeight),
+            },
+            hit: candidate?.hit ?? null,
+            hitNode: candidate?.nodeName ?? null,
+        };
+        return candidate?.hit ?? null;
+    }
+
+    private getHitTestScreenPoint(event: EventTouch): { x: number; y: number } {
+        const touch = (event as EventTouch & { touch?: { getLocation?: () => { x: number; y: number } } }).touch ?? null;
+        return touch?.getLocation?.() ?? event.getUILocation();
+    }
+
+    private refreshBoardHitAreas(layout = this.getBoardLayout()): void {
+        if (!this.boardModel || !this.boardHitRoot || !layout) {
+            return;
+        }
+
+        this.boardHitRoot.layer = this.boardRoot?.layer ?? this.boardHitRoot.layer;
+        const rootTransform = this.boardHitRoot.getComponent(UITransform) ?? this.boardHitRoot.addComponent(UITransform);
+        const boardSize = this.boardLayerTransform?.contentSize;
+        if (boardSize) {
+            rootTransform.setContentSize(boardSize.width, boardSize.height);
+        }
+
+        const requiredCount = this.boardModel.rows * this.boardModel.cols;
+        while (this.boardHitRoot.children.length < requiredCount) {
+            const node = new Node(`CellHit-${this.boardHitRoot.children.length}`);
+            node.layer = this.boardHitRoot.layer;
+            node.addComponent(UITransform);
+            this.boardHitRoot.addChild(node);
+        }
+
+        this.boardHitRoot.children.forEach((node, index) => {
+            if (index >= requiredCount) {
+                node.active = false;
+                return;
+            }
+
+            const row = Math.floor(index / this.boardModel!.cols);
+            const col = index % this.boardModel!.cols;
+            const x = layout.startX + col * (layout.cellSize + layout.gap) + layout.cellSize / 2;
+            const y = layout.startY - row * (layout.cellSize + layout.gap) - layout.cellSize / 2;
+            node.name = `CellHit-${row}-${col}`;
+            node.layer = this.boardHitRoot!.layer;
+            node.active = true;
+            node.setPosition(x, y, 0);
+            const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+            const hitSize = Math.max(12, layout.cellSize - Math.max(4, layout.gap * 0.45));
+            transform.setContentSize(hitSize, hitSize);
+        });
+    }
+
+    private findCellByHitArea(
+        screenPoint: { x: number; y: number },
+        event: EventTouch,
+    ): { hit: BoardHitCell; nodeName: string } | null {
+        if (!this.boardModel || !this.boardHitRoot) {
+            return null;
+        }
+
+        const windowId = (event as EventTouch & { windowId?: number }).windowId ?? 0;
+        for (let row = 0; row < this.boardModel.rows; row += 1) {
+            for (let col = 0; col < this.boardModel.cols; col += 1) {
+                const node = this.boardHitRoot.getChildByName(`CellHit-${row}-${col}`);
+                const transform = node?.getComponent(UITransform) as EngineHitTestTransform | null;
+                if (node?.active && transform?.hitTest?.(screenPoint, windowId)) {
+                    return { hit: { row, col }, nodeName: node.name };
                 }
             }
         }
@@ -1937,12 +2041,17 @@ export class LevelSceneRoot extends Component {
 
     private refreshBoardAndHud(): void {
         this.refreshTutorialGuide();
+        this.refreshBoardHitAreas();
         this.boardView?.refresh();
         this.refreshHud();
         this.syncDebugState();
     }
 
     private refreshTutorialGuide(): void {
+        if (this.currentRoute?.source !== 'tutorial') {
+            return;
+        }
+
         const step = this.getCurrentTutorialStepConfig();
         this.guideLayer?.setGuideConfig(
             step?.focusCells

@@ -66,8 +66,8 @@ export function getCanvasTopLeftTouchPoints(canvasTransform: UITransform | null,
     const canvasSize = canvasTransform.contentSize;
     const location = event.getUILocation();
 
-    // Canonical rule: treat Cocos UI location as bottom-left canvas-space coordinates,
-    // then convert once into the shared top-left canvas-space used by layout + hit-testing.
+    // A touch must resolve to one coordinate system only. Returning multiple
+    // interpretations lets one tap hit unrelated UI rects on WeChat builds.
     const rawUiPoint = {
         x: location.x,
         y: canvasSize.height - location.y,
@@ -122,26 +122,14 @@ export function getNodeTopLeftTouchPoints(
 
     const nodeTransform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
     const size = nodeTransform.contentSize;
-    if (!canvasTransform) {
-        const location = event.getUILocation();
-        const local = nodeTransform.convertToNodeSpaceAR(new Vec3(location.x, location.y, 0));
-        return [
-            {
-                x: local.x + size.width / 2,
-                y: size.height / 2 - local.y,
-            },
-        ];
-    }
-
-    const nodeWorldCenter = nodeTransform.convertToWorldSpaceAR(new Vec3(0, 0, 0));
-    const nodeCanvasCenter = canvasTransform.convertToNodeSpaceAR(nodeWorldCenter);
-    const nodeRectLeft = nodeCanvasCenter.x + canvasTransform.contentSize.width / 2 - size.width / 2;
-    const nodeRectTop = canvasTransform.contentSize.height / 2 - nodeCanvasCenter.y - size.height / 2;
-
-    return getCanvasTopLeftTouchPoints(canvasTransform, event).map((point) => ({
-        x: point.x - nodeRectLeft,
-        y: point.y - nodeRectTop,
-    }));
+    const location = event.getUILocation();
+    const local = nodeTransform.convertToNodeSpaceAR(new Vec3(location.x, location.y, 0));
+    return [
+        {
+            x: local.x + size.width / 2,
+            y: size.height / 2 - local.y,
+        },
+    ];
 }
 
 export function isTouchInsideCanvasRect(canvasTransform: UITransform | null, event: EventTouch, rect: RectLike): boolean {

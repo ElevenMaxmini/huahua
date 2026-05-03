@@ -256,3 +256,22 @@ TODO
   - `tutorial-01` second flower target is in green `R3`, but the guide bubble still said yellow region.
   - Updated only the `place-second` tutorial copy to say green; `tutorial-02` keeps the yellow-region copy because its target remains in the yellow region.
   - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets`, and `/api/sceneAdvanced/soft_reload_scene`.
+- 2026-05-02: Started the code-health optimization plan with a behavior-preserving split.
+  - Refactor rule for this pass: split pure data/layout first, do not change coordinates, rendering behavior, progression state, or UI copy.
+  - Added `assets/scripts/presentation/home/GardenPuzzleLayout.ts` for flowerhouse puzzle piece definitions, garden batch mapping, replay board colors, reveal order, and replay phase constants.
+  - `HomeSceneRoot.ts` now imports those puzzle layout constants/types instead of owning the data-generation block directly. Rendering and interaction logic remain in `HomeSceneRoot.ts` for now.
+  - Verification: `npm run typecheck`, Cocos `/api/project/refresh_assets`, `/api/sceneAdvanced/soft_reload_scene`, `node tools/front-regression-checklist.js`, and `node tools/new-player-flow-audit.js` all passed after the split.
+  - Note: the first regression run failed with `HomeRoot not found` because it was started in parallel with asset refresh; sequential soft reload + rerun passed, so this was a validation-order issue, not a code regression.
+- 2026-05-02: Continued the HomeSceneRoot structural split with shared UI theme definitions.
+  - Added `assets/scripts/presentation/home/HomeUiTheme.ts` for shared home-shell colors, card/chip layout constants, `RectLayout`, and `TextAlign`.
+  - `HomeSceneRoot.ts` now imports these UI primitives instead of defining them inline. This keeps render behavior unchanged but makes later page renderer splits easier.
+  - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets`, `/api/sceneAdvanced/soft_reload_scene`, and `node tools/front-regression-checklist.js` (`allPassed: true`).
+- 2026-05-02: Split shared HomeSceneRoot type definitions into `assets/scripts/presentation/home/HomeSceneTypes.ts`.
+  - Moved page/action key unions, runtime/debug summaries, interactive rect types, garden animation state types, and leaderboard summary types out of `HomeSceneRoot.ts`.
+  - This is still behavior-preserving; `HomeSceneRoot.ts` keeps rendering/interaction implementation, but future renderer modules can now depend on a stable type module.
+  - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets`, `/api/sceneAdvanced/soft_reload_scene`, `node tools/front-regression-checklist.js`, and `node tools/new-player-flow-audit.js` (`allPassed: true`).
+- 2026-05-02: Continued the HomeSceneRoot code-health split with pure page-copy and leaderboard model modules.
+  - Added `assets/scripts/presentation/home/LeaderboardModel.ts` for leaderboard mock-entry scoring, sorting, summary output, and leaderboard text helpers.
+  - Added `assets/scripts/presentation/home/HomePageCopy.ts` for challenge, codex, daily-task, garden side-loop, and inventory copy builders.
+  - `HomeSceneRoot.ts` now calls these modules instead of owning the pure text/model builders directly. This keeps UI copy, formulas, and page behavior unchanged while reducing scene-root coupling.
+  - Verified with `npm run typecheck`, Cocos `/api/project/refresh_assets`, `/api/sceneAdvanced/soft_reload_scene`, `node tools/front-regression-checklist.js`, and `node tools/new-player-flow-audit.js` (`allPassed: true`).

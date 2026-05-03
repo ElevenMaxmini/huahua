@@ -35,17 +35,22 @@ interface LevelDragState {
     active: boolean;
     started: boolean;
     startCellKey: string;
+    lastCellKey: string;
+    startPoint: { x: number; y: number } | null;
     toggleToBlocked: boolean;
     visited: Set<string>;
 }
 
 export class LevelInputController {
+    private static readonly DRAG_START_DISTANCE_PX = 22;
     private singleTapTimer: ReturnType<typeof setTimeout> | null = null;
     private lastTap: { row: number; col: number; time: number } | null = null;
     private drag: LevelDragState = {
         active: false,
         started: false,
         startCellKey: '',
+        lastCellKey: '',
+        startPoint: null,
         toggleToBlocked: false,
         visited: new Set<string>(),
     };
@@ -75,6 +80,8 @@ export class LevelInputController {
         this.drag.active = true;
         this.drag.started = false;
         this.drag.startCellKey = this.toCellKey(hit.row, hit.col);
+        this.drag.lastCellKey = this.drag.startCellKey;
+        this.drag.startPoint = this.getTouchPoint(event);
         this.drag.toggleToBlocked = cell.state !== 'blocked';
         this.drag.visited.clear();
     }
@@ -90,17 +97,26 @@ export class LevelInputController {
         }
 
         const currentKey = this.toCellKey(hit.row, hit.col);
-        if (!this.drag.started && currentKey !== this.drag.startCellKey) {
+        if (
+            !this.drag.started &&
+            currentKey !== this.drag.startCellKey &&
+            this.hasMovedBeyondDragThreshold(event)
+        ) {
             const [startRow, startCol] = this.drag.startCellKey.split(',').map((value) => Number(value));
             this.drag.started = true;
             this.clearPendingSingleTap();
             this.lastTap = null;
             this.drag.visited.add(this.drag.startCellKey);
             this.delegate.toggleBlocked(startRow, startCol, this.drag.toggleToBlocked, false);
+            this.drag.lastCellKey = this.drag.startCellKey;
         }
 
         if (this.drag.started && !this.drag.visited.has(currentKey)) {
+            if (!this.isAdjacentToLastDragCell(hit.row, hit.col)) {
+                return;
+            }
             this.drag.visited.add(currentKey);
+            this.drag.lastCellKey = currentKey;
             this.delegate.toggleBlocked(hit.row, hit.col, this.drag.toggleToBlocked, false);
             this.delegate.setMessage('\u8fde\u7eed\u5212\u52a8\u5df2\u6807\u8bb0 X\u3002');
             this.delegate.refreshHud();
@@ -134,7 +150,7 @@ export class LevelInputController {
         }
 
         const hit = this.delegate.findCellAtTouch(event);
-        if (hit && this.drag.active && !this.drag.started) {
+        if (hit && !this.drag.started) {
             this.processCellTap(hit.row, hit.col);
         }
 
@@ -216,11 +232,40 @@ export class LevelInputController {
         this.drag.active = false;
         this.drag.started = false;
         this.drag.startCellKey = '';
+        this.drag.lastCellKey = '';
+        this.drag.startPoint = null;
         this.drag.toggleToBlocked = false;
         this.drag.visited.clear();
     }
 
     private toCellKey(row: number, col: number): string {
         return `${row},${col}`;
+    }
+
+    private isAdjacentToLastDragCell(row: number, col: number): boolean {
+        if (!this.drag.lastCellKey) {
+            return false;
+        }
+
+        const [lastRow, lastCol] = this.drag.lastCellKey.split(',').map((value) => Number(value));
+        const rowDelta = Math.abs(row - lastRow);
+        const colDelta = Math.abs(col - lastCol);
+        return rowDelta + colDelta === 1;
+    }
+
+    private getTouchPoint(event: EventTouch): { x: number; y: number } {
+        const point = event.getUILocation();
+        return { x: point.x, y: point.y };
+    }
+
+    private hasMovedBeyondDragThreshold(event: EventTouch): boolean {
+        if (!this.drag.startPoint) {
+            return false;
+        }
+
+        const current = this.getTouchPoint(event);
+        const dx = current.x - this.drag.startPoint.x;
+        const dy = current.y - this.drag.startPoint.y;
+        return dx * dx + dy * dy >= LevelInputController.DRAG_START_DISTANCE_PX ** 2;
     }
 }
