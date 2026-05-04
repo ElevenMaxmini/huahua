@@ -141,8 +141,10 @@ interface DashboardViewModel {
 
 function shouldShowDebugProgressionPanel(): boolean {
     const location = (globalThis as { location?: unknown }).location;
-    const wx = (globalThis as { wx?: unknown }).wx;
-    return !!location || !wx;
+    const search = typeof location === 'object' && location && 'search' in location ? String((location as { search?: string }).search ?? '') : '';
+    const hash = typeof location === 'object' && location && 'hash' in location ? String((location as { hash?: string }).hash ?? '') : '';
+    const storage = (globalThis as { localStorage?: { getItem: (key: string) => string | null } }).localStorage;
+    return /(?:\?|&)debugPanel=1(?:&|$)/.test(search) || /(?:^|#)debugPanel=1(?:&|$)/.test(hash) || storage?.getItem('huahua-debug-panel') === '1';
 }
 
 function clamp01(value: number): number {

@@ -40,6 +40,44 @@ export const HOME_UI = {
     mintChip: new Color(239, 248, 235, 255),
 };
 
+export const PRODUCT_UI_LAYOUT = {
+    pageInset: 18,
+    pageTopSafe: 24,
+    pageBottomSafe: 18,
+    sectionGap: 12,
+    cardGap: 10,
+    cardPaddingLarge: 16,
+    cardPaddingMedium: 14,
+    cardPaddingSmall: 12,
+    radiusLarge: 30,
+    radiusMedium: 24,
+    radiusSmall: 18,
+    chipHeight: 32,
+    chipPaddingX: 12,
+    buttonHeightPrimary: 52,
+    buttonHeightSecondary: 40,
+    navButtonSize: 42,
+    iconSmall: 18,
+    iconMedium: 24,
+    iconLarge: 36,
+    topStatusMinHeight: 72,
+    topStatusMaxHeight: 96,
+    progressLaneMinHeight: 44,
+    bottomActionMinHeight: 64,
+} as const;
+
+export const PRODUCT_UI_TYPE = {
+    pageTitle: 22,
+    sectionTitle: 18,
+    cardTitle: 17,
+    valueLarge: 22,
+    valueMedium: 18,
+    body: 14,
+    label: 12,
+    hint: 11,
+    button: 17,
+} as const;
+
 export type TextAlign = 0 | 1 | 2;
 
 export interface RectLayout {

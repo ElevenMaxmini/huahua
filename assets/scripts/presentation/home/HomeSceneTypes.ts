@@ -8,7 +8,7 @@ import type {
     GardenPageSummary,
     GardenUpgradeSummary,
 } from '../domain/progression/ProgressionSystems';
-import type { CodexTabKey } from '../domain/progression/ProgressionState';
+import type { CodexTabKey, HomeSunflowerAccessoriesState } from '../domain/progression/ProgressionState';
 import type {
     GardenThemeArtKey,
     GardenThemeLayerLayout,
@@ -25,6 +25,7 @@ export type OverlayKind =
     | 'gardenToast'
     | 'gardenGuideToast'
     | 'gardenQueuePicker'
+    | 'codexGardenExpanded'
     | 'challenge'
     | 'codex'
     | 'commercial'
@@ -32,15 +33,15 @@ export type OverlayKind =
     | 'reward'
     | 'status'
     | 'staminaRecover';
-export type HeaderActionKey = 'codex' | 'leaderboard' | 'home' | 'garden' | 'back' | 'system';
+export type HeaderActionKey = 'codex' | 'leaderboard' | 'home' | 'garden' | 'back' | 'replay' | 'system';
 export type HomeTabKey = 'codex' | 'challenge' | 'garden';
 export type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex' | 'themeDraw' | 'showcase' | 'leaderboard' | 'inventory';
 export type CodexHeroTabKey = CodexTabKey;
 export type GardenHeroActionKey = 'replay' | 'codex' | 'home';
 export type CodexGardenHeroActionKey = 'continueLevel' | 'drawTheme' | 'queueTheme' | 'openGarden' | 'showcase' | 'accelerateTheme';
-export type CodexFlowerActionKey = 'seedPouch' | 'challenge' | 'drawTheme' | 'queueTheme';
+export type CodexFlowerActionKey = 'seedPouch' | 'challenge' | 'drawTheme' | 'queueTheme' | 'expandOwned' | 'expandTarget';
 export type CodexGardenDrawMode = 'new-card' | 'complete' | 'locked';
-export type ThemeDrawActionKey = 'drawOnce' | 'drawAgain' | 'returnCodex' | 'goLevel' | 'openGarden';
+export type ThemeDrawActionKey = 'drawOnce' | 'drawAgain' | 'returnCodex' | 'goLevel' | 'openGarden' | 'queueTheme' | 'accelerateTheme' | 'drawDisabled' | 'queueDisabled';
 export type ShowcaseActionKey = 'complete' | 'replay' | 'return';
 export type LeaderboardActionKey = 'refresh' | 'invite';
 export type ShowcaseViewMode = 'current' | 'complete' | 'replay';
@@ -136,11 +137,12 @@ export interface GardenThemeRenderCache {
 
 export interface GardenThemeRect {
     index: number;
+    queueSlotIndex?: number | null;
     rect: RectLayout;
     unlocked: boolean;
     cardId: string | null;
     active: boolean;
-    state: 'locked' | 'empty' | 'queued' | 'active';
+    state: 'locked' | 'empty' | 'queued' | 'active' | 'lighting';
 }
 
 export interface GardenSupportActionRect {
@@ -163,6 +165,12 @@ export interface InventoryItemRect {
 }
 
 export interface GardenQueuePickerCardRect {
+    cardId: string;
+    rect: RectLayout;
+}
+
+export interface CodexGardenExpandedCardRect {
+    index: number;
     cardId: string;
     rect: RectLayout;
 }
@@ -196,6 +204,7 @@ export interface HomeRuntimeData {
     challengeChest: ChallengeChestSummary | null;
     codex: CodexPageSummary;
     inventory: FlowerInventorySummary | null;
+    homeSunflowerAccessories: HomeSunflowerAccessoriesState;
     leaderboard: LeaderboardSummary | null;
     titleText: string;
     subTitleText: string;

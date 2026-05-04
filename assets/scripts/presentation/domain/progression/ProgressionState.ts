@@ -125,6 +125,11 @@ export interface FlowerInventoryState {
     entryPage: AppPage;
 }
 
+export interface HomeSunflowerAccessoriesState {
+    glasses: boolean;
+    hat: boolean;
+}
+
 export interface ProgressionState {
     currentPage: AppPage;
     codexTab: CodexTabKey;
@@ -148,6 +153,7 @@ export interface ProgressionState {
     dailyTasks: DailyTaskState;
     flowerhouseState: FlowerhouseState;
     flowerInventory: FlowerInventoryState;
+    homeSunflowerAccessories: HomeSunflowerAccessoriesState;
     collectionState: CollectionState;
     tutorialProgress: TutorialProgressState;
     gardenGuideLevel5Shown: boolean;
@@ -220,6 +226,13 @@ export function createFlowerInventoryState(): FlowerInventoryState {
     };
 }
 
+export function createHomeSunflowerAccessoriesState(): HomeSunflowerAccessoriesState {
+    return {
+        glasses: false,
+        hat: false,
+    };
+}
+
 export function createCollectionState(): CollectionState {
     return {
         ownedFlowers: {},
@@ -266,6 +279,7 @@ export function createDefaultProgressionState(): ProgressionState {
         dailyTasks: createDailyTaskState(),
         flowerhouseState: createFlowerhouseState(),
         flowerInventory: createFlowerInventoryState(),
+        homeSunflowerAccessories: createHomeSunflowerAccessoriesState(),
         collectionState: createCollectionState(),
         tutorialProgress: {
             completed: false,
@@ -304,6 +318,10 @@ export function patchProgressionState(patch: Partial<ProgressionState>): Progres
         tutorialProgress: {
             ...sessionProgressionState.tutorialProgress,
             ...patch.tutorialProgress,
+        },
+        homeSunflowerAccessories: {
+            ...(sessionProgressionState.homeSunflowerAccessories ?? createHomeSunflowerAccessoriesState()),
+            ...(patch.homeSunflowerAccessories ?? {}),
         },
         boardTierIntroSeen: {
             ...(sessionProgressionState.boardTierIntroSeen ?? {}),

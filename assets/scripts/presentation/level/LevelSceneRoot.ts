@@ -228,6 +228,7 @@ export class LevelSceneRoot extends Component {
     private overlayActions: OverlayActionTarget[] = [];
     private formalToolActions: FormalToolActionTarget[] = [];
     private dailyTaskCardTarget: DailyTaskCardTarget | null = null;
+    private homeNavTarget: RectLayout | null = null;
     private pendingGardenGuide = false;
     private message = '';
     private lastTutorialOverlayAnimationAt = 0;
@@ -584,6 +585,7 @@ export class LevelSceneRoot extends Component {
     private drawHudPanels(): void {
         this.formalToolActions = [];
         this.dailyTaskCardTarget = null;
+        this.homeNavTarget = null;
         if (this.currentRoute?.source === 'tutorial') {
             const canvasTransform = this.canvasNode?.getComponent(UITransform);
             const canvasWidth = canvasTransform?.contentSize.width ?? 720;
@@ -643,6 +645,7 @@ export class LevelSceneRoot extends Component {
             });
             this.syncFormalToolTargets(layout, progress);
             this.syncDailyTaskCardTarget(layout);
+            this.homeNavTarget = layout.homeNav;
             return;
         }
 
@@ -1029,6 +1032,19 @@ export class LevelSceneRoot extends Component {
     }
 
     private handleHudTap(event: EventTouch): boolean {
+        if (
+            this.homeNavTarget &&
+            this.overlayState === 'none' &&
+            !this.formalWinPending &&
+            this.isTouchInsideCanvasRect(event, this.homeNavTarget)
+        ) {
+            patchProgressionState({
+                currentPage: 'home',
+            });
+            openHomeScene();
+            return true;
+        }
+
         const toolTarget = this.findFormalToolHit(event);
         if (toolTarget) {
             return this.handleFormalToolTap(toolTarget.key, !!toolTarget.disabled);

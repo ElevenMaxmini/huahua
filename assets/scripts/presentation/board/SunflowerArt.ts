@@ -8,11 +8,13 @@ export function drawSunflowerArt(
     isPreset: boolean,
     phase: number,
     bloomT: number,
+    motionSpeed = 1,
+    motionAmount = 1,
 ): void {
-    const now = Date.now();
-    const idleSway = Math.sin(now / 780 + phase) * cellSize * 0.02;
-    const idleLift = Math.sin(now / 620 + phase * 0.7) * cellSize * 0.018;
-    const petalBreath = Math.sin(now / 360 + phase * 1.1);
+    const now = Date.now() * motionSpeed;
+    const idleSway = Math.sin(now / 780 + phase) * cellSize * 0.02 * motionAmount;
+    const idleLift = Math.sin(now / 620 + phase * 0.7) * cellSize * 0.018 * motionAmount;
+    const petalBreath = Math.sin(now / 360 + phase * 1.1) * motionAmount;
     const petalBreathOpen = 0.26 + petalBreath * 0.4;
     const bloomPop = bloomT <= 0 ? 0 : Math.sin(Math.min(1, bloomT) * Math.PI);
     const bloomOpen = bloomT <= 0 ? 0 : Math.sin(Math.min(1, bloomT) * Math.PI * 0.9);
@@ -27,7 +29,7 @@ export function drawSunflowerArt(
     const stemTopX = centerX + idleSway;
     const stemTopY = rootY + stemHeight + idleLift + bloomPop * flowerSize * 0.06;
     const petalOrbit = headRadius * 1.14;
-    const headTilt = Math.sin(now / 860 + phase * 0.8) * 0.06 + bloomTilt;
+    const headTilt = Math.sin(now / 860 + phase * 0.8) * 0.06 * motionAmount + bloomTilt;
     const faceOuter = isPreset ? new Color(141, 78, 48, 255) : new Color(110, 59, 30, 255);
     const faceInner = isPreset ? new Color(183, 114, 67, 255) : new Color(166, 100, 44, 255);
     const petalA = isPreset ? new Color(255, 208, 102, 255) : new Color(255, 216, 78, 255);
@@ -74,7 +76,7 @@ export function drawSunflowerArt(
 
     for (let index = 0; index < 9; index += 1) {
         const angle = (Math.PI * 2 * index) / 9 - Math.PI * 0.5;
-        const wave = petalBreathOpen + Math.sin(now / 540 + index * 0.88 + phase) * 0.24 + bloomOpen * 0.48;
+        const wave = petalBreathOpen + Math.sin(now / 540 + index * 0.88 + phase) * 0.24 * motionAmount + bloomOpen * 0.48;
         const orbit = petalOrbit + flowerSize * wave * 0.015;
         const px = stemTopX + Math.cos(angle + headTilt * 0.3) * orbit;
         const py = stemTopY + Math.sin(angle + headTilt * 0.3) * orbit;
@@ -84,7 +86,7 @@ export function drawSunflowerArt(
             py,
             flowerSize * 0.19,
             flowerSize * 0.116,
-            angle + headTilt + Math.sin(now / 820 + index + phase) * 0.025,
+            angle + headTilt + Math.sin(now / 820 + index + phase) * 0.025 * motionAmount,
             wave,
             index % 2 === 0 ? petalA : petalB,
             petalStroke,

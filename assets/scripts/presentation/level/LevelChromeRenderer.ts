@@ -217,6 +217,7 @@ export class LevelChromeRenderer {
         const graphics = headerRoot.getComponent(Graphics) ?? headerRoot.addComponent(Graphics);
         graphics.clear();
         this.drawResourceStrip(graphics, headerRoot, layout, coins, stamina, maxStamina);
+        this.drawHomeNavButton(graphics, layout);
         this.drawRuleStrip(graphics, headerRoot, layout);
         const remainWidth = 136 * layout.scale;
         const lifeWidth = 108 * layout.scale;
@@ -275,6 +276,46 @@ export class LevelChromeRenderer {
             PROTOTYPE_COLORS.text,
             layout,
         );
+    }
+
+    private drawHomeNavButton(graphics: Graphics, layout: FormalRuntimeLayout): void {
+        this.drawRoundRectScreen(
+            graphics,
+            layout.homeNav.x,
+            layout.homeNav.y,
+            layout.homeNav.width,
+            layout.homeNav.height,
+            layout.homeNav.width / 2,
+            new Color(255, 250, 243, 246),
+            new Color(232, 203, 150, 228),
+            layout.canvasWidth,
+            layout.canvasHeight,
+        );
+        const center = this.toLocalPoint(
+            layout.homeNav.x + layout.homeNav.width / 2,
+            layout.homeNav.y + layout.homeNav.height / 2,
+            layout,
+        );
+        this.drawHomeGlyph(graphics, center.x, center.y, layout.scale);
+    }
+
+    private drawHomeGlyph(graphics: Graphics, centerX: number, centerY: number, scale: number): void {
+        graphics.strokeColor = new Color(121, 99, 74, 255);
+        graphics.lineWidth = Math.max(1.6, 2 * scale);
+        graphics.moveTo(centerX - 10 * scale, centerY - 1 * scale);
+        graphics.lineTo(centerX, centerY + 10 * scale);
+        graphics.lineTo(centerX + 10 * scale, centerY - 1 * scale);
+        graphics.stroke();
+        graphics.moveTo(centerX - 7 * scale, centerY - 1 * scale);
+        graphics.lineTo(centerX - 7 * scale, centerY - 10 * scale);
+        graphics.lineTo(centerX + 7 * scale, centerY - 10 * scale);
+        graphics.lineTo(centerX + 7 * scale, centerY - 1 * scale);
+        graphics.stroke();
+        graphics.moveTo(centerX - 2.5 * scale, centerY - 10 * scale);
+        graphics.lineTo(centerX - 2.5 * scale, centerY - 4 * scale);
+        graphics.lineTo(centerX + 2.5 * scale, centerY - 4 * scale);
+        graphics.lineTo(centerX + 2.5 * scale, centerY - 10 * scale);
+        graphics.stroke();
     }
 
     private drawRuleStrip(graphics: Graphics, parent: Node, layout: FormalRuntimeLayout): void {

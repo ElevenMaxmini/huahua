@@ -1253,6 +1253,10 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
             slotId: progress.flowerInventory?.slotId || createFlowerInventoryState().slotId,
             entryPage: progress.flowerInventory?.entryPage || createFlowerInventoryState().entryPage,
         },
+        homeSunflowerAccessories: {
+            glasses: !!progress.homeSunflowerAccessories?.glasses,
+            hat: !!progress.homeSunflowerAccessories?.hat,
+        },
         collectionState: normalizedCollectionState,
         tutorialProgress: {
             completed: !!progress.tutorialProgress?.completed,

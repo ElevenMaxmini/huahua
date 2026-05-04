@@ -132,6 +132,32 @@ TODO
   - Added `/api/cards` while keeping `/api/themes` as a compatibility alias; upload now accepts `cardId/cardName` while still tolerating legacy `themeId/themeName`.
   - `render_game_to_text` now reports card-level fields (`selectedCardId`, `selectedCardName`, `cardCount`, `uploadedCardCount`) instead of theme-level debug names.
   - Verified with `node --check tools/theme-card-editor.js`, smoke check (`cards=9; themesAlias=9`), `npm run typecheck`, clean local browser console, and screenshot `output/codex-captures/theme-card-editor-card-pool.png`.
+- 2026-05-03: Started product-level UI refactor planning instead of continuing one-off page coordinate tweaks.
+  - Added `docs/product-ui-layout-standard-v2.md` as the executable UI direction for the Cocos version.
+  - The v2 standard defines the product positioning as a light, low-density, feminine casual puzzle UI; page structure is unified into top status, primary visual, progress/reward, and action layers.
+  - It also freezes flowerhouse effect-growth UI exposure for the current version and gives page-by-page responsibilities for level, flowerhouse, codex, draw, home, challenge, leaderboard, settlement, and stamina overlays.
+  - Next implementation should start by extracting shared layout/type/button/card tokens in `HomeSceneRoot.ts`, then refactor the main-loop pages in order: home, flowerhouse, codex, theme draw.
+- 2026-05-03: Began the code-level foundation for the product UI refactor.
+  - Added product-level layout and typography tokens to `HomeUiTheme.ts` (`PRODUCT_UI_LAYOUT`, `PRODUCT_UI_TYPE`).
+  - Added `getProductPageFrameLayout()` in `HomeSceneRoot.ts` to express the standard 4-layer page frame: top status, primary visual, progress/reward, and action.
+  - Kept existing page layouts visually stable for this step; the new frame is now available for the next page-by-page refactor instead of introducing another round of one-off coordinates.
+  - Verified with `npm run typecheck`.
+- 2026-05-03: Started applying the v2 product UI standard to the home page.
+  - Reworked the home page layout branch in `HomeSceneRoot.ts` toward the four-layer frame: top status/resource lane, large sunflower primary visual, compact progress/reward lane, and one primary CTA.
+  - Removed the meaningful dependency on the old dot spacer lane by moving the bottom cards and CTA into explicit progress/action lanes.
+  - Updated the home bottom cards to use clearer left-icon/right-text structure: flowerhouse progress card and task card with claimable red-dot state.
+  - Verified with `npm run typecheck`; Cocos MCP is connected, but `node tools/capture-home-full-artwork.js` timed out, so visual screenshot verification still needs editor preview/manual capture before closing the home pass.
+- 2026-05-03: Continued home page layout tuning from the user's editor screenshot.
+  - Moved the bottom flowerhouse/task cards and primary CTA upward to reduce bottom crowding and rebalance the page.
+  - Shortened the sunflower hero's perceived vertical dead space by keeping the hero card content-driven rather than stretching it to fill all remaining height.
+  - Moved the home settings button upward and shifted the resource/shortcut lane down to avoid overlap between the gear button and the stamina capsule.
+  - Verified with `npm run typecheck`; still needs visual confirmation in the Cocos editor preview.
+- 2026-05-03: Started applying the v2 product UI standard to the flowerhouse page.
+  - Rebalanced the garden page layout into clearer layers: page header, artwork frame, theme/progress strip, and bottom action cards.
+  - Moved garden page navigation actions out of the artwork frame and into the header layer: home, codex, and replay are now page-level buttons above the frame.
+  - Kept the artwork frame focused on the illustration, sunshine bottle, and lighting progress; the illustration title is now header-level instead of competing with frame actions.
+  - Added a distinct `replay` header action so the replay button no longer reuses generic back navigation.
+  - Verified with `npm run typecheck`; visual confirmation still needs Cocos editor preview.
 - 2026-05-02: Fixed the flowerhouse white-screen regression after auto-switching to the next card.
   - `HomeSceneRoot.ts` now uses a generic uploaded-theme-card render fallback for unregistered flowerhouse themes such as `glass-garden`, so the page keeps showing the themed card image instead of dropping into a blank frame.
   - The fallback no longer reuses the Dawn Yard overlay path for generic cards; it renders a neutral puzzle-style cover over the actual uploaded theme-card image.
@@ -279,3 +305,96 @@ TODO
   - Removed visible flowerhouse effect/decor slot entry points and copy from garden/showcase/challenge surfaces; the underlying effect data is left in place for future redesign.
   - Flowerhouse lighting now grants immediate staged feedback: the first two unlocked batches award +1 stamina each, and each batch has a deterministic reserved coin-drop hook. Ad stamina bonus is represented in reward data for later placement work but is not auto-triggered.
   - Verified with `npm run typecheck`. Existing Playwright audit scripts timed out because the current Cocos preview/debug hook was not available, so runtime visual QA still needs an editor/WeChat preview pass.
+- 2026-05-03: Continued product-level UI refactor on the flowerhouse page.
+  - Applied the v2 page structure to flowerhouse: header navigation and artwork title are split into two rows, navigation stays above the artwork frame, and no functional pill is placed over the illustration.
+  - Rebalanced the flowerhouse hero frame so the artwork remains the dominant area while progress, element strip, and sunshine bottle sit below it with clearer separation.
+  - Compressed and aligned the bottom queue card + mainline entry card into a same-height row; the mainline card now prioritizes level/cost info above the larger `Ω¯»Î` action.
+  - Verified with `npm run typecheck` and Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`.
+  - `node tools/capture-garden-current.js` still timed out, so visual QA should be confirmed in the editor preview or after fixing the capture hook.
+- 2026-05-03: Continued the product-level UI refactor on the theme codex page.
+  - Rebalanced the codex garden tab into the agreed product structure: page-level navigation, larger activation stage, compact draw strip, and lower collection/target wall.
+  - The draw strip was compressed into a functional action bar so it reads as `spend coins / draw card`, not another large information card.
+  - Hidden or not-yet-revealed target cards now use generic `…Ò√ÿ÷˜Ã‚ø® 01/02...` labels instead of exposing the actual uploaded card names.
+  - Verified with `npm run typecheck` and Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`.
+  - Visual QA still needs editor-preview confirmation because the current Playwright capture path times out on `tools/capture-garden-current.js`.
+- 2026-05-03: Removed flowerhouse frame-area visual noise.
+  - Debug progression panel is now opt-in only via `?debugPanel=1`, `#debugPanel=1`, or localStorage `huahua-debug-panel=1`; it no longer appears by default in preview/product surfaces.
+  - Fixed the garden header codex pill label so the right-side empty pill now reads `Õºº¯` instead of rendering as a blank decorative capsule.
+  - Stopped the garden queue-slot guide bubble from auto-showing on the flowerhouse page, leaving only the required sun-bottle guide active when the level-5 guide condition is pending.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-03: Reworked flowerhouse artwork-related layout and puzzle-tile quality.
+  - Moved `Õºº¯ / ªÿø¥` out of the page header and into the artwork card's top-right corner, so they read as illustration-related actions. The page header now only keeps the home navigation and title.
+  - Removed the lower-left `≤Âª≠µ„¡¡` support card from the flowerhouse layout. The mainline entry is now a full-width bottom action card with level, sunshine cost, and a clearer `Ω¯»Î` CTA.
+  - Upgraded static flowerhouse puzzle tiles with softer pale color, warmer sunflower motif tint, reduced grey weight, and a frosted metallic sheen layer while preserving the existing unlock/reveal logic.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-03: Cleaned up flowerhouse artwork chrome and rebuilt the puzzle-card visual treatment.
+  - Confirmed the four tiny characters on the artwork edge are the runtime garden card-name label, not source art; garden page now keeps `GardenNameLabel` and the generic hero chip hidden so the name no longer sits on the illustration frame.
+  - Changed the bottom mainline entry from a card-like panel to a single warm game button while keeping the original level-entry node and click flow.
+  - Replaced the old abstract puzzle motif with a soft sunflower seal tile treatment using the same sunflower face language as the home sunflower, plus frosted warm-metal tile surfaces. Unlock/reveal batch logic is unchanged.
+  - Garden support/lighting copy labels are now fully silent on the removed support-card surface to prevent old `ÊèíÁîªÁÇπ‰∫Æ` text from returning if layout bounds change later.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-03: Adjusted flowerhouse illustration tools and puzzle-card back design per screenshot feedback.
+  - Moved `ÂõæÈâ¥ / ÂõûÁúã` from inside the illustration viewport to the flowerhouse card's top-left tool area, above the visible artwork frame.
+  - Reserved a taller top tool strip inside the flowerhouse card so the action buttons do not cover puzzle/art content.
+  - Replaced the per-tile small sunflower pattern with a board-level large sunflower sampling model: each hidden puzzle tile now represents a fragment of one complete sunflower back design.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-03: Fixed flowerhouse tool and sunshine-bottle layout after screenshot review.
+  - Removed `ÂõæÈâ¥ / ÂõûÁúã` from the illustration card completely; those actions are now page-level header tools on the flowerhouse background area, alongside the home navigation hierarchy.
+  - Restored the artwork card top area to illustration/progress use only, so action buttons no longer cover puzzle tiles.
+  - Rebalanced the flowerhouse hero internals by reducing progress-label gap and adding bottom inset, keeping the sunshine bottle inside the illustration card safe area above the queue cards.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-03: Unified flowerhouse side-frame coverage into the formal puzzle grid and sharpened the sunflower back.
+  - Flowerhouse puzzle grid is now its own 7x7 board instead of reusing the 5x9 replay board; left and right frame areas are formal puzzle pieces, not gutter filler.
+  - Updated garden batch mapping to cover all 49 pieces across the existing 15 sunshine unlock batches, preserving progression count while improving visual coverage.
+  - Reduced tile gutters and widened the formal board to fill the artwork window more consistently.
+  - Increased the large sunflower back detail by using denser 16-point tile sampling, more petal waves, stronger face/eye/smile contrast, and clearer warm color transitions.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-03: Replaced flowerhouse puzzle back with a unified 32-bit pixel-art sunflower image.
+  - Removed the previous per-tile sampling texture, frosted highlight bars, and oval sheen that made hidden puzzle pieces look dirty/repetitive.
+  - Hidden puzzle pieces now render fragments of one board-level pixel-art sunflower image, using global board coordinates so each tile is only one piece of the full image.
+  - Pixel style uses coarse square cells and the home sunflower's core visual language: yellow petals, brown face, eyes, smile, cheek tint, and warm pixel shading.
+  - Verified with `npm run typecheck`; Cocos MCP asset refresh and soft reload followed.
+- 2026-05-03: Added a flowerhouse bottom draw-card CTA next to the mainline CTA.
+  - Garden bottom action rail now renders two sibling buttons: `ÊäΩÂç°` on the left and `ËøõÂÖ•` on the right.
+  - Added separate hit rects for the two buttons so `ÊäΩÂç°` opens the theme draw page while `ËøõÂÖ•` keeps the original start-level behavior.
+  - Kept level/cost info inside the level button and preserved the existing sunshine icon rendering.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-04: Routed active flowerhouse queue slots to codex acceleration.
+  - Clicking an `ÊøÄÊ¥ª‰∏≠` flowerhouse card slot now opens the theme codex garden tab instead of only showing `ÂÆåÊàêÂâç‰∏çÂèØÊõ¥Êç¢`.
+  - The codex activation card keeps its existing structure; after navigation, a short anchored toast points players to the `ÂπøÂëäÂä†ÈÄü` CTA.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-04: Fixed flowerhouse lighting-card index sync.
+  - Flowerhouse queue strip slot #1 now displays the current lighting card from `gardenPage.currentLightingThemeCardId`, matching the main illustration.
+  - Remaining displayed slots map to the real codex activation queue, so active countdown cards can still route to codex ad acceleration without replacing the current lighting card.
+  - Updated slot hit handling and guide lookup to use the real queue slot index instead of the displayed visual index.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-04: Split flowerhouse lighting slot visuals from activation-queue visuals.
+  - Added a distinct `lighting` state for the flowerhouse index strip so changing the current illustration no longer applies the gold activation-countdown card style.
+  - Lighting cards now keep a stable soft-green treatment, while true codex activation countdown cards keep the gold `ÊøÄÊ¥ª‰∏≠` treatment.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-04: Unified generic uploaded-card puzzle overlay with flowerhouse puzzle tiles.
+  - Replaced the generic 5x9 translucent color-block overlay with the existing 7x7 garden puzzle overlay.
+  - Uploaded/replaced illustrations now keep the same pixel-sunflower puzzle-back style as the main flowerhouse artwork.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-04: Added lightweight stamina/coin capsules to the flowerhouse page.
+  - Flowerhouse now keeps `CurrencyRoot` active and renders only two compact resource pills: stamina and coins.
+  - The pills reuse the home resource icon language and existing tap behavior: stamina opens recovery, coins opens resource overview.
+  - Placed the resource strip in the flowerhouse header area above the illustration so it supports lighting rewards without competing with the artwork or sunshine bottle.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+- 2026-05-04: Repositioned flowerhouse stamina/coin capsules to the left header lane.
+  - Restored the flowerhouse header height to its previous 82-unit layout so the artwork, progress strip, sunshine bottle, and queue cards are no longer pushed down/overlapped.
+  - Moved stamina/coin capsules to the left-side header lane, aligned with `ÂõæÈâ¥/ÂõûÁúã`, matching the requested yellow-frame position.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets`, and `sceneAdvanced_soft_reload_scene`.
+
+- 2026-05-04: Closed the flowerhouse header crop issue against the real preview screenshot.
+  - The real `tools/capture-garden-current.js` capture showed the right-side replay pill was still clipped by the screen edge after adding the flowerhouse stamina/coin capsules.
+  - Added an explicit right inset for the flowerhouse header tool group and included that inset in the left resource-lane width calculation, so the codex/replay pills now both sit inside the visible safe area.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, and a fresh real capture at `output/codex-captures/garden-current-preview.png`.
+  - `node tools/new-player-flow-audit.js` passed. `node tools/front-regression-checklist.js` still has one unrelated `home_small_screen_layout_audit` failure caused by hidden 1x1 home nodes being counted as overlap; all earlier product-flow scenarios passed.
+
+- 2026-05-04: Continued the product-level UI refactor on the challenge page.
+  - Rebuilt the challenge page around the v2 structure: compact top stamina/coin capsules, one large challenge stage, one reward/progress rail, and a single bottom primary CTA.
+  - Removed the old stacked stat/reward/hint card density and disabled duplicate generic hero labels that overlapped the new challenge title.
+  - Made the visible reward rail and bottom CTA share the same claim/start action so reward copy and tap behavior stay aligned.
+  - Verified with `npm run typecheck`, Cocos MCP `project_refresh_assets` + `sceneAdvanced_soft_reload_scene`, and a fresh real capture at `output/codex-captures/challenge-current-after.png`.
+  - `node tools/new-player-flow-audit.js` passed. `node tools/front-regression-checklist.js` still has the existing unrelated `home_small_screen_layout_audit` hidden-node overlap failure; challenge scenarios passed.

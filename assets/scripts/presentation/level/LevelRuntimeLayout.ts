@@ -45,6 +45,7 @@ export interface FormalRuntimeLayout {
     canvasHeight: number;
     header: RectLayout;
     chapter: RectLayout;
+    homeNav: RectLayout;
     ruleStrip: RectLayout;
     remain: RectLayout;
     boardCard: RectLayout;
@@ -152,6 +153,7 @@ export function buildFormalRuntimeLayout(
     const header = { x: side, y, width: contentWidth, height: 42 };
     y += header.height + 8;
     const chapter = { x: side, y, width: contentWidth, height: 44 };
+    const homeNav = { x: side + contentWidth - 50, y: y + 2, width: 42, height: 42 };
     y += chapter.height + 10;
     const ruleStrip = { x: side, y, width: contentWidth, height: 74 };
     y += ruleStrip.height + 8;
@@ -191,6 +193,7 @@ export function buildFormalRuntimeLayout(
         canvasHeight,
         header: rect(header.x, header.y, header.width, header.height),
         chapter: rect(chapter.x, chapter.y, chapter.width, chapter.height),
+        homeNav: rect(homeNav.x, homeNav.y, homeNav.width, homeNav.height),
         ruleStrip: rect(ruleStrip.x, ruleStrip.y, ruleStrip.width, ruleStrip.height),
         remain: rect(remain.x, remain.y, remain.width, remain.height),
         boardCard: rect(boardCard.x, boardCard.y, boardCard.width, boardCard.height),
