@@ -15,6 +15,7 @@ import {
     DailyTaskId,
     DailyTaskState,
     FLOWERHOUSE_PROGRESS_VERSION,
+    FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
     FlowerhouseState,
     FlowerSlotPlacementState,
     FlowerhouseThemeProgressState,
@@ -39,6 +40,8 @@ export const FLOWERHOUSE_LIGHTING_COIN_REWARD_CHANCE = 0.08;
 export const FLOWERHOUSE_LIGHTING_COIN_REWARD_MIN = 3;
 export const FLOWERHOUSE_LIGHTING_COIN_REWARD_MAX = 6;
 export const FLOWERHOUSE_LIGHTING_AD_STAMINA_BONUS = 3;
+export const FLOWERHOUSE_REWARD_BOOST_DAILY_LIMIT = 2;
+export const FLOWERHOUSE_REWARD_BOOST_COOLDOWN_MS = 10 * 60 * 1000;
 
 export interface GardenLevelConfig {
     level: number;
@@ -2541,6 +2544,21 @@ export function hasSeenFlowerhouseRewardBoost(progress: ProgressionState, cardId
     return !!normalized.flowerhouseState.rewardBoostSeenNodeKeys[buildFlowerhouseAdNodeKey(cardId, batchId)];
 }
 
+export function canShowFlowerhouseRewardBoost(
+    progress: ProgressionState,
+    nowMs = Date.now(),
+    todayKey = getCurrentDateKey(new Date(nowMs)),
+): boolean {
+    const normalized = normalizeProgressionState(progress, todayKey);
+    const state = normalized.flowerhouseState;
+    const shownCount = state.rewardBoostFrequencyDateKey === todayKey ? state.rewardBoostShownCountToday : 0;
+    if (shownCount >= FLOWERHOUSE_REWARD_BOOST_DAILY_LIMIT) {
+        return false;
+    }
+    const lastShownAt = Math.max(0, Number(state.rewardBoostLastShownAt) || 0);
+    return lastShownAt <= 0 || nowMs - lastShownAt >= FLOWERHOUSE_REWARD_BOOST_COOLDOWN_MS;
+}
+
 export function markFlowerhouseRewardBoostSeen(progress: ProgressionState, cardId: string, batchId: string): ProgressionState {
     const normalized = normalizeProgressionState(progress);
     const key = buildFlowerhouseAdNodeKey(cardId, batchId);
@@ -2557,6 +2575,31 @@ export function markFlowerhouseRewardBoostSeen(progress: ProgressionState, cardI
             },
         },
     });
+}
+
+export function markFlowerhouseRewardBoostShown(
+    progress: ProgressionState,
+    nowMs = Date.now(),
+    todayKey = getCurrentDateKey(new Date(nowMs)),
+): ProgressionState {
+    const normalized = normalizeProgressionState(progress, todayKey);
+    const shownCount =
+        normalized.flowerhouseState.rewardBoostFrequencyDateKey === todayKey
+            ? normalized.flowerhouseState.rewardBoostShownCountToday
+            : 0;
+    return normalizeProgressionState(
+        {
+            ...normalized,
+            flowerhouseState: {
+                ...normalized.flowerhouseState,
+                rewardBoostFrequencyDateKey: todayKey,
+                rewardBoostShownCountToday: Math.max(0, shownCount) + 1,
+                rewardBoostLastShownAt: Math.max(0, nowMs),
+                rewardBoostFrequencyVersion: FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
+            },
+        },
+        todayKey,
+    );
 }
 
 export function canClaimFlowerhouseDailyFirstAd(progress: ProgressionState, todayKey = getCurrentDateKey()): boolean {
@@ -3076,6 +3119,10 @@ function normalizeFlowerhouseState(
     const rewardBoostSeenNodeKeys = Object.fromEntries(
         Object.entries(sourceState.rewardBoostSeenNodeKeys ?? {}).filter(([, shown]) => !!shown),
     );
+    const todayKey = getCurrentDateKey();
+    const rawRewardBoostFrequencyDateKey =
+        typeof sourceState.rewardBoostFrequencyDateKey === 'string' ? sourceState.rewardBoostFrequencyDateKey : '';
+    const rewardBoostFrequencyDateKey = rawRewardBoostFrequencyDateKey === todayKey ? rawRewardBoostFrequencyDateKey : '';
     return {
         selectedIndex: Math.max(0, Number(sourceState.selectedIndex) || 0),
         progressVersion: FLOWERHOUSE_PROGRESS_VERSION,
@@ -3104,6 +3151,12 @@ function normalizeFlowerhouseState(
         dailyAdShownDateKey: typeof sourceState.dailyAdShownDateKey === 'string' ? sourceState.dailyAdShownDateKey : '',
         sunshineContinueShownNodeKeys,
         rewardBoostSeenNodeKeys,
+        rewardBoostFrequencyDateKey,
+        rewardBoostShownCountToday:
+            rewardBoostFrequencyDateKey === todayKey ? Math.max(0, Math.floor(Number(sourceState.rewardBoostShownCountToday) || 0)) : 0,
+        rewardBoostLastShownAt: Math.max(0, Number(sourceState.rewardBoostLastShownAt) || 0),
+        rewardBoostFrequencyVersion:
+            Number(sourceState.rewardBoostFrequencyVersion) || FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
     };
 }
 

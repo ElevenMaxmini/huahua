@@ -24,6 +24,7 @@ export const PROTOTYPE_DEFAULT_HINT_STOCK = 3;
 export const PROTOTYPE_DEFAULT_REVEAL_STOCK = 0;
 export const PROTOTYPE_MAX_LIVES = 3;
 export const FLOWERHOUSE_PROGRESS_VERSION = 6;
+export const FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION = 1;
 
 export interface DailyTaskProgressState {
     clear_levels: number;
@@ -61,6 +62,10 @@ export interface FlowerhouseState {
     dailyAdShownDateKey: string;
     sunshineContinueShownNodeKeys: Record<string, boolean>;
     rewardBoostSeenNodeKeys: Record<string, boolean>;
+    rewardBoostFrequencyDateKey: string;
+    rewardBoostShownCountToday: number;
+    rewardBoostLastShownAt: number;
+    rewardBoostFrequencyVersion: number;
 }
 
 export interface FlowerhouseThemeProgressState {
@@ -207,6 +212,10 @@ export function createFlowerhouseState(): FlowerhouseState {
         dailyAdShownDateKey: '',
         sunshineContinueShownNodeKeys: {},
         rewardBoostSeenNodeKeys: {},
+        rewardBoostFrequencyDateKey: '',
+        rewardBoostShownCountToday: 0,
+        rewardBoostLastShownAt: 0,
+        rewardBoostFrequencyVersion: FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
     };
 }
 

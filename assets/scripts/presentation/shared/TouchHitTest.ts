@@ -111,6 +111,56 @@ export function getCanvasTopLeftTouchPoints(canvasTransform: UITransform | null,
     return points;
 }
 
+export function getCanvasTopLeftTouchPointCandidates(canvasTransform: UITransform | null, event: EventTouch): TopLeftPoint[] {
+    if (!canvasTransform) {
+        return [];
+    }
+
+    const points: TopLeftPoint[] = [];
+    const canvasSize = canvasTransform.contentSize;
+    const location = event.getUILocation();
+
+    const rawUiPoint = {
+        x: location.x,
+        y: canvasSize.height - location.y,
+    };
+    if (isPointWithinCanvasBounds(rawUiPoint, canvasSize.width, canvasSize.height)) {
+        pushUniquePoint(points, rawUiPoint);
+    }
+
+    const rawTopLeftPoint = {
+        x: location.x,
+        y: location.y,
+    };
+    if (isPointWithinCanvasBounds(rawTopLeftPoint, canvasSize.width, canvasSize.height)) {
+        pushUniquePoint(points, rawTopLeftPoint);
+    }
+
+    const documentRef = (globalThis as { document?: DocumentLike }).document;
+    const canvasElement =
+        documentRef && typeof documentRef.querySelector === 'function' ? documentRef.querySelector('canvas') : null;
+    const rect = canvasElement?.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+        const relativeX = ((location.x - rect.left) / rect.width) * canvasSize.width;
+        const relativeY = ((location.y - rect.top) / rect.height) * canvasSize.height;
+        const domRelativePoint = { x: relativeX, y: relativeY };
+        if (isPointWithinCanvasBounds(domRelativePoint, canvasSize.width, canvasSize.height)) {
+            pushUniquePoint(points, domRelativePoint);
+        }
+    }
+
+    const canvasLocal = canvasTransform.convertToNodeSpaceAR(new Vec3(location.x, location.y, 0));
+    const canvasLocalTopLeft = {
+        x: canvasLocal.x + canvasSize.width / 2,
+        y: canvasSize.height / 2 - canvasLocal.y,
+    };
+    if (isPointWithinCanvasBounds(canvasLocalTopLeft, canvasSize.width, canvasSize.height)) {
+        pushUniquePoint(points, canvasLocalTopLeft);
+    }
+
+    return points;
+}
+
 export function getNodeTopLeftTouchPoints(
     canvasTransform: UITransform | null,
     node: Node | null,
@@ -132,8 +182,55 @@ export function getNodeTopLeftTouchPoints(
     ];
 }
 
+export function getNodeTopLeftTouchPointCandidates(
+    canvasTransform: UITransform | null,
+    node: Node | null,
+    event: EventTouch,
+): TopLeftPoint[] {
+    if (!node) {
+        return [];
+    }
+
+    const points: TopLeftPoint[] = [];
+    const nodeTransform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+    const size = nodeTransform.contentSize;
+    const rawLocation = event.getUILocation();
+    const canvasTransformSize = canvasTransform?.contentSize ?? null;
+    const locations = canvasTransformSize
+        ? [
+              rawLocation,
+              { x: rawLocation.x, y: canvasTransformSize.height - rawLocation.y },
+          ]
+        : [rawLocation];
+
+    locations.forEach((location) => {
+        const local = nodeTransform.convertToNodeSpaceAR(new Vec3(location.x, location.y, 0));
+        pushUniquePoint(points, {
+            x: local.x + size.width / 2,
+            y: size.height / 2 - local.y,
+        });
+    });
+
+    const canvasPoints = canvasTransform ? getCanvasTopLeftTouchPointCandidates(canvasTransform, event) : [];
+    canvasPoints.forEach((point) => {
+        const canvasLocal = canvasTransform!.convertToNodeSpaceAR(new Vec3(point.x, canvasTransform!.contentSize.height - point.y, 0));
+        const canvasWorld = canvasTransform!.convertToWorldSpaceAR(canvasLocal);
+        const local = nodeTransform.convertToNodeSpaceAR(canvasWorld);
+        pushUniquePoint(points, {
+            x: local.x + size.width / 2,
+            y: size.height / 2 - local.y,
+        });
+    });
+
+    return points;
+}
+
 export function isTouchInsideCanvasRect(canvasTransform: UITransform | null, event: EventTouch, rect: RectLike): boolean {
     return getCanvasTopLeftTouchPoints(canvasTransform, event).some((point) => isTopLeftPointInRect(point, rect));
+}
+
+export function isTouchInsideCanvasRectAnyCandidate(canvasTransform: UITransform | null, event: EventTouch, rect: RectLike): boolean {
+    return getCanvasTopLeftTouchPointCandidates(canvasTransform, event).some((point) => isTopLeftPointInRect(point, rect));
 }
 
 export function isTouchInsideNodeRect(
@@ -143,6 +240,15 @@ export function isTouchInsideNodeRect(
     rect: RectLike,
 ): boolean {
     return getNodeTopLeftTouchPoints(canvasTransform, node, event).some((point) => isTopLeftPointInRect(point, rect));
+}
+
+export function isTouchInsideNodeRectAnyCandidate(
+    canvasTransform: UITransform | null,
+    node: Node | null,
+    event: EventTouch,
+    rect: RectLike,
+): boolean {
+    return getNodeTopLeftTouchPointCandidates(canvasTransform, node, event).some((point) => isTopLeftPointInRect(point, rect));
 }
 
 export function findHitInCanvasRects<T>(

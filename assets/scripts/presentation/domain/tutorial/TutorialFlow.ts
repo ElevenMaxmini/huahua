@@ -145,7 +145,12 @@ export function getTutorialStepConfig(flow: TutorialFlowState | null): TutorialS
                 mode: 'confirm',
                 focusCells: getTutorialTargetSet(0, 'firstRegion'),
                 pulseCells: getTutorialTargetSet(0, 'firstRegion'),
-                bubbles: [{ text: '\u540c\u4e00\u989c\u8272\u533a\u57df\u53ea\u4f1a\u6709\u4e00\u6735\u82b1', anchor: 'top' }],
+                bubbles: [
+                    {
+                        text: '\u540c\u4e00\u989c\u8272\u533a\u5757\u53ea\u4f1a\u6709\u4e00\u6735\u82b1\uff0c\u5982\u9ec4\u6846\u6807\u8bb0\u7684\u7d2b\u8272\u533a\u5757',
+                        anchor: 'top',
+                    },
+                ],
                 primaryLabel: '\u77e5\u9053\u4e86',
             };
         }
@@ -155,7 +160,7 @@ export function getTutorialStepConfig(flow: TutorialFlowState | null): TutorialS
                 mode: 'block',
                 allowedCells: getTutorialTargetSet(0, 'adjacent'),
                 focusCells: getTutorialTargetSet(0, 'adjacent'),
-                bubbles: [{ text: '\u82b1\u82b1\u4e4b\u95f4\u4e0d\u4f1a\u76f8\u90bb\uff0c\u70b9\u51fb\u6807\u8bb0X', anchor: 'top' }],
+                bubbles: [{ text: '\u82b1\u82b1\u4e4b\u95f4\u4e0d\u4f1a\u76f8\u90bb\uff0c\u70b9\u51fb\u9ad8\u4eae\u683c\u5b50\u6807\u8bb0', anchor: 'top' }],
             };
         }
 
@@ -164,7 +169,7 @@ export function getTutorialStepConfig(flow: TutorialFlowState | null): TutorialS
                 mode: 'block',
                 allowedCells: getTutorialTargetSet(0, 'line'),
                 focusCells: getTutorialTargetSet(0, 'line'),
-                bubbles: [{ text: '\u6bcf\u884c\u6bcf\u5217\u53ea\u80fd\u653e\u4e00\u6735\u82b1', anchor: 'top' }],
+                bubbles: [{ text: '\u6bcf\u884c\uff0c\u6bcf\u5217\u53ea\u4f1a\u6709\u4e00\u6735\u82b1', anchor: 'top' }],
             };
         }
 

@@ -252,4 +252,5 @@ export interface LeaderboardSummary {
     friendCount: number;
     weeklyRewardLabel: string;
     playerBeatCount: number;
+    source?: 'mock' | 'wechat';
 }

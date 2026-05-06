@@ -79,8 +79,6 @@ export class LevelChromeRenderer {
 
         const skipX = layout.skip.x + layout.skip.width / 2 - canvasWidth / 2;
         const skipY = layout.headerHeight / 2 - (layout.skip.y - layout.headerTop + layout.skip.height / 2);
-        const bubbleX = layout.bubble.x + layout.bubble.width / 2 - canvasWidth / 2;
-        const bubbleY = layout.headerHeight / 2 - (layout.bubble.y - layout.headerTop + layout.bubble.height / 2);
         const primaryButtonX = layout.primaryButton.x + layout.primaryButton.width / 2 - canvasWidth / 2;
         const primaryButtonY = layout.headerHeight / 2 - (layout.primaryButton.y - layout.headerTop + layout.primaryButton.height / 2);
 
@@ -90,26 +88,6 @@ export class LevelChromeRenderer {
         graphics.lineWidth = 1;
         graphics.strokeColor = new Color(231, 217, 197, 188);
         graphics.roundRect(skipX - layout.skip.width / 2, skipY - layout.skip.height / 2, layout.skip.width, layout.skip.height, 15);
-        graphics.stroke();
-
-        graphics.fillColor = PROTOTYPE_COLORS.card;
-        graphics.roundRect(
-            bubbleX - layout.bubble.width / 2,
-            bubbleY - layout.bubble.height / 2,
-            layout.bubble.width,
-            layout.bubble.height,
-            22 * layout.scale,
-        );
-        graphics.fill();
-        graphics.lineWidth = 1;
-        graphics.strokeColor = PROTOTYPE_COLORS.border;
-        graphics.roundRect(
-            bubbleX - layout.bubble.width / 2,
-            bubbleY - layout.bubble.height / 2,
-            layout.bubble.width,
-            layout.bubble.height,
-            22 * layout.scale,
-        );
         graphics.stroke();
 
         if (!hasPrimaryButton) {

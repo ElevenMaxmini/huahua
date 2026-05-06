@@ -225,6 +225,10 @@ function buildDebugProfile(profileId: DebugProfileId, pageOverride?: AppPage): P
             dailyAdShownDateKey: '',
             sunshineContinueShownNodeKeys: {},
             rewardBoostSeenNodeKeys: {},
+            rewardBoostFrequencyDateKey: '',
+            rewardBoostShownCountToday: 0,
+            rewardBoostLastShownAt: 0,
+            rewardBoostFrequencyVersion: 1,
         },
         flowerInventory: {
             slotId: 'chapter-01-slot-01',

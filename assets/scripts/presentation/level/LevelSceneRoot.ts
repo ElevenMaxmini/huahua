@@ -80,7 +80,9 @@ import {
     TutorialRuntimeLayout,
 } from './LevelRuntimeLayout';
 import {
+    getCanvasTopLeftTouchPointCandidates,
     getCanvasTopLeftTouchPoints as getCanvasTopLeftTouchPointsModel,
+    isTouchInsideCanvasRectAnyCandidate,
     isTouchInsideCanvasRect as isTouchInsideCanvasRectModel,
 } from '../shared/TouchHitTest';
 import { ensureDebugProgressionPanel, shouldBlockDebugProgressionPanelGlobalInput } from '../shared/DebugProgressionPanel';
@@ -89,6 +91,9 @@ import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 
 const { ccclass } = _decorator;
 const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
+const HOME_NAV_HIT_PADDING_LEFT = 52;
+const HOME_NAV_HIT_PADDING_RIGHT = 16;
+const HOME_NAV_HIT_PADDING_Y = 18;
 
 interface BoardHitCell {
     row: number;
@@ -859,6 +864,8 @@ export class LevelSceneRoot extends Component {
     private recordInputDebug(phase: string, event: EventTouch): void {
         const location = event.getUILocation();
         const topLeftCandidates = this.getCanvasTopLeftTouchPoints(event);
+        const homeNavCandidates = this.getCanvasTopLeftTouchPointCandidates(event);
+        const homeNavHitRect = this.homeNavTarget ? this.expandHomeNavHitRect(this.homeNavTarget) : null;
         const topLeft = topLeftCandidates[0] ?? null;
         const cellHit = this.findCellAtTouch(event);
         this.lastInputDebug = {
@@ -870,6 +877,13 @@ export class LevelSceneRoot extends Component {
                 x: Math.round(point.x),
                 y: Math.round(point.y),
             })),
+            homeNavCandidates: homeNavCandidates.map((point) => ({
+                x: Math.round(point.x),
+                y: Math.round(point.y),
+            })),
+            homeNavTarget: this.homeNavTarget,
+            homeNavHitRect,
+            homeNavHit: homeNavHitRect ? this.isTouchInsideAnyCanvasRectCandidate(event, homeNavHitRect) : false,
             skipHit: this.isTutorialSkipHit(event),
             primaryHit: this.isTutorialPrimaryButtonHit(event),
             cellHit,
@@ -969,6 +983,7 @@ export class LevelSceneRoot extends Component {
             this.currentRoute?.source === 'tutorial'
                 ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
                 : null;
+        const homeNavHitRect = this.homeNavTarget ? this.expandHomeNavHitRect(this.homeNavTarget) : null;
 
         let boardRect: { x: number; y: number; width: number; height: number } | null = null;
         let cells: Array<{ row: number; col: number; center: { x: number; y: number } }> = [];
@@ -1012,6 +1027,22 @@ export class LevelSceneRoot extends Component {
                       height: Math.round(tutorialLayout.primaryButton.height),
                   }
                 : null,
+            homeNav: this.homeNavTarget
+                ? {
+                      x: Math.round(this.homeNavTarget.x),
+                      y: Math.round(this.homeNavTarget.y),
+                      width: Math.round(this.homeNavTarget.width),
+                      height: Math.round(this.homeNavTarget.height),
+                  }
+                : null,
+            homeNavHitRect: this.homeNavTarget
+                ? {
+                      x: Math.round(homeNavHitRect?.x ?? 0),
+                      y: Math.round(homeNavHitRect?.y ?? 0),
+                      width: Math.round(homeNavHitRect?.width ?? 0),
+                      height: Math.round(homeNavHitRect?.height ?? 0),
+                  }
+                : null,
             bottleShortcut: this.getFormalBottlePrimaryRect(),
             bottleShortcutMode: this.getFormalBottleShortcutMode(),
             boardRect,
@@ -1027,8 +1058,41 @@ export class LevelSceneRoot extends Component {
         return getCanvasTopLeftTouchPointsModel(this.canvasNode?.getComponent(UITransform) ?? null, event);
     }
 
+    private getCanvasTopLeftTouchPointCandidates(event: EventTouch): Array<{ x: number; y: number }> {
+        return getCanvasTopLeftTouchPointCandidates(this.canvasNode?.getComponent(UITransform) ?? null, event);
+    }
+
     private isTouchInsideCanvasRect(event: EventTouch, rect: RectLayout): boolean {
         return isTouchInsideCanvasRectModel(this.canvasNode?.getComponent(UITransform) ?? null, event, rect);
+    }
+
+    private isTouchInsideAnyCanvasRectCandidate(event: EventTouch, rect: RectLayout): boolean {
+        return isTouchInsideCanvasRectAnyCandidate(this.canvasNode?.getComponent(UITransform) ?? null, event, rect);
+    }
+
+    private expandRect(rect: RectLayout, paddingX: number, paddingY = paddingX): RectLayout {
+        return {
+            x: rect.x - paddingX,
+            y: rect.y - paddingY,
+            width: rect.width + paddingX * 2,
+            height: rect.height + paddingY * 2,
+        };
+    }
+
+    private expandHomeNavHitRect(rect: RectLayout): RectLayout {
+        return {
+            x: rect.x - HOME_NAV_HIT_PADDING_LEFT,
+            y: rect.y - HOME_NAV_HIT_PADDING_Y,
+            width: rect.width + HOME_NAV_HIT_PADDING_LEFT + HOME_NAV_HIT_PADDING_RIGHT,
+            height: rect.height + HOME_NAV_HIT_PADDING_Y * 2,
+        };
+    }
+
+    private isHomeNavHit(event: EventTouch): boolean {
+        if (!this.homeNavTarget) {
+            return false;
+        }
+        return this.isTouchInsideAnyCanvasRectCandidate(event, this.expandHomeNavHitRect(this.homeNavTarget));
     }
 
     private handleHudTap(event: EventTouch): boolean {
@@ -1036,7 +1100,7 @@ export class LevelSceneRoot extends Component {
             this.homeNavTarget &&
             this.overlayState === 'none' &&
             !this.formalWinPending &&
-            this.isTouchInsideCanvasRect(event, this.homeNavTarget)
+            this.isHomeNavHit(event)
         ) {
             patchProgressionState({
                 currentPage: 'home',
@@ -1246,12 +1310,6 @@ export class LevelSceneRoot extends Component {
     private getFormalBottleShortcutMode(): 'garden' | 'home' | null {
         if (this.currentRoute?.source !== 'main' && this.currentRoute?.source !== 'challenge') {
             return null;
-        }
-        if (this.currentRoute?.source === 'challenge') {
-            return 'home';
-        }
-        if ((this.currentRoute?.levelIndex ?? 0) === 0 && !this.pendingGardenGuide) {
-            return 'home';
         }
         return 'garden';
     }
@@ -2208,26 +2266,25 @@ export class LevelSceneRoot extends Component {
         const cardHeight = 508;
         const cardX = -cardWidth / 2;
         const cardY = -cardHeight / 2 + 16;
-        const ctaRect = { x: cardX + (cardWidth - 244) / 2, y: cardY + 44, width: 244, height: 58 };
+        const ctaRect = { x: cardX + (cardWidth - 244) / 2, y: cardY + 42, width: 244, height: 58 };
         this.drawPrototypeTutorialCard(graphics, cardX, cardY, cardWidth, cardHeight);
-        this.drawOverlayFlower(graphics, 0, cardY + cardHeight - 154, 230);
-
-        this.setOverlayLabel('OverlayEyebrowLabel', '\u5f15\u5bfc\u5b8c\u6210', -(cardWidth - 80) / 2, cardY + 214, cardWidth - 80, 24, 18, 24, false, new Color(126, 111, 95, 255));
-        this.setOverlayLabel('OverlayTitleLabel', '\u5f00\u59cb\u6b63\u5f0f\u95ef\u5173', -(cardWidth - 72) / 2, cardY + 162, cardWidth - 72, 42, 34, 42, true, new Color(78, 62, 48, 255));
+        this.drawOverlayFlower(graphics, 0, cardY + cardHeight - 148, 218);
+        this.setOverlayLabel('OverlayTitleLabel', '\u4f60\u90fd\u5b66\u4f1a\u4e86\uff0c\u771f\u68d2\uff01', -(cardWidth - 92) / 2, cardY + 176, cardWidth - 92, 34, 26, 34, true, new Color(78, 62, 48, 255));
         this.setOverlayLabel(
             'OverlayBodyLabel',
-            '\u57fa\u7840\u89c4\u5219\u5df2\u7ecf\u5b66\u4f1a\uff0c\u63a5\u4e0b\u6765\u8fdb\u5165\u5f53\u524d\u6b63\u5e38\u5173\u5361\u3002',
-            -(cardWidth - 86) / 2,
-            cardY + 126,
-            cardWidth - 86,
-            32,
-            21,
-            30,
-            false,
-            new Color(84, 72, 61, 255),
+            '\u82b1\u82b1\u7231\u4f60\u54df',
+            -(cardWidth - 92) / 2,
+            cardY + 130,
+            cardWidth - 118,
+            40,
+            31,
+            40,
+            true,
+            new Color(78, 62, 48, 255),
         );
-        this.drawPrototypeTutorialCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u8fdb\u5165\u5173\u5361');
-        this.registerOverlayAction('tutorial-continue', '\u8fdb\u5165\u5173\u5361', ctaRect, true);
+        this.drawTutorialAffectionIcon(graphics, 106, cardY + 150, 40);
+        this.drawPrototypeTutorialCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u6311\u6218\u7b2c\u4e00\u5173');
+        this.registerOverlayAction('tutorial-continue', '\u6311\u6218\u7b2c\u4e00\u5173', ctaRect, true);
     }
 
     private drawBoardTierMilestoneOverlay(graphics: Graphics, width: number): void {
@@ -2378,9 +2435,9 @@ export class LevelSceneRoot extends Component {
         const buttonWidth = (cardWidth - 116 - buttonGap) / 2;
         const rewardedRect = { x: cardX + 58, y: buttonY, width: buttonWidth, height: buttonHeight };
         const nextRect = { x: rewardedRect.x + buttonWidth + buttonGap, y: buttonY, width: buttonWidth, height: buttonHeight };
-        this.drawOverlayCta(graphics, rewardedRect.x, rewardedRect.y, rewardedRect.width, rewardedRect.height, '3\u500d\u91d1\u5e01');
+        this.drawOverlayCta(graphics, rewardedRect.x, rewardedRect.y, rewardedRect.width, rewardedRect.height, '\u89c2\u770b\u89c6\u9891\u98863\u500d\u91d1\u5e01');
         this.drawOverlayGhostCta(graphics, nextRect.x, nextRect.y, nextRect.width, nextRect.height, this.getFormalWinCtaLabel());
-        this.registerOverlayAction('formal-rewarded', '3\u500d\u91d1\u5e01', rewardedRect, true);
+        this.registerOverlayAction('formal-rewarded', '\u89c2\u770b\u89c6\u9891\u98863\u500d\u91d1\u5e01', rewardedRect, true);
         this.registerOverlayAction('formal-next', this.getFormalWinCtaLabel(), nextRect, false);
     }
 
@@ -2451,7 +2508,7 @@ export class LevelSceneRoot extends Component {
             'OverlayBodyLabel',
             this.currentRoute?.source === 'challenge'
                 ? '\u8d85\u65f6\u6216\u8bef\u89e6\u90fd\u4f1a\u8ba9\u8fd9\u6b21\u8bd5\u70bc\u5931\u8d25\uff0c\u70b9\u51fb\u91cd\u5f00\u7ee7\u7eed\u6311\u6218\u3002'
-                : '\u53ef\u4ee5\u9009\u62e9\u5e7f\u544a\u8865 1 \u5fc3\u7ee7\u7eed\uff0c\u4e5f\u53ef\u4ee5\u76f4\u63a5\u91cd\u5f00\u672c\u5173\u3002',
+                : '\u89c2\u770b\u89c6\u9891\u5e7f\u544a\u53ef\u8865 1 \u5fc3\u7ee7\u7eed\uff0c\u4e5f\u53ef\u4ee5\u76f4\u63a5\u91cd\u5f00\u672c\u5173\u3002',
             -(cardWidth - 86) / 2,
             cardY + 92,
             cardWidth - 86,
@@ -2472,9 +2529,9 @@ export class LevelSceneRoot extends Component {
         const buttonWidth = (cardWidth - 108 - buttonGap) / 2;
         const reviveRect = { x: cardX + 54, y: cardY + 30, width: buttonWidth, height: 50 };
         const retryRect = { x: reviveRect.x + buttonWidth + buttonGap, y: cardY + 30, width: buttonWidth, height: 50 };
-        this.drawOverlayCta(graphics, reviveRect.x, reviveRect.y, reviveRect.width, reviveRect.height, '\u5e7f\u544a\u8865\u5fc3');
+        this.drawOverlayCta(graphics, reviveRect.x, reviveRect.y, reviveRect.width, reviveRect.height, '\u89c2\u770b\u89c6\u9891\u8865\u5fc3');
         this.drawOverlayGhostCta(graphics, retryRect.x, retryRect.y, retryRect.width, retryRect.height, '\u91cd\u5f00\u672c\u5173');
-        this.registerOverlayAction('fail-revive', '\u5e7f\u544a\u8865\u5fc3', reviveRect, true);
+        this.registerOverlayAction('fail-revive', '\u89c2\u770b\u89c6\u9891\u8865\u5fc3', reviveRect, true);
         this.registerOverlayAction('fail-retry', '\u91cd\u5f00\u672c\u5173', retryRect, false);
     }
 
@@ -2614,6 +2671,37 @@ export class LevelSceneRoot extends Component {
 
     private drawOverlayFlower(graphics: Graphics, centerX: number, centerY: number, size: number): void {
         drawSunflowerArt(graphics, centerX, centerY, size, false, 0.35, 0);
+    }
+
+    private drawTutorialAffectionIcon(graphics: Graphics, centerX: number, centerY: number, size: number): void {
+        const bob = Math.sin(Date.now() / 240) * size * 0.04;
+        graphics.fillColor = new Color(255, 238, 244, 120);
+        graphics.circle(centerX + size * 0.1, centerY + bob, size * 0.62);
+        graphics.fill();
+        this.drawTutorialMiniHeart(graphics, centerX - size * 0.08, centerY + size * 0.04 + bob, size * 0.44, new Color(255, 114, 154, 245));
+        this.drawTutorialMiniHeart(graphics, centerX + size * 0.48, centerY + size * 0.22 + bob, size * 0.2, new Color(255, 160, 186, 220));
+        this.drawTutorialMiniHeart(graphics, centerX + size * 0.74, centerY - size * 0.02 + bob, size * 0.14, new Color(255, 188, 206, 205));
+        graphics.strokeColor = new Color(255, 169, 194, 190);
+        graphics.lineWidth = Math.max(1, size * 0.03);
+        graphics.moveTo(centerX + size * 0.18, centerY + size * 0.12 + bob);
+        graphics.bezierCurveTo(centerX + size * 0.34, centerY + size * 0.22 + bob, centerX + size * 0.46, centerY + size * 0.26 + bob, centerX + size * 0.58, centerY + size * 0.2 + bob);
+        graphics.stroke();
+        graphics.moveTo(centerX + size * 0.28, centerY - size * 0.04 + bob);
+        graphics.bezierCurveTo(centerX + size * 0.4, centerY + size * 0.02 + bob, centerX + size * 0.5, centerY + size * 0.04 + bob, centerX + size * 0.62, centerY);
+        graphics.stroke();
+    }
+
+    private drawTutorialMiniHeart(graphics: Graphics, centerX: number, centerY: number, size: number, color: Color): void {
+        graphics.fillColor = color;
+        graphics.circle(centerX - size * 0.22, centerY + size * 0.12, size * 0.28);
+        graphics.fill();
+        graphics.circle(centerX + size * 0.22, centerY + size * 0.12, size * 0.28);
+        graphics.fill();
+        graphics.moveTo(centerX - size * 0.5, centerY + size * 0.06);
+        graphics.bezierCurveTo(centerX - size * 0.48, centerY - size * 0.36, centerX, centerY - size * 0.58, centerX, centerY - size * 0.74);
+        graphics.bezierCurveTo(centerX, centerY - size * 0.58, centerX + size * 0.48, centerY - size * 0.36, centerX + size * 0.5, centerY + size * 0.06);
+        graphics.close();
+        graphics.fill();
     }
 
     private drawOverlayCta(graphics: Graphics, x: number, y: number, width: number, height: number, label: string): void {

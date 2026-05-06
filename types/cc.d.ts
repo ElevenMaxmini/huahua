@@ -128,6 +128,11 @@ declare module 'cc' {
         spriteFrame: SpriteFrame | null;
     }
 
+    export class SubContextView extends Component {
+        fps: number;
+        designResolutionSize: Size;
+    }
+
     export class UIOpacity extends Component {
         opacity: number;
     }

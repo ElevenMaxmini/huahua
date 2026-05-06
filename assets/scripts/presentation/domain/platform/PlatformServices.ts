@@ -1,4 +1,4 @@
-import { LIVEOPS_CONFIG } from '../progression/CommercialConfig';
+import { LIVEOPS_CONFIG, getRewardedVideoAdUnitId } from '../progression/CommercialConfig';
 
 const IDENTITY_STORAGE_KEY = 'huahua.platform.identity.v1';
 const LOCAL_LEADERBOARD_STORAGE_KEY = 'huahua.platform.leaderboard.v1';
@@ -21,6 +21,23 @@ type WechatRuntime = {
         success?: () => void;
         fail?: (error?: unknown) => void;
     }) => void;
+    getFriendCloudStorage?: (options: {
+        keyList: string[];
+        success?: (result: {
+            data?: Array<{
+                avatarUrl?: string;
+                nickname?: string;
+                openid?: string;
+                openId?: string;
+                KVDataList?: Array<{ key: string; value: string }>;
+            }>;
+        }) => void;
+        fail?: (error?: unknown) => void;
+    }) => void;
+    getOpenDataContext?: () => {
+        postMessage?: (message: Record<string, unknown>) => void;
+        canvas?: { width: number; height: number };
+    };
     getStorageSync?: (key: string) => unknown;
     setStorageSync?: (key: string, value: string) => void;
 };
@@ -48,6 +65,16 @@ export interface LeaderboardSyncPayload {
     stars: number;
     gardenLit: number;
     flowers: number;
+}
+
+export interface LeaderboardCloudRecord extends LeaderboardSyncPayload {
+    nickName: string;
+    openId: string;
+    updatedAt: number;
+}
+
+export interface LeaderboardCloudFriendRecord extends LeaderboardCloudRecord {
+    avatarUrl?: string;
 }
 
 function getWechatRuntime(): WechatRuntime | null {
@@ -148,7 +175,7 @@ export async function runRewardedPlacement(placementId: string): Promise<Commerc
     if (wx && typeof wx.createRewardedVideoAd === 'function') {
         try {
             const ad = wx.createRewardedVideoAd({
-                adUnitId: LIVEOPS_CONFIG.rewardedVideoAdUnitId,
+                adUnitId: getRewardedVideoAdUnitId(placementId),
             });
             await ad.load?.();
             return await new Promise<CommercialActionResult>((resolve) => {
@@ -215,7 +242,7 @@ export async function runSharePlacement(title: string, query = ''): Promise<Comm
 
 export async function syncLeaderboardScore(payload: LeaderboardSyncPayload): Promise<void> {
     const identity = await ensurePlatformIdentity('leaderboard');
-    const record = {
+    const record: LeaderboardCloudRecord = {
         ...payload,
         nickName: identity.nickName,
         openId: identity.openId,
@@ -243,6 +270,74 @@ export async function syncLeaderboardScore(payload: LeaderboardSyncPayload): Pro
     getLocalStorage()?.setItem(LOCAL_LEADERBOARD_STORAGE_KEY, JSON.stringify(localLeaderboard));
 }
 
+export async function fetchWechatFriendLeaderboard(): Promise<LeaderboardCloudFriendRecord[] | null> {
+    const wx = getWechatRuntime();
+    if (!wx || typeof wx.getFriendCloudStorage !== 'function') {
+        return null;
+    }
+
+    return await new Promise<LeaderboardCloudFriendRecord[] | null>((resolve) => {
+        wx.getFriendCloudStorage?.({
+            keyList: ['huahua_score'],
+            success: (result) => {
+                const records: LeaderboardCloudFriendRecord[] = [];
+                (result?.data ?? []).forEach((entry) => {
+                    const kv = entry.KVDataList?.find((item) => item.key === 'huahua_score') ?? null;
+                    if (!kv?.value) {
+                        return;
+                    }
+                    try {
+                        const parsed = JSON.parse(kv.value) as Partial<LeaderboardCloudRecord>;
+                        if (typeof parsed.score !== 'number') {
+                            return;
+                        }
+                        const openId = parsed.openId || entry.openid || entry.openId || '';
+                        if (!openId) {
+                            return;
+                        }
+                        records.push({
+                            score: parsed.score,
+                            level: typeof parsed.level === 'number' ? parsed.level : 1,
+                            stars: typeof parsed.stars === 'number' ? parsed.stars : 0,
+                            gardenLit: typeof parsed.gardenLit === 'number' ? parsed.gardenLit : 0,
+                            flowers: typeof parsed.flowers === 'number' ? parsed.flowers : 0,
+                            nickName: parsed.nickName || entry.nickname || '微信玩家',
+                            openId,
+                            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+                            avatarUrl: entry.avatarUrl,
+                        });
+                    } catch {
+                        // Ignore malformed cloud records.
+                    }
+                });
+                resolve(records);
+            },
+            fail: () => resolve(null),
+        });
+    });
+}
+
+export function postWechatLeaderboardMessage(message: Record<string, unknown>): boolean {
+    const wx = getWechatRuntime();
+    if (!wx || typeof wx.getOpenDataContext !== 'function') {
+        return false;
+    }
+
+    try {
+        const openDataContext = wx.getOpenDataContext();
+        if (typeof openDataContext?.postMessage !== 'function') {
+            return false;
+        }
+        openDataContext.postMessage({
+            scope: 'huahua-leaderboard',
+            ...message,
+        });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export function trackPlatformEvent(name: string, params: Record<string, string | number> = {}): void {
     const wx = getWechatRuntime();
     if (typeof wx?.reportEvent === 'function') {
@@ -250,13 +345,13 @@ export function trackPlatformEvent(name: string, params: Record<string, string |
     }
 }
 
-function loadLocalLeaderboard(): Record<string, LeaderboardSyncPayload & { nickName: string; openId: string; updatedAt: number }> {
+function loadLocalLeaderboard(): Record<string, LeaderboardCloudRecord> {
     const raw = getLocalStorage()?.getItem(LOCAL_LEADERBOARD_STORAGE_KEY);
     if (!raw) {
         return {};
     }
     try {
-        return JSON.parse(raw) as Record<string, LeaderboardSyncPayload & { nickName: string; openId: string; updatedAt: number }>;
+        return JSON.parse(raw) as Record<string, LeaderboardCloudRecord>;
     } catch {
         return {};
     }

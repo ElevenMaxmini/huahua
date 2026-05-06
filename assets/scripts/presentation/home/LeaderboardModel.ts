@@ -1,5 +1,6 @@
 import { resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
 import { getMainLevelCount } from '../domain/level/LevelDefinition';
+import type { LeaderboardCloudFriendRecord } from '../domain/platform/PlatformServices';
 import type {
     ChallengeHomeSummary,
     CodexPageSummary,
@@ -14,10 +15,12 @@ export interface LeaderboardSummaryModelInput {
     codex: CodexPageSummary;
     refreshCount: number;
     lastRefreshAt: number;
+    externalEntries?: LeaderboardCloudFriendRecord[] | null;
+    playerOpenId?: string | null;
 }
 
 export function buildLeaderboardSummaryModel(input: LeaderboardSummaryModelInput): LeaderboardSummary {
-    const { progress, challenge, gardenPage, codex, refreshCount, lastRefreshAt } = input;
+    const { progress, challenge, gardenPage, codex, refreshCount, lastRefreshAt, externalEntries, playerOpenId } = input;
     const playerLevel = progress.levelIndex + 1;
     const playerScore =
         playerLevel * 100 +
@@ -25,21 +28,52 @@ export function buildLeaderboardSummaryModel(input: LeaderboardSummaryModelInput
         gardenPage.litNodeCount * 16 +
         gardenPage.placedSlotCount * 22 +
         codex.ownedFlowerCount * 12;
-    const baseEntries: Array<Omit<LeaderboardEntrySummary, 'rank'>> = [
-        {
-            name: '\u6211',
-            level: playerLevel,
-            stars: challenge.stars,
-            gardenLit: gardenPage.litNodeCount,
-            gardenTotal: gardenPage.totalNodeCount,
-            flowers: codex.ownedFlowerCount,
-            isPlayer: true,
-            score: playerScore,
-            chapterName: resolveChapterForLevelIndex(Math.max(0, playerLevel - 1))?.name ?? '\u6668\u5149\u5c0f\u9662',
-            statusLabel: `\u4e3b\u7ebf ${playerLevel}  \u661f\u7ea7 ${challenge.stars}  \u82b1\u56ed ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}`,
-            streakLabel: '\u672c\u5468\u8fde\u7eed\u95ef\u5173',
-        },
-    ];
+    const playerBaseEntry: Omit<LeaderboardEntrySummary, 'rank'> = {
+        name: '\u6211',
+        level: playerLevel,
+        stars: challenge.stars,
+        gardenLit: gardenPage.litNodeCount,
+        gardenTotal: gardenPage.totalNodeCount,
+        flowers: codex.ownedFlowerCount,
+        isPlayer: true,
+        score: playerScore,
+        chapterName: resolveChapterForLevelIndex(Math.max(0, playerLevel - 1))?.name ?? '\u6668\u5149\u5c0f\u9662',
+        statusLabel: `\u4e3b\u7ebf ${playerLevel}  \u661f\u7ea7 ${challenge.stars}  \u82b1\u56ed ${gardenPage.litNodeCount}/${gardenPage.totalNodeCount}`,
+        streakLabel: '\u672c\u5468\u8fde\u7eed\u95ef\u5173',
+    };
+
+    if (externalEntries) {
+        const deduped = new Map<string, Omit<LeaderboardEntrySummary, 'rank'>>();
+        externalEntries.forEach((source) => {
+            if (!source.openId) {
+                return;
+            }
+            const level = Math.max(1, Math.min(getMainLevelCount(), source.level));
+            const stars = Math.max(0, source.stars);
+            const gardenLit = Math.max(0, source.gardenLit);
+            const gardenTotal = Math.max(gardenPage.totalNodeCount, gardenLit, 1);
+            const isPlayer = !!playerOpenId && source.openId === playerOpenId;
+            deduped.set(source.openId, {
+                name: isPlayer ? '\u6211' : source.nickName || '\u5fae\u4fe1\u73a9\u5bb6',
+                level,
+                stars,
+                gardenLit,
+                gardenTotal,
+                flowers: Math.max(0, source.flowers),
+                isPlayer,
+                score: Math.max(0, source.score),
+                chapterName: resolveChapterForLevelIndex(Math.max(0, level - 1))?.name ?? '\u6668\u5149\u5c0f\u9662',
+                statusLabel: `\u4e3b\u7ebf ${level}  \u661f\u7ea7 ${stars}  \u82b1\u56ed ${gardenLit}/${gardenTotal}`,
+                streakLabel: isPlayer ? '\u672c\u5468\u8fde\u7eed\u95ef\u5173' : '\u5fae\u4fe1\u597d\u53cb\u6700\u65b0\u8fdb\u5ea6',
+            });
+        });
+        if (!playerOpenId || !deduped.has(playerOpenId)) {
+            deduped.set(`local-${playerLevel}`, playerBaseEntry);
+        }
+        return buildLeaderboardSummaryFromEntries(Array.from(deduped.values()), refreshCount, lastRefreshAt, 'wechat');
+    }
+
+    const baseEntries: Array<Omit<LeaderboardEntrySummary, 'rank'>> = [playerBaseEntry];
 
     const friendNames = ['\u6843\u6843', '\u5c0f\u6ee1', '\u963f\u6a58', '\u56e2\u5b50', '\u67da\u5b50'];
     friendNames.forEach((name, index) => {
@@ -68,7 +102,16 @@ export function buildLeaderboardSummaryModel(input: LeaderboardSummaryModelInput
         });
     });
 
-    const entries = baseEntries
+    return buildLeaderboardSummaryFromEntries(baseEntries, refreshCount, lastRefreshAt, 'mock');
+}
+
+function buildLeaderboardSummaryFromEntries(
+    sourceEntries: Array<Omit<LeaderboardEntrySummary, 'rank'>>,
+    refreshCount: number,
+    lastRefreshAt: number,
+    source: 'mock' | 'wechat',
+): LeaderboardSummary {
+    const entries = sourceEntries
         .sort((a, b) => {
             if (b.score !== a.score) {
                 return b.score - a.score;
@@ -81,12 +124,14 @@ export function buildLeaderboardSummaryModel(input: LeaderboardSummaryModelInput
         }));
 
     const playerRank = entries.find((entry) => entry.isPlayer)?.rank ?? 1;
+    const playerEntry = entries.find((entry) => entry.isPlayer) ?? entries[0] ?? null;
     const nextRival = entries
         .filter((entry) => !entry.isPlayer && entry.rank < playerRank)
         .sort((a, b) => b.rank - a.rank)[0] ?? null;
     const playerBeatCount = Math.max(0, entries.length - playerRank);
     const refreshMinute = new Date(lastRefreshAt).getMinutes().toString().padStart(2, '0');
     const refreshSecond = new Date(lastRefreshAt).getSeconds().toString().padStart(2, '0');
+    const playerScore = playerEntry?.score ?? 0;
 
     return {
         entries,
@@ -98,6 +143,7 @@ export function buildLeaderboardSummaryModel(input: LeaderboardSummaryModelInput
         friendCount: entries.length,
         weeklyRewardLabel: playerRank <= 1 ? '\u672c\u5468\u7b2c1\uff1a\u91d1\u5e01\u793c\u76d2' : playerRank <= 3 ? '\u672c\u5468\u524d3\uff1a\u9633\u5149\u8865\u7ed9' : '\u672c\u5468\u53c2\u4e0e\uff1a\u91d1\u5e01\u8865\u7ed9',
         playerBeatCount,
+        source,
     };
 }
 

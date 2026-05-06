@@ -1391,6 +1391,102 @@ async function main() {
       };
     });
 
+    await runScenario(results, 'leaderboard_reads_wechat_friend_cloud_storage_when_available', async () => {
+      await page.evaluate(() => {
+        window.wx = {
+          ...(window.wx ?? {}),
+          login: ({ success }) => success?.({ code: 'player-openid' }),
+          setUserCloudStorage: ({ success }) => success?.(),
+          getFriendCloudStorage: ({ success }) =>
+            success?.({
+              data: [
+                {
+                  openid: 'friend-a',
+                  nickname: '桃桃',
+                  KVDataList: [
+                    {
+                      key: 'huahua_score',
+                      value: JSON.stringify({
+                        openId: 'friend-a',
+                        nickName: '桃桃',
+                        score: 1800,
+                        level: 15,
+                        stars: 27,
+                        gardenLit: 6,
+                        flowers: 5,
+                        updatedAt: 1,
+                      }),
+                    },
+                  ],
+                },
+                {
+                  openid: 'friend-b',
+                  nickname: '小满',
+                  KVDataList: [
+                    {
+                      key: 'huahua_score',
+                      value: JSON.stringify({
+                        openId: 'friend-b',
+                        nickName: '小满',
+                        score: 900,
+                        level: 8,
+                        stars: 12,
+                        gardenLit: 3,
+                        flowers: 2,
+                        updatedAt: 1,
+                      }),
+                    },
+                  ],
+                },
+              ],
+            }),
+        };
+        window.localStorage?.removeItem?.('huahua.platform.identity.v1');
+      });
+      await openHome(page, {
+        stamina: 30,
+        levelIndex: 11,
+        unlockedLevelCount: 13,
+      });
+
+      await page.evaluate(async (urls) => {
+        const homeModule = await System.import(urls.homeSceneRoot);
+        const scene = window.cc.director.getScene();
+        const findDescendant = (root, name) => {
+          if (!root) {
+            return null;
+          }
+          if (root.name === name) {
+            return root;
+          }
+          for (const child of root.children) {
+            const found = findDescendant(child, name);
+            if (found) {
+              return found;
+            }
+          }
+          return null;
+        };
+        const homeRoot = findDescendant(scene, 'HomeRoot');
+        const component = homeRoot?.getComponent(homeModule.HomeSceneRoot);
+        if (!component || typeof component.refreshLeaderboardPage !== 'function') {
+          throw new Error('Home component method not available: refreshLeaderboardPage');
+        }
+        await component.refreshLeaderboardPage();
+      }, MODULE_URLS);
+      await sleep(260);
+      const snapshot = await getHomeSnapshot(page);
+      const leaderboard = snapshot.debug.runtime.leaderboard;
+      const names = leaderboard?.entries.map((entry) => entry.name) ?? [];
+      assertCondition(leaderboard?.source === 'wechat', 'Leaderboard should use WeChat friend cloud storage when available', leaderboard);
+      assertCondition(names.includes('桃桃') && names.includes('小满') && names.includes('我'), 'Wechat leaderboard should include cloud friends and local player', leaderboard);
+      assertCondition(leaderboard?.friendCount === 3, 'Wechat leaderboard should not keep mock friend rows when real friend data is available', leaderboard);
+
+      return {
+        leaderboard,
+      };
+    });
+
     await runScenario(results, 'garden_reward_card_cycles_atmosphere_slot', async () => {
       await openHome(page, {
         currentPage: 'garden',

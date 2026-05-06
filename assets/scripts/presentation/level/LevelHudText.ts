@@ -61,7 +61,7 @@ export function getOverlayCopy(state: OverlayState): string {
         case 'fail':
             return '\u6311\u6218\u5931\u8d25\n\u70b9\u51fb\u4efb\u610f\u4f4d\u7f6e\u91cd\u5f00\u672c\u5173';
         case 'tutorial-complete':
-            return '\u6559\u7a0b\u5b8c\u6210\n\u70b9\u51fb\u8fdb\u5165\u7b2c 1 \u5173';
+            return '\u6559\u7a0b\u5b8c\u6210\n\u70b9\u51fb\u6311\u6218\u7b2c 1 \u5173';
         case 'win':
             return '\u8fc7\u5173\u4e86\n\u70b9\u51fb\u8fdb\u5165\u4e0b\u4e00\u5173';
         case 'milestone':
