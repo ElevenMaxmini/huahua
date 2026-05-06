@@ -9947,6 +9947,8 @@ export class HomeSceneRoot extends Component {
         localY: number;
         radius: number;
         scale: number;
+        width: number;
+        height: number;
     } | null {
         if (!this.overlayRoot) {
             return null;
@@ -9973,6 +9975,8 @@ export class HomeSceneRoot extends Component {
             localY: targetCenterY - ((this.overlayRoot as Node & { position?: { y: number } }).position?.y ?? 0),
             radius: Math.max(targetRect.width, targetRect.height) * 0.78 + 12 * scale,
             scale,
+            width: targetRect.width,
+            height: targetRect.height,
         };
     }
 
@@ -9989,51 +9993,144 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        const { localX, localY, radius, scale } = target;
+        const { localX, localY, radius, scale, width, height } = target;
         const pulse = (Math.sin(Date.now() / 240) + 1) * 0.5;
         const focusRadius = Math.max(32 * scale, radius * 0.58);
+        const focusWidth = width + 18 * scale;
+        const focusHeight = height + 18 * scale;
+        const focusLeft = Math.max(-overlaySize.width / 2, localX - focusWidth / 2);
+        const focusBottom = Math.max(-overlaySize.height / 2, localY - focusHeight / 2);
+        const focusTop = Math.min(overlaySize.height / 2, localY + focusHeight / 2);
+        const focusRight = Math.min(overlaySize.width / 2, localX + focusWidth / 2);
+        const focusRadiusRect = Math.max(16 * scale, Math.min(focusWidth, focusHeight) * 0.28);
+        const bubbleWidth = 136 * scale;
+        const bubbleHeight = 30 * scale;
+        const bubbleX = Math.max(
+            -overlaySize.width / 2 + 16 * scale,
+            Math.min(overlaySize.width / 2 - bubbleWidth - 16 * scale, localX - bubbleWidth * 0.5),
+        );
+        const bubbleY = Math.max(
+            -overlaySize.height / 2 + 22 * scale,
+            Math.min(overlaySize.height / 2 - bubbleHeight - 18 * scale, localY + focusHeight / 2 + 16 * scale),
+        );
 
+        const maskLeft = -overlaySize.width / 2;
+        const maskRight = overlaySize.width / 2;
+        const maskBottom = -overlaySize.height / 2;
+        const maskTop = overlaySize.height / 2;
         graphics.fillColor = new Color(32, 25, 18, 124);
-        graphics.rect(-overlaySize.width / 2, -overlaySize.height / 2, overlaySize.width, overlaySize.height);
+        graphics.rect(maskLeft, maskBottom, overlaySize.width, focusBottom - maskBottom);
+        graphics.rect(maskLeft, focusTop, overlaySize.width, maskTop - focusTop);
+        graphics.rect(maskLeft, focusBottom, focusLeft - maskLeft, focusTop - focusBottom);
+        graphics.rect(focusRight, focusBottom, maskRight - focusRight, focusTop - focusBottom);
         graphics.fill();
+        graphics.strokeColor = new Color(255, 245, 227, 132);
+        graphics.lineWidth = Math.max(1, 1.25 * scale);
+        graphics.roundRect(focusLeft, focusBottom, focusWidth, focusHeight, focusRadiusRect);
+        graphics.stroke();
+
+        this.fillRoundRect(
+            graphics,
+            bubbleX,
+            bubbleY,
+            bubbleWidth,
+            bubbleHeight,
+            14 * scale,
+            new Color(255, 246, 236, 252),
+            new Color(235, 213, 176, 240),
+        );
+        graphics.fillColor = new Color(255, 232, 184, 255);
+        graphics.circle(bubbleX + 15 * scale, bubbleY + bubbleHeight / 2, 4.6 * scale);
+        graphics.fill();
+
         graphics.strokeColor = new Color(255, 223, 128, 245);
         graphics.lineWidth = Math.max(2.2, 2.6 * scale);
-        graphics.circle(localX, localY, focusRadius + pulse * 5 * scale);
+        graphics.circle(localX, localY, focusRadius + pulse * 4 * scale);
         graphics.stroke();
         graphics.strokeColor = new Color(255, 241, 198, 220);
         graphics.lineWidth = Math.max(1.1, 1.4 * scale);
-        graphics.circle(localX, localY, focusRadius - 6 * scale + pulse * 2 * scale);
+        graphics.circle(localX, localY, Math.max(20 * scale, focusRadius - 8 * scale + pulse * 1.6 * scale));
         graphics.stroke();
-        this.drawGardenSunBottleGuidePointer(graphics, localX, localY, scale, focusRadius);
+        this.drawGardenGuideShortArrow(
+            graphics,
+            localX - focusWidth * 0.18,
+            localY + focusHeight * 0.56,
+            localX - 4 * scale,
+            localY + focusHeight * 0.12,
+            Math.max(0.92, scale),
+        );
+        const guideLabel = this.ensureRuntimeLabel(this.overlayRoot, 'GardenGuideArrowLabel');
+        guideLabel.node.active = true;
+        this.placeSimpleLabel(
+            guideLabel,
+            overlaySize.width,
+            overlaySize.height,
+            {
+                x: bubbleX + overlaySize.width / 2 + 24 * scale,
+                y: overlaySize.height / 2 - bubbleY - bubbleHeight + 2 * scale,
+                width: bubbleWidth - 34 * scale,
+                height: bubbleHeight - 4 * scale,
+            },
+            10.4 * scale,
+            13 * scale,
+            true,
+            1,
+            new Color(126, 91, 42, 255),
+        );
+        guideLabel.string = '点击瓶子释放阳光';
     }
 
-    private drawGardenSunBottleGuidePointer(graphics: Graphics, centerX: number, centerY: number, scale: number, focusRadius: number): void {
-        const bob = Math.sin(Date.now() / 260) * 3 * scale;
-        const tipX = centerX - focusRadius * 0.18;
-        const tipY = centerY + focusRadius * 0.1;
-        const handX = centerX - focusRadius * 1.18 + bob;
-        const handY = centerY + focusRadius * 0.92 - bob;
+    private drawGardenGuideShortArrow(
+        graphics: Graphics,
+        startX: number,
+        startY: number,
+        endX: number,
+        endY: number,
+        scale: number,
+    ): void {
+        const dx = endX - startX;
+        const dy = endY - startY;
+        const length = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+        const ux = dx / length;
+        const uy = dy / length;
+        const px = -uy;
+        const py = ux;
+        const shaftWidth = 3.2 * scale;
+        const headLength = 11 * scale;
+        const shaftEndX = endX - ux * headLength;
+        const shaftEndY = endY - uy * headLength;
 
-        graphics.strokeColor = new Color(255, 229, 150, 245);
-        graphics.lineWidth = Math.max(2.4, 2.8 * scale);
-        graphics.moveTo(handX + 14 * scale, handY - 8 * scale);
-        graphics.bezierCurveTo(centerX - focusRadius * 0.9, centerY + focusRadius * 0.54, centerX - focusRadius * 0.54, centerY + focusRadius * 0.28, tipX, tipY);
-        graphics.stroke();
-
-        graphics.fillColor = new Color(255, 247, 225, 255);
-        graphics.circle(handX, handY, 13 * scale);
+        graphics.fillColor = new Color(255, 255, 255, 248);
+        graphics.moveTo(startX + px * shaftWidth, startY + py * shaftWidth);
+        graphics.lineTo(startX - px * shaftWidth, startY - py * shaftWidth);
+        graphics.lineTo(shaftEndX - px * shaftWidth, shaftEndY - py * shaftWidth);
+        graphics.lineTo(shaftEndX + px * shaftWidth, shaftEndY + py * shaftWidth);
+        graphics.close();
         graphics.fill();
-        graphics.strokeColor = new Color(167, 125, 70, 240);
-        graphics.lineWidth = Math.max(1.2, 1.4 * scale);
-        graphics.circle(handX, handY, 13 * scale);
-        graphics.stroke();
-        graphics.fillColor = new Color(255, 247, 225, 255);
-        graphics.roundRect(handX + 6 * scale, handY - 4 * scale, 24 * scale, 8 * scale, 4 * scale);
-        graphics.fill();
-        graphics.strokeColor = new Color(167, 125, 70, 220);
-        graphics.roundRect(handX + 6 * scale, handY - 4 * scale, 24 * scale, 8 * scale, 4 * scale);
-        graphics.stroke();
 
+        graphics.moveTo(endX, endY);
+        graphics.lineTo(
+            shaftEndX + px * (shaftWidth * 2.5),
+            shaftEndY + py * (shaftWidth * 2.5),
+        );
+        graphics.lineTo(
+            shaftEndX - px * (shaftWidth * 2.5),
+            shaftEndY - py * (shaftWidth * 2.5),
+        );
+        graphics.close();
+        graphics.fill();
+
+        graphics.strokeColor = new Color(131, 96, 44, 245);
+        graphics.lineWidth = Math.max(1.15, 1.35 * scale);
+        graphics.moveTo(startX + px * shaftWidth, startY + py * shaftWidth);
+        graphics.lineTo(startX - px * shaftWidth, startY - py * shaftWidth);
+        graphics.lineTo(shaftEndX - px * shaftWidth, shaftEndY - py * shaftWidth);
+        graphics.lineTo(shaftEndX - px * (shaftWidth * 2.5), shaftEndY - py * (shaftWidth * 2.5));
+        graphics.lineTo(endX, endY);
+        graphics.lineTo(shaftEndX + px * (shaftWidth * 2.5), shaftEndY + py * (shaftWidth * 2.5));
+        graphics.lineTo(shaftEndX + px * shaftWidth, shaftEndY + py * shaftWidth);
+        graphics.close();
+        graphics.stroke();
     }
 
     private drawCommercialOfferOverlay(graphics: Graphics, size: { width: number; height: number }): void {
@@ -15980,6 +16077,10 @@ export class HomeSceneRoot extends Component {
                 label.node.active = false;
             }
         });
+        const gardenGuideLabel = this.overlayRoot?.getChildByName('GardenGuideArrowLabel')?.getComponent(Label) ?? null;
+        if (gardenGuideLabel) {
+            gardenGuideLabel.node.active = false;
+        }
         if (this.overlayKind === 'codexGardenExpanded') {
             const layout = this.getCodexGardenExpandedOverlayLayout({ width: canvasWidth, height: canvasHeight });
             const entries = this.getCodexGardenExpandedEntries();
