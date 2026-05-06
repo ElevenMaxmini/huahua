@@ -12,7 +12,6 @@ export type AppPage =
     | 'garden'
     | 'challenge'
     | 'codex'
-    | 'themeDraw'
     | 'showcase'
     | 'leaderboard'
     | 'inventory';
@@ -56,25 +55,17 @@ export interface FlowerhouseState {
     purchasedThemeIds: Record<string, boolean>;
     discoveredThemeCardIds: Record<string, boolean>;
     purchasedThemeCardIds: Record<string, boolean>;
-    themeUnlockQueue: FlowerhouseThemeUnlockQueueEntryState[];
-    lastDrawnThemeId: string | null;
-    lastDrawnThemeCardId: string | null;
     selectedThemeCardId: string | null;
-    themeFragments: number;
     claimedCompleteStaminaThemeCardIds: Record<string, boolean>;
+    dailyAdClaimDateKey: string;
+    dailyAdShownDateKey: string;
+    sunshineContinueShownNodeKeys: Record<string, boolean>;
+    rewardBoostSeenNodeKeys: Record<string, boolean>;
 }
 
 export interface FlowerhouseThemeProgressState {
     unlockedBatchCount: number;
     lastUnlockedBatchId: string | null;
-}
-
-export interface FlowerhouseThemeUnlockQueueEntryState {
-    themeId: string;
-    themeCardId?: string;
-    queuedAt: number;
-    unlockStartedAt: number;
-    unlockReadyAt: number;
 }
 
 export interface FlowerSlotPlacementState {
@@ -210,12 +201,12 @@ export function createFlowerhouseState(): FlowerhouseState {
         purchasedThemeIds: {},
         discoveredThemeCardIds: {},
         purchasedThemeCardIds: {},
-        themeUnlockQueue: [],
-        lastDrawnThemeId: null,
-        lastDrawnThemeCardId: null,
         selectedThemeCardId: null,
-        themeFragments: 0,
         claimedCompleteStaminaThemeCardIds: {},
+        dailyAdClaimDateKey: '',
+        dailyAdShownDateKey: '',
+        sunshineContinueShownNodeKeys: {},
+        rewardBoostSeenNodeKeys: {},
     };
 }
 

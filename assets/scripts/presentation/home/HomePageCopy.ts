@@ -18,7 +18,7 @@ export function buildChallengeOverlayText(challenge: ChallengeHomeSummary): stri
 }
 
 export function buildCodexOverlayText(codex: CodexPageSummary): string {
-    return `\u4e3b\u9898\u56fe\u9274\n\u5df2\u6536\u96c6\u4e3b\u9898\u5361 ${codex.unlockedThemeCardCount}/${codex.totalThemeCardCount}\n\u62bd\u4e2d\u540e\u8fdb\u5165\u5361\u5323\uff0c\u7531\u73a9\u5bb6\u9009\u62e9\u4e0b\u4e00\u5f20\u6fc0\u6d3b`;
+    return `\u4e3b\u9898\u56fe\u9274\n\u5df2\u5b8c\u6210\u4e3b\u9898\u5361 ${codex.completedThemeCardCount}/${codex.totalThemeCardCount}\n\u4e3b\u9898\u5361\u968f\u4e3b\u7ebf\u7ae0\u8282\u5f00\u653e\uff0c\u53bb\u82b1\u623f\u6d88\u8017\u9633\u5149\u70b9\u4eae`;
 }
 
 export function buildGardenMainProgressText(currentLevelNumber: number | null | undefined): string {
@@ -95,35 +95,41 @@ export function buildCodexGardenLevelRailText(
     selectedThemeCardId: string | null,
     resolveThemeCardName: (entry: CodexThemeCardEntrySummary) => string,
 ): string {
-    const lines = themeCardEntries.slice(0, 3).map((entry, index) => {
+    const priority: Record<CodexThemeCardEntrySummary['openState'], number> = {
+        lighting: 0,
+        open: 1,
+        locked: 2,
+        completed: 3,
+    };
+    const lines = [...themeCardEntries].sort((left, right) => {
+        const leftSelected = left.cardId === selectedThemeCardId ? -1 : 0;
+        const rightSelected = right.cardId === selectedThemeCardId ? -1 : 0;
+        return leftSelected - rightSelected || priority[left.openState] - priority[right.openState] || left.discoverLevel - right.discoverLevel;
+    }).slice(0, 3).map((entry, index) => {
         const prefix = entry.cardId === selectedThemeCardId ? '\u25b6' : `${index + 1}.`;
         return `${prefix} ${resolveThemeCardName(entry)}  ${entry.stateBadge}  ${entry.statusLabel}`;
     });
-    return `\u4e3b\u9898\u5361\u5217\u8868\n${lines.join('\n')}`;
+    return `\u4e3b\u9898\u7cfb\u5217\u6536\u96c6\n${lines.join('\n')}`;
 }
 
 export function buildCodexGardenRewardPreviewText(
     selectedCard: CodexThemeCardEntrySummary | null,
     currentLightingCard: CodexThemeCardEntrySummary | null,
-    themeDrawCost: number,
     slotSummaries: ReadonlyArray<GardenPageSummary['slotSummaries'][number]>,
     resolveThemeCardName: (entry: CodexThemeCardEntrySummary) => string,
 ): string {
     if (!selectedCard) {
         return currentLightingCard
             ? `\u5f53\u524d\u70b9\u4eae\n${resolveThemeCardName(currentLightingCard)}\n\u53ef\u76f4\u63a5\u8fdb\u5165\u82b1\u623f\u7ee7\u7eed\u70b9\u4eae`
-            : `\u4e3b\u9898\u5361\u72b6\u6001\n\u5361\u5323\u7a7a\u7f6e\n\u5148\u6d88\u8017 ${themeDrawCost} \u91d1\u5e01\u62bd\u4e00\u6b21`;
+            : `\u4e3b\u9898\u7cfb\u5217\n\u7ee7\u7eed\u95ef\u5173\u5f00\u653e\u65b0\u4e3b\u9898\u5361`;
     }
-    if (selectedCard.stateKey === 'locked') {
-        return `\u4e3b\u9898\u5361\u72b6\u6001\n\u672a\u5165\u6c60\u7684\u795e\u79d8\u5361\n${selectedCard.statusLabel}`;
+    if (selectedCard.openState === 'locked') {
+        return `\u4e3b\u9898\u5361\u72b6\u6001\n\u672a\u5f00\u653e\u7684\u4e3b\u9898\u5361\n${selectedCard.statusLabel}`;
     }
-    if (selectedCard.stateKey === 'drawable') {
-        return `\u4e3b\u9898\u5361\u72b6\u6001\n\u6709\u65b0\u5361\u53ef\u62bd\u53d6\n\u6d88\u8017 ${themeDrawCost} \u91d1\u5e01\u7ffb\u5f00\u5361\u9762`;
+    if (selectedCard.openState === 'open') {
+        return `\u4e3b\u9898\u5361\u72b6\u6001\n\u5df2\u968f\u4e3b\u7ebf\u5f00\u653e\n\u53ef\u53bb\u82b1\u623f\u70b9\u4eae`;
     }
-    if (selectedCard.stateKey === 'drawn') {
-        return `\u4e3b\u9898\u5361\u72b6\u6001\n\u5361\u5323\uff1a${resolveThemeCardName(selectedCard)}\n\u53ef\u653e\u5165\u6fc0\u6d3b\u53f0`;
-    }
-    if (selectedCard.stateKey === 'unlocking' || selectedCard.stateKey === 'queued') {
+    if (selectedCard.openState === 'lighting') {
         return `\u4e3b\u9898\u5361\u72b6\u6001\n${resolveThemeCardName(selectedCard)}\n${selectedCard.statusLabel}`;
     }
     const slotPreview =
@@ -134,34 +140,29 @@ export function buildCodexGardenRewardPreviewText(
 }
 
 export function buildCodexGardenHintText(
-    drawableThemeCardCount: number,
-    drawnThemeCardCount: number,
+    openThemeCardCount: number,
+    lightingThemeCardCount: number,
     activeEntry: { name: string; statusLabel: string } | null,
 ): string {
-    const activeSummary = activeEntry ? `\u6fc0\u6d3b\u4e2d\uff1a${activeEntry.name} ${activeEntry.statusLabel}` : '\u6fc0\u6d3b\u53f0\u7a7a\u7f6e';
-    return `\u62bd\u53d6\u4e0e\u5361\u5323\n\u65b0\u5361 ${drawableThemeCardCount}  \u5361\u5323 ${drawnThemeCardCount}\n${activeSummary}`;
+    const activeSummary = activeEntry ? `\u70b9\u4eae\u4e2d\uff1a${activeEntry.name} ${activeEntry.statusLabel}` : '\u7ee7\u7eed\u95ef\u5173\u5f00\u653e\u65b0\u4e3b\u9898\u5361';
+    return `\u4e3b\u9898\u7cfb\u5217\u6536\u96c6\n\u5df2\u5f00\u653e ${openThemeCardCount + lightingThemeCardCount}  \u70b9\u4eae\u4e2d ${lightingThemeCardCount}\n${activeSummary}`;
 }
 
 export function buildCodexGardenCtaText(
-    selectedStateKey: CodexThemeCardEntrySummary['stateKey'] | null,
-    gardenThemeUnlockState: GardenPageSummary['themeUnlockState'],
-    themeDrawCost: number,
-    unlockQueueLength: number,
+    selectedOpenState: CodexThemeCardEntrySummary['openState'] | null,
+    gardenThemeOpenState: GardenPageSummary['themeOpenState'],
     litNodeCount: number,
     totalNodeCount: number,
 ): string {
-    const stateKey = selectedStateKey ?? gardenThemeUnlockState;
-    if (stateKey === 'locked') {
+    const openState = selectedOpenState ?? gardenThemeOpenState;
+    if (openState === 'locked') {
         return '\u7ee7\u7eed\u95ef\u5173';
     }
-    if (stateKey === 'drawable') {
-        return `${themeDrawCost} \u91d1\u5e01\u62bd\u4e3b\u9898\u5361`;
+    if (openState === 'open') {
+        return '\u53bb\u82b1\u623f\u70b9\u4eae';
     }
-    if (stateKey === 'drawn') {
-        return unlockQueueLength > 0 ? '\u6fc0\u6d3b\u53f0\u4f7f\u7528\u4e2d' : '\u5f00\u59cb\u6fc0\u6d3b';
-    }
-    if (stateKey === 'unlocking' || stateKey === 'queued') {
-        return '\u6fc0\u6d3b\u4e2d';
+    if (openState === 'lighting') {
+        return '\u53bb\u70b9\u4eae';
     }
     return litNodeCount >= totalNodeCount ? '\u8fdb\u5165\u82b1\u623f' : '\u53bb\u70b9\u4eae';
 }

@@ -13,11 +13,11 @@ export type DebugProfileId =
     | 'chapter01-complete'
     | 'growth-linked'
     | 'codex-empty'
-    | 'codex-drawable'
-    | 'codex-activating'
+    | 'codex-progress-open'
+    | 'codex-lighting'
     | 'codex-complete';
 const DEBUG_AUTO_PROFILE_STORAGE_KEY = 'huahua-debug-auto-profile';
-const DEBUG_PAGE_OVERRIDES: AppPage[] = ['codex', 'themeDraw', 'garden', 'home', 'level', 'challenge'];
+const DEBUG_PAGE_OVERRIDES: AppPage[] = ['codex', 'garden', 'home', 'level', 'challenge'];
 
 export interface DebugAutoProfileState {
     profileId: DebugProfileId;
@@ -58,18 +58,18 @@ const DEBUG_PROFILES: Array<{ id: DebugProfileId; label: string; description: st
     },
     {
         id: 'codex-empty',
-        label: '图鉴-未抽卡',
-        description: '仅默认主题，金币不足，无激活队列。',
+        label: '图鉴-起步',
+        description: '仅开放默认主题卡，检查早期图鉴状态。',
     },
     {
-        id: 'codex-drawable',
-        label: '图鉴-可抽卡',
-        description: '金币足够，新主题已入池未抽。',
+        id: 'codex-progress-open',
+        label: '图鉴-进度开放',
+        description: '主线进度已开放新主题卡，检查系列进度展示。',
     },
     {
-        id: 'codex-activating',
-        label: '图鉴-激活中',
-        description: '第二主题倒计时中，可查广告加速。',
+        id: 'codex-lighting',
+        label: '图鉴-点亮中',
+        description: '第二主题卡已开放并作为花房点亮目标。',
     },
     {
         id: 'codex-complete',
@@ -219,12 +219,12 @@ function buildDebugProfile(profileId: DebugProfileId, pageOverride?: AppPage): P
             purchasedThemeCardIds: {
                 'dawn-yard-classic': true,
             },
-            themeUnlockQueue: [],
-            lastDrawnThemeId: null,
-            lastDrawnThemeCardId: null,
             selectedThemeCardId: 'dawn-yard-classic',
-            themeFragments: 0,
             claimedCompleteStaminaThemeCardIds: {},
+            dailyAdClaimDateKey: '',
+            dailyAdShownDateKey: '',
+            sunshineContinueShownNodeKeys: {},
+            rewardBoostSeenNodeKeys: {},
         },
         flowerInventory: {
             slotId: 'chapter-01-slot-01',
@@ -333,11 +333,7 @@ function buildCodexDebugProfile(
             purchasedThemeCardIds: {
                 'dawn-yard-classic': true,
             },
-            themeUnlockQueue: [],
-            lastDrawnThemeId: null,
-            lastDrawnThemeCardId: null,
             selectedThemeCardId: 'dawn-yard-classic',
-            themeFragments: 0,
         },
     };
 
@@ -355,56 +351,34 @@ function buildCodexDebugProfile(
         };
     }
 
-    if (profileId === 'codex-drawable') {
+    if (profileId === 'codex-progress-open') {
         return {
             ...common,
-            levelIndex: 5,
-            unlockedLevelCount: 6,
+            levelIndex: 19,
+            unlockedLevelCount: 20,
             coins: 260,
             flowerhouseState: {
                 ...common.flowerhouseState,
-                selectedIndex: 1,
+                selectedIndex: 0,
                 selectedThemeCardId: 'dawn-yard-gilded',
             },
         };
     }
 
-    if (profileId === 'codex-activating') {
+    if (profileId === 'codex-lighting') {
         return {
             ...common,
-            levelIndex: 5,
-            unlockedLevelCount: 6,
+            levelIndex: 29,
+            unlockedLevelCount: 30,
             coins: 120,
             flowerhouseState: {
                 ...common.flowerhouseState,
                 selectedIndex: 1,
-                discoveredThemeIds: {
-                    'dawn-yard': true,
-                    'terrace-house': true,
+                currentLightingThemeCardIds: {
+                    ...common.flowerhouseState.currentLightingThemeCardIds,
+                    'terrace-house': 'terrace-house-classic',
                 },
-                purchasedThemeIds: {
-                    'dawn-yard': true,
-                },
-                discoveredThemeCardIds: {
-                    'dawn-yard-classic': true,
-                    'terrace-house-classic': true,
-                    'terrace-house-tea': true,
-                },
-                purchasedThemeCardIds: {
-                    'dawn-yard-classic': true,
-                },
-                themeUnlockQueue: [
-                    {
-                        themeId: 'terrace-house',
-                        themeCardId: 'terrace-house-classic',
-                        queuedAt: now - 5 * 60 * 1000,
-                        unlockStartedAt: now - 5 * 60 * 1000,
-                        unlockReadyAt: now + 20 * 60 * 1000,
-                    },
-                ],
-                lastDrawnThemeId: 'terrace-house',
-                lastDrawnThemeCardId: 'terrace-house-tea',
-                selectedThemeCardId: 'terrace-house-tea',
+                selectedThemeCardId: 'terrace-house-classic',
             },
             collectionState: {
                 ...common.collectionState,
@@ -529,11 +503,7 @@ function buildCodexDebugProfile(
                 'glass-garden-silver': true,
                 'glass-garden-aurora': true,
             },
-            themeUnlockQueue: [],
-            lastDrawnThemeId: 'glass-garden',
-            lastDrawnThemeCardId: 'glass-garden-aurora',
             selectedThemeCardId: 'glass-garden-aurora',
-            themeFragments: 12,
         },
     };
 }

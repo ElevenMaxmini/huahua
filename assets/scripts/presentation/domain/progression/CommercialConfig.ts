@@ -11,14 +11,23 @@ export interface RemoteConfigDefaults {
     rewardedCoinMultiplier: number;
     rewardedReviveLife: number;
     rewardedStaminaRecover: number;
-    rewardedThemeUnlockAccelerateMinutes: number;
+    rewardedFlowerhouseSunshineContinueSunshine: number;
+    rewardedFlowerhouseDailyFirstSunshine: number;
+    rewardedFlowerhouseDailyFirstStamina: number;
     shareRewardCoins: number;
     shareRewardSunshine: number;
     featureFlags: FeatureFlags;
 }
 
 export interface CommercialPlacementDefinition {
-    id: 'win-rewarded-coins' | 'fail-revive-life' | 'stamina-recover' | 'theme-unlock-accelerate' | 'share-entry';
+    id:
+        | 'win-rewarded-coins'
+        | 'fail-revive-life'
+        | 'stamina-recover'
+        | 'flowerhouse-sunshine-continue'
+        | 'flowerhouse-reward-double'
+        | 'flowerhouse-daily-first'
+        | 'share-entry';
     label: string;
     rewardLabel: string;
     enabled: boolean;
@@ -41,7 +50,9 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
         rewardedCoinMultiplier: 3,
         rewardedReviveLife: 1,
         rewardedStaminaRecover: 6,
-        rewardedThemeUnlockAccelerateMinutes: 5,
+        rewardedFlowerhouseSunshineContinueSunshine: 3,
+        rewardedFlowerhouseDailyFirstSunshine: 3,
+        rewardedFlowerhouseDailyFirstStamina: 3,
         shareRewardCoins: 0,
         shareRewardSunshine: 0,
         featureFlags: {
@@ -72,9 +83,21 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
             enabled: true,
         },
         {
-            id: 'theme-unlock-accelerate',
-            label: '\u4e3b\u9898\u6fc0\u6d3b',
-            rewardLabel: '\u5e7f\u544a\u52a0\u901f',
+            id: 'flowerhouse-sunshine-continue',
+            label: '\u82b1\u623f\u8865\u5149',
+            rewardLabel: '\u7acb\u5f97 3 \u9633\u5149',
+            enabled: true,
+        },
+        {
+            id: 'flowerhouse-reward-double',
+            label: '\u82b1\u623f\u52a0\u8d60',
+            rewardLabel: '\u5956\u52b1*2',
+            enabled: true,
+        },
+        {
+            id: 'flowerhouse-daily-first',
+            label: '\u82b1\u623f\u6bcf\u65e5\u8865\u7ed9',
+            rewardLabel: '\u6bcf\u65e5\u9650\u9886',
             enabled: true,
         },
         {
@@ -98,9 +121,16 @@ export function getRewardedStaminaRecover(): number {
     return Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedStaminaRecover || 1));
 }
 
-export function getRewardedThemeUnlockAccelerateMs(): number {
-    const minutes = Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedThemeUnlockAccelerateMinutes || 1));
-    return minutes * 60 * 1000;
+export function getRewardedFlowerhouseSunshineContinueSunshine(): number {
+    return Math.max(1, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedFlowerhouseSunshineContinueSunshine || 1));
+}
+
+export function getRewardedFlowerhouseDailyFirstSunshine(): number {
+    return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedFlowerhouseDailyFirstSunshine || 0));
+}
+
+export function getRewardedFlowerhouseDailyFirstStamina(): number {
+    return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedFlowerhouseDailyFirstStamina || 0));
 }
 
 export function getShareRewardCoins(): number {

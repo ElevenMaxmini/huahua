@@ -22,7 +22,6 @@ const MAX_PHASE_BLOCKS = 6;
 const METRIC_TRACK_HEIGHT = 8;
 const DEBUG_PAGE_OPTIONS: Array<{ page: AppPage; label: string }> = [
     { page: 'codex', label: '图鉴' },
-    { page: 'themeDraw', label: '抽卡' },
     { page: 'garden', label: '花房' },
     { page: 'home', label: '首页' },
     { page: 'level', label: '关卡' },
@@ -34,7 +33,6 @@ const DEBUG_PAGE_LABELS: Partial<Record<AppPage, string>> = {
     level: '关卡页',
     challenge: '试炼页',
     codex: '图鉴页',
-    themeDraw: '抽卡页',
     showcase: '回看页',
     leaderboard: '排行榜',
     inventory: '装饰页',

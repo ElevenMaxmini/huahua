@@ -24,7 +24,7 @@ export type OverlayKind =
     | 'garden'
     | 'gardenToast'
     | 'gardenGuideToast'
-    | 'gardenQueuePicker'
+    | 'commercialOffer'
     | 'codexGardenExpanded'
     | 'challenge'
     | 'codex'
@@ -35,13 +35,12 @@ export type OverlayKind =
     | 'staminaRecover';
 export type HeaderActionKey = 'codex' | 'leaderboard' | 'home' | 'garden' | 'back' | 'replay' | 'system';
 export type HomeTabKey = 'codex' | 'challenge' | 'garden';
-export type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex' | 'themeDraw' | 'showcase' | 'leaderboard' | 'inventory';
+export type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex' | 'showcase' | 'leaderboard' | 'inventory';
 export type CodexHeroTabKey = CodexTabKey;
 export type GardenHeroActionKey = 'replay' | 'codex' | 'home';
-export type CodexGardenHeroActionKey = 'continueLevel' | 'drawTheme' | 'queueTheme' | 'openGarden' | 'showcase' | 'accelerateTheme';
-export type CodexFlowerActionKey = 'seedPouch' | 'challenge' | 'drawTheme' | 'queueTheme' | 'expandOwned' | 'expandTarget';
+export type CodexGardenHeroActionKey = 'continueLevel' | 'openGarden' | 'showcase';
+export type CodexFlowerActionKey = 'seedPouch' | 'challenge' | 'expandOwned' | 'expandTarget';
 export type CodexGardenDrawMode = 'new-card' | 'complete' | 'locked';
-export type ThemeDrawActionKey = 'drawOnce' | 'drawAgain' | 'returnCodex' | 'goLevel' | 'openGarden' | 'queueTheme' | 'accelerateTheme' | 'drawDisabled' | 'queueDisabled';
 export type ShowcaseActionKey = 'complete' | 'replay' | 'return';
 export type LeaderboardActionKey = 'refresh' | 'invite';
 export type ShowcaseViewMode = 'current' | 'complete' | 'replay';
@@ -137,12 +136,12 @@ export interface GardenThemeRenderCache {
 
 export interface GardenThemeRect {
     index: number;
-    queueSlotIndex?: number | null;
     rect: RectLayout;
     unlocked: boolean;
     cardId: string | null;
+    seriesId?: string;
     active: boolean;
-    state: 'locked' | 'empty' | 'queued' | 'active' | 'lighting';
+    state: 'locked' | 'empty' | 'active' | 'lighting';
 }
 
 export interface GardenSupportActionRect {
@@ -164,14 +163,10 @@ export interface InventoryItemRect {
     flowerId: string;
 }
 
-export interface GardenQueuePickerCardRect {
-    cardId: string;
-    rect: RectLayout;
-}
-
 export interface CodexGardenExpandedCardRect {
     index: number;
     cardId: string;
+    seriesId?: string;
     rect: RectLayout;
 }
 
