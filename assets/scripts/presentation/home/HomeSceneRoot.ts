@@ -1,5 +1,6 @@
 ﻿import {
     _decorator,
+    assetManager,
     Color,
     Component,
     director,
@@ -41,6 +42,7 @@ import {
     syncLeaderboardScore,
     trackPlatformEvent,
 } from '../domain/platform/PlatformServices';
+import { flushAnalyticsPageView, trackAnalyticsEvent, trackAnalyticsPageView } from '../domain/platform/Analytics';
 import {
     ChallengeHomeSummary,
     ChallengeChestSummary,
@@ -188,6 +190,7 @@ const { ccclass } = _decorator;
 
 const SHOWCASE_GROW_MS = 1360;
 const DEFAULT_GARDEN_THEME_ID = 'dawn-yard';
+const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_SUN_BOTTLE_GUIDE_TEXT = '';
 const HOME_SUNFLOWER_ACCESSORIES = [
     { key: 'glasses', title: '眼镜', unlockLevel: 30 },
@@ -319,6 +322,15 @@ export class HomeSceneRoot extends Component {
     private gardenToastAnchorNode: Node | null = null;
     private gardenToastAnchorRect: RectLayout | null = null;
     private gardenThemeRenderCaches: Record<string, GardenThemeRenderCache> = {};
+    private gardenAssetBundle:
+        | {
+              load<T>(path: string, type: new () => T, callback: (error: Error | null, asset: T | null) => void): void;
+          }
+        | null = null;
+    private gardenAssetBundlePendingCallbacks: Array<
+        (bundle: { load<T>(path: string, type: new () => T, callback: (error: Error | null, asset: T | null) => void): void } | null) => void
+    > = [];
+    private gardenAssetBundleLoading = false;
     private gardenThemePreviewNodes: Record<string, Node | null> = {};
     private codexThemeCardSpriteFrames: Record<string, SpriteFrame | null> = {};
     private codexThemeCardSpriteFrameRequests: Record<string, boolean> = {};
@@ -351,6 +363,7 @@ export class HomeSceneRoot extends Component {
     }
 
     onDestroy(): void {
+        flushAnalyticsPageView({ reason: 'home_destroy' });
         this.isTornDown = true;
         this.hideWechatOpenDataLeaderboard();
         this.postWechatOpenDataLeaderboardMessage('hide');
@@ -365,7 +378,6 @@ export class HomeSceneRoot extends Component {
 
         this.syncShowcaseReplayState();
         this.syncShowcaseReplayLabels();
-
         const now = Date.now();
         if (now - this.lastDecorRenderAt < 48) {
             return;
@@ -445,6 +457,7 @@ export class HomeSceneRoot extends Component {
     private refreshHome(resetOverlay = false): void {
         const previousRuntime = this.runtime;
         this.runtime = this.buildRuntimeData();
+        this.trackHomePageView(previousRuntime);
         this.syncGardenHeroAnimation(previousRuntime, this.runtime);
         if (resetOverlay) {
             this.clearOverlayTimer();
@@ -3604,7 +3617,7 @@ export class HomeSceneRoot extends Component {
         }
 
         this.flowerSpriteFrameRequests[artAssetId] = true;
-        resources.load(`${presentation.resourcePath}/spriteFrame`, SpriteFrame, (error, frame) => {
+        this.loadSpriteFrameAsset(presentation.resourcePath, (error, frame) => {
             if (!this.isComponentAlive()) {
                 return;
             }
@@ -3715,7 +3728,7 @@ export class HomeSceneRoot extends Component {
         let remaining = entries.length;
 
         entries.forEach(([key, path]) => {
-            resources.load(`${path}/spriteFrame`, SpriteFrame, (error, frame) => {
+            this.loadSpriteFrameAsset(path, (error, frame) => {
                 if (!this.isComponentAlive()) {
                     return;
                 }
@@ -9185,15 +9198,16 @@ export class HomeSceneRoot extends Component {
         if (this.runtime.currentPage === 'leaderboard' && this.runtime.leaderboard) {
             const unit = Math.min(size.width / 357, size.height / 420);
             const titleTop = 14 * unit;
-            const listX = -size.width / 2 + 10 * unit;
+            const listX = -size.width / 2 + 6 * unit;
             const listY = -size.height / 2 + 10 * unit;
-            const listWidth = size.width - 20 * unit;
+            const listWidth = size.width - 12 * unit;
             const listHeight = size.height - 48 * unit;
-            const rowX = listX + 12 * unit;
-            const rowWidth = listWidth - 24 * unit;
+            const rowX = listX + 8 * unit;
+            const rowWidth = listWidth - 16 * unit;
             const rowHeight = Math.min(58 * unit, (listHeight - 24 * unit) / Math.max(4, this.runtime.leaderboard.entries.length));
             const rowGap = 8 * unit;
             const firstRowY = listY + listHeight - 16 * unit - rowHeight;
+            const useOpenDataLeaderboard = this.canUseWechatOpenDataLeaderboard();
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28 * unit, new Color(255, 251, 246, 255), COLORS.border);
             this.fillRoundRect(graphics, listX, listY, listWidth, listHeight, 22 * unit, new Color(255, 249, 244, 255), new Color(226, 219, 206, 230));
             const openDataRect: RectLayout = {
@@ -9204,20 +9218,31 @@ export class HomeSceneRoot extends Component {
             };
             this.runtime.leaderboard.entries.slice(0, 5).forEach((entry, index) => {
                 const y = firstRowY - index * (rowHeight + rowGap);
-                const fill =
-                    entry.rank === 1
-                        ? new Color(255, 247, 223, 255)
-                        : entry.isPlayer
-                          ? new Color(237, 246, 255, 255)
-                          : new Color(250, 246, 240, 255);
-                const stroke =
-                    entry.rank === 1
-                        ? new Color(225, 193, 108, 228)
-                        : entry.isPlayer
-                          ? new Color(164, 198, 224, 228)
-                          : new Color(232, 223, 207, 220);
-                this.fillRoundRect(graphics, rowX, y, rowWidth, rowHeight, 18 * unit, fill, stroke);
-                this.fillRoundRect(graphics, rowX + 10 * unit, y + 12 * unit, 28 * unit, 28 * unit, 14 * unit, entry.rank === 1 ? COLORS.primary : new Color(244, 240, 232, 255), entry.rank === 1 ? COLORS.primaryStroke : COLORS.border);
+                if (!useOpenDataLeaderboard) {
+                    const fill =
+                        entry.rank === 1
+                            ? new Color(255, 247, 223, 255)
+                            : entry.isPlayer
+                              ? new Color(237, 246, 255, 255)
+                              : new Color(250, 246, 240, 255);
+                    const stroke =
+                        entry.rank === 1
+                            ? new Color(225, 193, 108, 228)
+                            : entry.isPlayer
+                              ? new Color(164, 198, 224, 228)
+                              : new Color(232, 223, 207, 220);
+                    this.fillRoundRect(graphics, rowX, y, rowWidth, rowHeight, 18 * unit, fill, stroke);
+                    this.fillRoundRect(
+                        graphics,
+                        rowX + 10 * unit,
+                        y + 12 * unit,
+                        28 * unit,
+                        28 * unit,
+                        14 * unit,
+                        entry.rank === 1 ? COLORS.primary : new Color(244, 240, 232, 255),
+                        entry.rank === 1 ? COLORS.primaryStroke : COLORS.border,
+                    );
+                }
                 this.leaderboardEntryRects.push({
                     rank: entry.rank,
                     rect: {
@@ -9249,7 +9274,7 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        const subContextNode = this.ensureWechatOpenDataLeaderboardNode();
+        const subContextNode = this.ensureWechatOpenDataLeaderboardNode(rect);
         if (!subContextNode) {
             this.hideWechatOpenDataLeaderboard();
             return;
@@ -9257,31 +9282,71 @@ export class HomeSceneRoot extends Component {
 
         const levelSize = this.getNodeSize(this.levelRailRoot);
         const subContextView = subContextNode.getComponent(SubContextView);
-        if (subContextView) {
-            subContextView.designResolutionSize.width = Math.max(1, Math.round(rect.width));
-            subContextView.designResolutionSize.height = Math.max(1, Math.round(rect.height));
-        }
-        this.placeTapNode(subContextNode, levelSize.width, levelSize.height, rect);
+        const transform = subContextNode.getComponent(UITransform) ?? subContextNode.addComponent(UITransform);
+        transform.setContentSize(rect.width, rect.height);
+        subContextNode.setPosition(
+            rect.x + rect.width / 2 - levelSize.width / 2,
+            levelSize.height / 2 - rect.y - rect.height / 2,
+            0,
+        );
         subContextNode.active = true;
+        if (subContextView) {
+            if (typeof subContextView.updateSubContextViewport === 'function') {
+                subContextView.updateSubContextViewport();
+            } else if (typeof subContextView._updateSubContextView === 'function') {
+                subContextView._updateSubContextView();
+            } else if (typeof subContextView.update === 'function') {
+                subContextView.update();
+            }
+        }
         this.wechatOpenDataLeaderboardVisible = true;
         this.wechatOpenDataLeaderboardLastRect = { ...rect };
         this.postWechatOpenDataLeaderboardMessage('render', rect);
     }
 
-    private ensureWechatOpenDataLeaderboardNode(): Node | null {
+    private ensureWechatOpenDataLeaderboardNode(rect: RectLayout): Node | null {
         if (!this.levelRailRoot) {
             return null;
         }
-        if (this.wechatOpenDataLeaderboardNode?.parent === this.levelRailRoot) {
+        const designWidth = Math.max(1, Math.round(rect.width));
+        const designHeight = Math.max(1, Math.round(rect.height));
+        const currentView = this.wechatOpenDataLeaderboardNode?.getComponent(SubContextView) as
+            | (SubContextView & {
+                  _designResolutionSize?: { width: number; height: number };
+              })
+            | null;
+        const currentDesignSize = currentView?._designResolutionSize;
+        const needsRecreate =
+            !this.wechatOpenDataLeaderboardNode ||
+            this.wechatOpenDataLeaderboardNode.parent !== this.levelRailRoot ||
+            !currentDesignSize ||
+            currentDesignSize.width !== designWidth ||
+            currentDesignSize.height !== designHeight;
+        if (!needsRecreate) {
             return this.wechatOpenDataLeaderboardNode;
         }
+        const oldNode = this.wechatOpenDataLeaderboardNode as (Node & {
+            parent?: { removeChild?: (child: Node) => void } | null;
+        }) | null;
+        if (oldNode?.parent && typeof oldNode.parent.removeChild === 'function') {
+            oldNode.parent.removeChild(oldNode);
+        }
+        this.wechatOpenDataLeaderboardNode = null;
 
         try {
             const node = new Node('WechatOpenDataLeaderboardView');
             node.layer = this.levelRailRoot.layer;
-            node.addComponent(UITransform);
+            node.active = false;
+            node.addComponent(UITransform).setContentSize(rect.width, rect.height);
             const view = node.addComponent(SubContextView);
-            view.fps = 12;
+            view.fps = 30;
+            const runtimeView = view as SubContextView & {
+                _designResolutionSize?: { width: number; height: number };
+            };
+            if (runtimeView._designResolutionSize) {
+                runtimeView._designResolutionSize.width = designWidth;
+                runtimeView._designResolutionSize.height = designHeight;
+            }
             node.addComponent(UIOpacity).opacity = 255;
             this.levelRailRoot.addChild(node);
             node.setSiblingIndex(this.levelRailRoot.children.length - 1);
@@ -9304,6 +9369,11 @@ export class HomeSceneRoot extends Component {
         }
         this.wechatOpenDataLeaderboardVisible = false;
         this.wechatOpenDataLeaderboardLastRect = null;
+    }
+
+    private canUseWechatOpenDataLeaderboard(): boolean {
+        const wx = (globalThis as { wx?: { getOpenDataContext?: () => unknown } }).wx;
+        return !!wx && typeof wx.getOpenDataContext === 'function';
     }
 
     private postWechatOpenDataLeaderboardMessage(type: 'render' | 'refresh' | 'hide', rect?: RectLayout): void {
@@ -9501,23 +9571,23 @@ export class HomeSceneRoot extends Component {
         }
         if (this.runtime.currentPage === 'codex' && this.runtime.codex.activeTab === 'garden') {
             const unit = Math.min(size.width / 357, size.height / 196);
-            const ownedVisible = this.getCodexGardenOwnedSeriesEntries().slice(0, 6);
-            const hasMoreOwnedEntries = this.getCodexGardenOwnedSeriesEntries().length > ownedVisible.length;
+            const plannedVisible = this.getCodexGardenPlannedSeriesEntries().slice(0, 6);
+            const hasMorePlannedEntries = this.getCodexGardenPlannedSeriesEntries().length > plannedVisible.length;
             const inset = 12 * unit;
             const headerTop = 12 * unit;
             const gridTop = 40 * unit;
             const columnCount = 2;
             const rowCount = 2;
             const displayedOwned =
-                ownedVisible.length > 0 && ownedVisible.length < columnCount * rowCount
-                    ? [...ownedVisible, ...Array.from({ length: columnCount * rowCount - ownedVisible.length }, () => null)]
-                    : ownedVisible;
+                plannedVisible.length > 0 && plannedVisible.length < columnCount * rowCount
+                    ? [...plannedVisible, ...Array.from({ length: columnCount * rowCount - plannedVisible.length }, () => null)]
+                    : plannedVisible;
             const gap = 10 * unit;
             const cardWidth = (size.width - inset * 2 - gap * (columnCount - 1)) / columnCount;
             const expandHeight = 20 * unit;
             const cardHeight = Math.max(132 * unit, (size.height - gridTop - inset - expandHeight - gap * (rowCount - 1)) / rowCount);
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 22 * unit, new Color(255, 250, 244, 255), COLORS.border);
-            if (hasMoreOwnedEntries) {
+            if (hasMorePlannedEntries) {
                 this.fillLayoutRect(
                     graphics,
                     size.width,
@@ -9612,9 +9682,8 @@ export class HomeSceneRoot extends Component {
                     new Color(251, 247, 240, 255),
                     new Color(0, 0, 0, 0),
                 );
-                this.getCodexGardenSeriesCardEntries(series.seriesId)
-                    .slice(0, 3)
-                    .forEach(({ entry: seriesCardEntry }, cardIndex) => {
+                const visibleSeriesCards = this.getCodexGardenSeriesCardEntries(series.seriesId).slice(0, 3);
+                visibleSeriesCards.forEach(({ entry: seriesCardEntry }, cardIndex) => {
                         const miniRect = ownedCardLayout.miniCardRects[cardIndex] ?? null;
                         const nameRect = ownedCardLayout.miniNameRects[cardIndex] ?? null;
                         if (!miniRect) {
@@ -9664,6 +9733,41 @@ export class HomeSceneRoot extends Component {
                             seriesCardEntry.openState === 'open' ? 'warm-mist' : 'full',
                         );
                     });
+                if (series.nextCardOpenState === 'locked') {
+                    for (let cardIndex = visibleSeriesCards.length; cardIndex < 3; cardIndex += 1) {
+                        const miniRect = ownedCardLayout.miniCardRects[cardIndex] ?? null;
+                        const nameRect = ownedCardLayout.miniNameRects[cardIndex] ?? null;
+                        if (!miniRect) {
+                            continue;
+                        }
+                        if (nameRect) {
+                            const rowRect = {
+                                x: miniRect.x - 2 * unit,
+                                y: nameRect.y + 1 * unit,
+                                width: ownedCardLayout.detailPanelRect.x + ownedCardLayout.detailPanelRect.width - (miniRect.x - 2 * unit) - 6 * unit,
+                                height: Math.max(miniRect.height, nameRect.height - 2 * unit),
+                            };
+                            this.fillLayoutRect(
+                                graphics,
+                                size.width,
+                                size.height,
+                                rowRect,
+                                9 * unit,
+                                new Color(246, 241, 233, 255),
+                                new Color(230, 224, 214, 120),
+                            );
+                        }
+                        this.drawCodexThemeCardBack(
+                            graphics,
+                            miniRect.x - size.width / 2,
+                            size.height / 2 - miniRect.y - miniRect.height,
+                            miniRect.width,
+                            miniRect.height,
+                            unit * 0.66,
+                            false,
+                        );
+                    }
+                }
                 if (!entry) {
                     continue;
                 }
@@ -9685,7 +9789,7 @@ export class HomeSceneRoot extends Component {
                 width: size.width - inset * 2,
                 height: expandHeight + 4 * unit,
             };
-            if (hasMoreOwnedEntries) {
+            if (hasMorePlannedEntries) {
                 this.codexFlowerActionRects.push({ key: 'expandOwned', root: 'hint', rect: expandRect });
             }
             return;
@@ -9924,6 +10028,15 @@ export class HomeSceneRoot extends Component {
     private openCommercialOffer(offer: CommercialOfferState): void {
         this.activeCommercialOffer = offer;
         this.commercialOfferPending = false;
+        trackAnalyticsEvent('commercial_offer_show', {
+            placement_id: offer.placementId,
+            offer_kind: offer.kind,
+            reward_sunshine: offer.rewardSunshine,
+            reward_stamina: offer.rewardStamina,
+            reward_coins: offer.rewardCoins,
+            card_id: offer.cardId,
+            batch_id: offer.batchId,
+        });
         this.showOverlay('commercialOffer', '');
     }
 
@@ -10131,6 +10244,55 @@ export class HomeSceneRoot extends Component {
         graphics.lineTo(shaftEndX + px * shaftWidth, shaftEndY + py * shaftWidth);
         graphics.close();
         graphics.stroke();
+    }
+
+    private loadSpriteFrameAsset(
+        resourcePath: string,
+        callback: (error: Error | null, frame: SpriteFrame | null) => void,
+    ): void {
+        const normalizedPath = resourcePath.trim();
+        if (!normalizedPath.startsWith('garden/')) {
+            resources.load(`${normalizedPath}/spriteFrame`, SpriteFrame, callback);
+            return;
+        }
+        const bundlePath = normalizedPath.slice('garden/'.length);
+        this.ensureGardenAssetBundle((bundle) => {
+            if (!bundle) {
+                callback(new Error(`Failed to load asset bundle: ${GARDEN_ASSET_BUNDLE_NAME}`), null);
+                return;
+            }
+            bundle.load(`${bundlePath}/spriteFrame`, SpriteFrame, callback);
+        });
+    }
+
+    private ensureGardenAssetBundle(
+        callback: (
+            bundle:
+                | {
+                      load<T>(path: string, type: new () => T, callback: (error: Error | null, asset: T | null) => void): void;
+                  }
+                | null,
+        ) => void,
+    ): void {
+        if (this.gardenAssetBundle) {
+            callback(this.gardenAssetBundle);
+            return;
+        }
+        this.gardenAssetBundlePendingCallbacks.push(callback);
+        if (this.gardenAssetBundleLoading) {
+            return;
+        }
+        this.gardenAssetBundleLoading = true;
+        assetManager.loadBundle(GARDEN_ASSET_BUNDLE_NAME, (error, bundle) => {
+            this.gardenAssetBundleLoading = false;
+            this.gardenAssetBundle = error ? null : bundle;
+            const callbacks = [...this.gardenAssetBundlePendingCallbacks];
+            this.gardenAssetBundlePendingCallbacks.length = 0;
+            callbacks.forEach((pending) => pending(this.gardenAssetBundle));
+            if (!error && this.runtime) {
+                this.renderDecorations();
+            }
+        });
     }
 
     private drawCommercialOfferOverlay(graphics: Graphics, size: { width: number; height: number }): void {
@@ -11158,6 +11320,44 @@ export class HomeSceneRoot extends Component {
             });
     }
 
+    private getCodexGardenPlannedSeriesEntries(): Array<{
+        series: CodexPageSummary['themeSeriesEntries'][number];
+        entry: CodexPageSummary['themeCardEntries'][number] | null;
+        sourceIndex: number;
+    }> {
+        return this.getCodexGardenSeriesEntries().sort((left, right) => {
+            const leftPriority =
+                left.series.rewardClaimable
+                    ? 0
+                    : left.series.completed
+                      ? 1
+                      : left.series.nextCardOpenState === 'lighting'
+                        ? 2
+                        : left.series.nextCardOpenState === 'open'
+                          ? 3
+                          : left.series.nextCardOpenState === 'locked'
+                            ? 4
+                            : 5;
+            const rightPriority =
+                right.series.rewardClaimable
+                    ? 0
+                    : right.series.completed
+                      ? 1
+                      : right.series.nextCardOpenState === 'lighting'
+                        ? 2
+                        : right.series.nextCardOpenState === 'open'
+                          ? 3
+                          : right.series.nextCardOpenState === 'locked'
+                            ? 4
+                            : 5;
+            return (
+                leftPriority - rightPriority ||
+                (left.series.nextCardDiscoverLevel ?? Number.MAX_SAFE_INTEGER) - (right.series.nextCardDiscoverLevel ?? Number.MAX_SAFE_INTEGER) ||
+                left.sourceIndex - right.sourceIndex
+            );
+        });
+    }
+
     private getCodexGardenTargetSeriesEntries(): Array<{
         series: CodexPageSummary['themeSeriesEntries'][number];
         entry: CodexPageSummary['themeCardEntries'][number] | null;
@@ -11279,7 +11479,7 @@ export class HomeSceneRoot extends Component {
             return;
         }
         this.codexThemeCardSpriteFrameRequests[assetId] = true;
-        resources.load(`${assetPath}/spriteFrame`, SpriteFrame, (error, frame) => {
+        this.loadSpriteFrameAsset(assetPath, (error, frame) => {
             if (!this.isComponentAlive()) {
                 return;
             }
@@ -13086,7 +13286,8 @@ export class HomeSceneRoot extends Component {
         const unit = Math.min(size.width / 357, size.height / 196);
         const seriesEntries = this.runtime.codex.themeSeriesEntries;
         const ownedSeriesEntries = this.getCodexGardenOwnedSeriesEntries();
-        const visible = ownedSeriesEntries.slice(0, 6);
+        const plannedSeriesEntries = this.getCodexGardenPlannedSeriesEntries();
+        const visible = plannedSeriesEntries.slice(0, 6);
         const inset = 12 * unit;
         const headerTop = 12 * unit;
         const gridTop = 40 * unit;
@@ -13127,7 +13328,10 @@ export class HomeSceneRoot extends Component {
             if (series.nextCardOpenState === 'lighting') {
                 return '点亮中';
             }
-            return series.nextCardDiscoverLevel ? `${series.nextCardDiscoverLevel}关` : '';
+            if (series.nextCardOpenState === 'locked' && this.hasThemeSeriesPlannedUnlock(series)) {
+                return this.getThemeSeriesChapterUnlockText(series);
+            }
+            return '';
         };
 
         if (ownedSeriesEntries.length === 0) {
@@ -13150,21 +13354,8 @@ export class HomeSceneRoot extends Component {
             };
             const ownedCardLayout = this.getCodexGardenOwnedSeriesCardLayout(cardRect, unit);
             const badge = this.ensureRuntimeLabel(this.lockedHintRoot, `CodexGardenThemeBadge${index}`);
-            badge.node.active = !!series;
-            if (badge.node.active) {
-                this.placeSimpleLabel(
-                    badge,
-                    size.width,
-                    size.height,
-                    { x: ownedCardLayout.coverRect.x + 8 * unit, y: ownedCardLayout.coverRect.y + ownedCardLayout.coverRect.height - 2 * unit, width: ownedCardLayout.coverRect.width - 16 * unit, height: 12 * unit },
-                    8 * unit,
-                    10 * unit,
-                    false,
-                    1,
-                    series?.rewardClaimable ? new Color(151, 102, 28, 255) : series?.completed ? new Color(84, 135, 70, 255) : CARD_TEXT_ACCENT,
-                );
-                badge.string = getSeriesStatus(series);
-            }
+            badge.node.active = false;
+            badge.string = '';
 
             const title = this.ensureRuntimeLabel(this.lockedHintRoot, `CodexGardenThemeTitle${index}`);
             title.node.active = !!series || !seriesEntry;
@@ -13189,7 +13380,18 @@ export class HomeSceneRoot extends Component {
             status.node.active = !!series;
             if (status.node.active) {
                 this.placeSimpleLabel(status, size.width, size.height, ownedCardLayout.statusRect, 8.4 * unit, 11 * unit, true, 1, COLORS.subText);
-                status.string = `已开放 ${series.openCardCount}/${series.totalCardCount}`;
+                status.string =
+                    series.rewardClaimable
+                        ? '系列奖励可领取'
+                        : series.completed
+                          ? `已完成 ${series.completedCardCount}/${series.totalCardCount}`
+                          : series.nextCardOpenState === 'lighting'
+                            ? `点亮中 ${series.lightingCardCount}/${series.totalCardCount}`
+                            : series.nextCardOpenState === 'open'
+                              ? `已开放 ${series.openCardCount}/${series.totalCardCount}`
+                              : this.hasThemeSeriesPlannedUnlock(series)
+                                ? this.getThemeSeriesChapterUnlockText(series)
+                                : '敬请期待';
             }
 
             const progress = this.ensureRuntimeLabel(this.lockedHintRoot, `CodexGardenThemeProgress${index}`);
@@ -13221,11 +13423,24 @@ export class HomeSceneRoot extends Component {
         }
 
         const expand = this.ensureRuntimeLabel(this.lockedHintRoot, 'CodexGardenOwnedExpand');
-        expand.node.active = ownedSeriesEntries.length > visible.length;
+        expand.node.active = plannedSeriesEntries.length > visible.length;
         if (expand.node.active) {
             this.placeSimpleLabel(expand, size.width, size.height, { x: inset, y: size.height - inset - expandHeight + 1 * unit, width: size.width - inset * 2 - 16 * unit, height: expandHeight - 2 * unit }, 8.8 * unit, 11 * unit, false, 0, COLORS.subText);
             expand.string = '\u67e5\u770b\u66f4\u591a';
         }
+    }
+
+    private getThemeSeriesChapterUnlockText(series: CodexPageSummary['themeSeriesEntries'][number]): string {
+        const discoverLevel = series.nextCardDiscoverLevel ?? null;
+        if (!discoverLevel || discoverLevel <= 0) {
+            return '敬请期待';
+        }
+        const chapter = resolveChapterForLevelIndex(Math.max(0, discoverLevel - 1));
+        return chapter ? `第${chapter.chapterIndex}章开放` : `主线 ${discoverLevel} 关开放`;
+    }
+
+    private hasThemeSeriesPlannedUnlock(series: CodexPageSummary['themeSeriesEntries'][number]): boolean {
+        return !!series.nextCardDiscoverLevel && series.nextCardDiscoverLevel > 0;
     }
 
     private renderLeaderboardLabels(): void {
@@ -13243,14 +13458,18 @@ export class HomeSceneRoot extends Component {
             'LeaderboardPanelHint',
             ...Array.from({ length: 5 }, (_, index) => [`LeaderboardRank${index}`, `LeaderboardName${index}`, `LeaderboardStatus${index}`, `LeaderboardScore${index}`]).flat(),
         ];
+        const isLeaderboardPage = !!this.runtime && this.runtime.currentPage === 'leaderboard';
         names.forEach((name) => {
             parents.forEach((parent) => {
                 const existing = parent?.getChildByName(name)?.getComponent(Label) ?? null;
                 if (existing) {
-                    existing.node.active = !!this.runtime && this.runtime.currentPage === 'leaderboard';
+                    existing.node.active = isLeaderboardPage;
                 }
             });
         });
+        if (!isLeaderboardPage) {
+            this.hideWechatOpenDataLeaderboard();
+        }
         if (!this.runtime || this.runtime.currentPage !== 'leaderboard' || !this.gardenHeroRoot || !this.levelRailRoot) {
             return;
         }
@@ -15105,6 +15324,12 @@ export class HomeSceneRoot extends Component {
             adResult = await runRewardedPlacement(offer.placementId);
         } catch {
             this.commercialOfferPending = false;
+            trackAnalyticsEvent('ad_reward_result', {
+                placement_id: offer.placementId,
+                offer_kind: offer.kind,
+                source: 'exception',
+                success: false,
+            });
             if (!this.isComponentAlive()) {
                 return;
             }
@@ -15115,6 +15340,17 @@ export class HomeSceneRoot extends Component {
         if (!this.isComponentAlive()) {
             return;
         }
+        trackAnalyticsEvent('ad_reward_result', {
+            placement_id: offer.placementId,
+            offer_kind: offer.kind,
+            source: adResult.source,
+            success: adResult.success,
+            reward_sunshine: adResult.success ? offer.rewardSunshine : 0,
+            reward_stamina: adResult.success ? offer.rewardStamina : 0,
+            reward_coins: adResult.success ? offer.rewardCoins : 0,
+            card_id: offer.cardId,
+            batch_id: offer.batchId,
+        });
         if (!adResult.success) {
             this.showOverlay('commercial', '\u5e7f\u544a\u672a\u770b\u5b8c\n\u672a\u83b7\u5f97\u5956\u52b1');
             return;
@@ -15185,7 +15421,20 @@ export class HomeSceneRoot extends Component {
 
     private startLevel(): void {
         const progress = normalizeProgressionState(getProgressionState());
+        trackAnalyticsEvent('level_start_click', {
+            source_page: this.runtime?.currentPage ?? progress.currentPage,
+            level_index: progress.levelIndex,
+            stamina: progress.stamina,
+            stamina_cost: MAIN_LEVEL_STAMINA_COST,
+        });
         if (progress.stamina < MAIN_LEVEL_STAMINA_COST) {
+            trackAnalyticsEvent('level_start_blocked', {
+                reason: 'stamina_insufficient',
+                source_page: this.runtime?.currentPage ?? progress.currentPage,
+                level_index: progress.levelIndex,
+                stamina: progress.stamina,
+                stamina_cost: MAIN_LEVEL_STAMINA_COST,
+            });
             if (isPlacementEnabled('stamina-recover')) {
                 this.openStaminaRecoverOverlay('start-level', progress.levelIndex);
                 return;
@@ -15202,6 +15451,12 @@ export class HomeSceneRoot extends Component {
             activeChallenge: null,
             stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
+        trackAnalyticsEvent('level_start_success', {
+            source_page: this.runtime?.currentPage ?? progress.currentPage,
+            level_index: progress.levelIndex,
+            stamina_after: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
+        });
+        flushAnalyticsPageView({ reason: 'open_level' });
         openLevelScene();
     }
 
@@ -15220,6 +15475,12 @@ export class HomeSceneRoot extends Component {
             source,
             resumeLevelIndex,
             autoOpen,
+        });
+        trackAnalyticsEvent('stamina_recover_show', {
+            source,
+            resume_level_index: resumeLevelIndex,
+            auto_open: autoOpen,
+            stamina: normalizeProgressionState(getProgressionState()).stamina,
         });
         this.showStaminaRecoverOverlay();
     }
@@ -15292,6 +15553,13 @@ export class HomeSceneRoot extends Component {
             return;
         }
         trackPlatformEvent('stamina_recover_claim', { source: adResult.source, success: adResult.success ? 1 : 0 });
+        trackAnalyticsEvent('ad_reward_result', {
+            placement_id: 'stamina-recover',
+            source: adResult.source,
+            success: adResult.success,
+            intent_source: intent.source,
+            reward_stamina: adResult.success ? rewardAmount : 0,
+        });
         this.staminaRecoverPending = false;
         if (!this.isComponentAlive()) {
             return;
@@ -15336,9 +15604,21 @@ export class HomeSceneRoot extends Component {
         const progress = normalizeProgressionState(getProgressionState());
         const route = getChallengeRoute(progress);
         if (!route) {
+            trackAnalyticsEvent('challenge_start_blocked', {
+                source_page: this.runtime?.currentPage ?? progress.currentPage,
+                reason: 'no_route',
+                challenge_group_id: progress.challengeMenuGroupId,
+            });
             this.showOverlay('challenge', buildChallengeOverlayTextCopy(buildChallengeHomeSummary(progress)));
             return;
         }
+        trackAnalyticsEvent('challenge_start_success', {
+            source_page: this.runtime?.currentPage ?? progress.currentPage,
+            challenge_group_id: route.challengeGroupId,
+            challenge_level_id: route.challengeLevelId,
+            challenge_order_index: route.challengeOrderIndex,
+            source_level_index: route.levelIndex,
+        });
         setProgressionState({
             ...progress,
             currentPage: 'challenge',
@@ -15350,6 +15630,7 @@ export class HomeSceneRoot extends Component {
             },
             challengeMenuGroupId: route.challengeGroupId ?? progress.challengeMenuGroupId,
         });
+        flushAnalyticsPageView({ reason: 'open_challenge' });
         openLevelScene();
     }
 
@@ -15637,6 +15918,17 @@ export class HomeSceneRoot extends Component {
             const nextGarden = buildGardenPageSummary(next);
             const completedNow = !previousCompleted && nextGarden.litNodeCount >= nextGarden.totalNodeCount;
             const reward = unlockResult.reward;
+            trackAnalyticsEvent('flowerhouse_light_node', {
+                theme_id: nextGarden.themeId,
+                card_id: currentThemeCardId,
+                node_id: nextNode.nodeId,
+                node_cost: nextNode.cost,
+                lit_count: nextGarden.litNodeCount,
+                total_count: nextGarden.totalNodeCount,
+                completed: completedNow,
+                reward_stamina: reward?.stamina ?? 0,
+                reward_coins: reward?.coins ?? 0,
+            });
             this.triggerGardenLightingRewardFx(reward);
             this.renderDecorations();
             if (reward) {
@@ -16410,6 +16702,25 @@ export class HomeSceneRoot extends Component {
         this.syncOverlay();
         this.syncDebugState();
         this.renderDecorations();
+    }
+
+    private trackHomePageView(previousRuntime: HomeRuntimeData | null): void {
+        if (!this.runtime || previousRuntime?.currentPage === this.runtime.currentPage) {
+            return;
+        }
+        const progress = normalizeProgressionState(getProgressionState());
+        trackAnalyticsPageView(`home_${this.runtime.currentPage}`, {
+            page: this.runtime.currentPage,
+            level_index: progress.levelIndex,
+            unlocked_level_count: progress.unlockedLevelCount,
+            stamina: progress.stamina,
+            coins: progress.coins,
+            sunshine: progress.totalSunshine,
+            garden_level: progress.gardenLevel,
+            garden_lit: this.runtime.gardenPage.litNodeCount,
+            garden_total: this.runtime.gardenPage.totalNodeCount,
+            codex_tab: this.runtime.codex.activeTab,
+        });
     }
 
     private hasPendingGardenSunBottleGuide(): boolean {

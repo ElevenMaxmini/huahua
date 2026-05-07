@@ -24,3 +24,15 @@ node_modules/
 # WebStorm
 #//////////////////////////
 .idea/
+
+#//////////////////////////
+# Local tool logs
+#//////////////////////////
+tools/cocos-mcp-stdio-proxy.log
+
+#//////////////////////////
+# Local backups and temporary captures
+#//////////////////////////
+backups/
+output/codex-captures/garden-sunflower-holo-preview.png
+output/codex-captures/garden-sunflower-holo-strong-preview.png

@@ -128,9 +128,23 @@ declare module 'cc' {
         spriteFrame: SpriteFrame | null;
     }
 
+    export interface AssetBundleLike {
+        load<T>(path: string, type: new () => T, callback: (error: Error | null, asset: T | null) => void): void;
+    }
+
+    export const assetManager: {
+        loadBundle(
+            name: string,
+            callback: (error: Error | null, bundle: AssetBundleLike | null) => void,
+        ): void;
+    };
+
     export class SubContextView extends Component {
         fps: number;
         designResolutionSize: Size;
+        updateSubContextViewport?(): void;
+        _updateSubContextView?(): void;
+        update?(dt?: number): void;
     }
 
     export class UIOpacity extends Component {

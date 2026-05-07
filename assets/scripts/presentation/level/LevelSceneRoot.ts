@@ -26,6 +26,7 @@ import { getEntryLevelRoute } from '../domain/progression/LaunchFlow';
 import { getRewardedCoinMultiplier, getRewardedReviveLife } from '../domain/progression/CommercialConfig';
 import { setPendingStaminaRecoverIntent } from '../domain/progression/StaminaRecoverFlow';
 import { runRewardedPlacement, trackPlatformEvent } from '../domain/platform/PlatformServices';
+import { flushAnalyticsPageView, trackAnalyticsEvent, trackAnalyticsPageView } from '../domain/platform/Analytics';
 import {
     ActiveLevelRoute,
     getProgressionState,
@@ -295,7 +296,9 @@ export class LevelSceneRoot extends Component {
     onDestroy(): void {
         if (this.currentRoute?.source === 'main' && this.overlayState === 'none' && !this.formalWinPending) {
             completeMainlineTelemetryAttempt('abandon');
+            this.trackLevelEnd('abandon', { reason: 'scene_destroy' });
         }
+        flushAnalyticsPageView({ reason: 'level_destroy' });
         this.inputController.dispose();
         this.clearPendingFormalWin();
         this.unbindInput();
@@ -313,6 +316,7 @@ export class LevelSceneRoot extends Component {
         ) {
             this.overlayState = 'fail';
             this.message = '\u8bd5\u70bc\u8d85\u65f6\u3002';
+            this.trackLevelEnd('fail', { reason: 'challenge_timeout' });
             this.refreshHud();
             this.syncDebugState();
             return;
@@ -787,6 +791,58 @@ export class LevelSceneRoot extends Component {
 
         this.maybeOpenBoardTierMilestone(route, progress);
         this.refreshBoardAndHud();
+        this.trackLevelStart();
+    }
+
+    private trackLevelStart(): void {
+        if (!this.currentRoute || !this.currentLevel) {
+            return;
+        }
+        const progress = normalizeProgressionState(getProgressionState());
+        const route = this.currentRoute;
+        const page = route.source === 'challenge' ? 'level_challenge' : route.source === 'tutorial' ? 'level_tutorial' : 'level_main';
+        trackAnalyticsPageView(page, {
+            route_source: route.source,
+            level_id: this.currentLevel.levelId,
+            level_index: route.levelIndex,
+            tutorial_level_index: route.tutorialLevelIndex,
+            challenge_group_id: route.challengeGroupId,
+            challenge_level_id: route.challengeLevelId,
+            challenge_order_index: route.challengeOrderIndex,
+            board_rows: this.currentLevel.board.rows,
+            board_cols: this.currentLevel.board.cols,
+            stamina: progress.stamina,
+            coins: progress.coins,
+            sunshine: progress.totalSunshine,
+        });
+        trackAnalyticsEvent('level_attempt_start', {
+            route_source: route.source,
+            level_id: this.currentLevel.levelId,
+            level_index: route.levelIndex,
+            challenge_group_id: route.challengeGroupId,
+            challenge_level_id: route.challengeLevelId,
+            board_rows: this.currentLevel.board.rows,
+            board_cols: this.currentLevel.board.cols,
+        });
+    }
+
+    private trackLevelEnd(outcome: string, params: Record<string, string | number | boolean | null | undefined> = {}): void {
+        if (!this.currentRoute || !this.currentLevel) {
+            return;
+        }
+        trackAnalyticsEvent('level_attempt_end', {
+            route_source: this.currentRoute.source,
+            level_id: this.currentLevel.levelId,
+            level_index: this.currentRoute.levelIndex,
+            challenge_group_id: this.currentRoute.challengeGroupId,
+            challenge_level_id: this.currentRoute.challengeLevelId,
+            outcome,
+            mistakes: this.levelMistakes,
+            lives_left: this.lives,
+            flowers_found: this.boardModel?.countFlowers() ?? 0,
+            flowers_total: this.currentLevel.solution.flowers.length,
+            ...params,
+        });
     }
 
     private maybeOpenBoardTierMilestone(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): void {
@@ -1380,6 +1436,7 @@ export class LevelSceneRoot extends Component {
             this.message = '\u8fd9\u91cc\u6ca1\u6709\u82b1\uff0c\u5df2\u6263 1 \u5fc3\u3002';
             if (this.lives === 0) {
                 this.overlayState = 'fail';
+                this.trackLevelEnd('fail', { reason: 'life_empty' });
             }
             this.refreshBoardAndHud();
             return;
@@ -1471,6 +1528,12 @@ export class LevelSceneRoot extends Component {
         const nextProgress = applyMainLevelSettlement(progress, this.currentLevel, this.levelMistakes);
         setProgressionState(nextProgress);
         completeMainlineTelemetryAttempt('clear');
+        this.trackLevelEnd('clear', {
+            coins: settlement.coins,
+            sunshine: settlement.sunshine,
+            flowers_found: this.formalSettlement.flowersFound,
+            flowers_total: this.formalSettlement.flowersTotal,
+        });
         this.sunshine = 0;
         this.pendingGardenGuide = !!(chapter && shouldForceGardenGuide(nextProgress, chapter.id, levelIndexInChapter));
 
@@ -1497,6 +1560,13 @@ export class LevelSceneRoot extends Component {
         this.overlayState = 'challenge-win';
         this.challengeSettlement = settlementResult.settlement;
         setProgressionState(settlementResult.nextProgress);
+        this.trackLevelEnd('clear', {
+            challenge_stars: settlementResult.settlement.stars,
+            challenge_best_stars: settlementResult.settlement.bestStars,
+            challenge_total_stars_after: settlementResult.settlement.totalStarsAfter,
+            used_lamp: this.challengeState.usedLamp,
+            used_reveal: this.challengeState.usedReveal,
+        });
         this.refreshHud();
         this.syncDebugState();
     }
@@ -1544,6 +1614,13 @@ export class LevelSceneRoot extends Component {
         }
 
         if (targetAction === 'challenge-return') {
+            trackAnalyticsEvent('level_return_click', {
+                route_source: this.currentRoute?.source,
+                level_id: this.currentLevel?.levelId,
+                level_index: this.currentRoute?.levelIndex,
+                target_page: 'challenge',
+            });
+            flushAnalyticsPageView({ reason: 'challenge_return' });
             patchProgressionState({
                 currentPage: 'challenge',
             });
@@ -1568,6 +1645,15 @@ export class LevelSceneRoot extends Component {
 
         if (targetAction === 'fail-retry' && this.currentRoute?.source === 'main') {
             completeMainlineTelemetryAttempt('retry');
+        }
+        if (targetAction === 'fail-retry') {
+            trackAnalyticsEvent('level_retry_click', {
+                route_source: this.currentRoute?.source,
+                level_id: this.currentLevel?.levelId,
+                level_index: this.currentRoute?.levelIndex,
+                reason: 'fail_overlay',
+                mistakes: this.levelMistakes,
+            });
         }
         this.loadCurrentRoute();
     }
@@ -1615,6 +1701,7 @@ export class LevelSceneRoot extends Component {
         }
 
         if (this.pendingGardenGuide) {
+            flushAnalyticsPageView({ reason: 'garden_guide' });
             patchProgressionState({
                 currentPage: 'garden',
                 gardenGuideLevel5Shown: true,
@@ -1630,6 +1717,13 @@ export class LevelSceneRoot extends Component {
         const nextLevelIndex = progress.levelIndex + 1 >= getMainLevelCount() ? 0 : progress.levelIndex + 1;
         const nextUnlockedLevelCount = Math.max(progress.unlockedLevelCount, Math.min(getMainLevelCount(), progress.levelIndex + 2));
         if (normalized.stamina < MAIN_LEVEL_STAMINA_COST) {
+            trackAnalyticsEvent('level_next_blocked', {
+                reason: 'stamina_insufficient',
+                level_index: progress.levelIndex,
+                next_level_index: nextLevelIndex,
+                stamina: normalized.stamina,
+                stamina_cost: MAIN_LEVEL_STAMINA_COST,
+            });
             setPendingStaminaRecoverIntent({
                 source: 'next-level',
                 resumeLevelIndex: nextLevelIndex,
@@ -1640,6 +1734,7 @@ export class LevelSceneRoot extends Component {
                 levelIndex: nextLevelIndex,
                 unlockedLevelCount: nextUnlockedLevelCount,
             });
+            flushAnalyticsPageView({ reason: 'stamina_recover' });
             openHomeScene();
             return;
         }
@@ -1649,6 +1744,11 @@ export class LevelSceneRoot extends Component {
             levelIndex: nextLevelIndex,
             unlockedLevelCount: nextUnlockedLevelCount,
             stamina: Math.max(0, normalized.stamina - MAIN_LEVEL_STAMINA_COST),
+        });
+        trackAnalyticsEvent('level_next_start', {
+            previous_level_index: progress.levelIndex,
+            next_level_index: nextLevelIndex,
+            stamina_after: Math.max(0, normalized.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         this.loadCurrentRoute();
     }
@@ -1670,6 +1770,13 @@ export class LevelSceneRoot extends Component {
     private async claimFormalRewardedCoinsAsync(): Promise<void> {
         const rewardResult = await runRewardedPlacement('win-rewarded-coins');
         trackPlatformEvent('formal_rewarded_claim', { source: rewardResult.source, success: rewardResult.success ? 1 : 0 });
+        trackAnalyticsEvent('ad_reward_result', {
+            placement_id: 'win-rewarded-coins',
+            source: rewardResult.source,
+            success: rewardResult.success,
+            level_id: this.currentLevel?.levelId,
+            level_index: this.currentRoute?.levelIndex,
+        });
         if (rewardResult.success && this.currentLevel) {
             const extraCoin = Math.max(0, this.currentLevel.coinReward ?? 0) * Math.max(0, getRewardedCoinMultiplier() - 1);
             if (extraCoin > 0) {
@@ -1685,6 +1792,14 @@ export class LevelSceneRoot extends Component {
     private async reviveFromFailOverlayAsync(): Promise<void> {
         const rewardResult = await runRewardedPlacement('fail-revive-life');
         trackPlatformEvent('fail_revive_claim', { source: rewardResult.source, success: rewardResult.success ? 1 : 0 });
+        trackAnalyticsEvent('ad_reward_result', {
+            placement_id: 'fail-revive-life',
+            source: rewardResult.source,
+            success: rewardResult.success,
+            level_id: this.currentLevel?.levelId,
+            level_index: this.currentRoute?.levelIndex,
+            mistakes: this.levelMistakes,
+        });
         if (!rewardResult.success) {
             this.message = rewardResult.message;
             this.refreshHud();
@@ -1825,6 +1940,14 @@ export class LevelSceneRoot extends Component {
             hintStock: Math.max(0, progress.hintStock - 1),
         });
         markMainlineTelemetryHintUsed();
+        trackAnalyticsEvent('level_tool_use', {
+            tool: 'hint',
+            route_source: this.currentRoute?.source,
+            level_id: this.currentLevel.levelId,
+            level_index: this.currentRoute?.levelIndex,
+            remaining_stock: Math.max(0, progress.hintStock - 1),
+            target_count: targets.length,
+        });
         if (this.challengeState) {
             this.challengeState.usedLamp = true;
         }
@@ -1865,6 +1988,13 @@ export class LevelSceneRoot extends Component {
             revealStock: Math.max(0, progress.revealStock - 1),
         });
         markMainlineTelemetryRevealUsed();
+        trackAnalyticsEvent('level_tool_use', {
+            tool: 'reveal',
+            route_source: this.currentRoute?.source,
+            level_id: this.currentLevel.levelId,
+            level_index: this.currentRoute?.levelIndex,
+            remaining_stock: Math.max(0, progress.revealStock - 1),
+        });
         if (this.challengeState) {
             this.challengeState.usedReveal = true;
         }
