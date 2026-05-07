@@ -59,6 +59,15 @@ export interface CommercialActionResult {
     message: string;
 }
 
+interface RewardedVideoAdLike {
+    load?: () => Promise<void>;
+    show?: () => Promise<void>;
+    onClose?: (handler: (result?: { isEnded?: boolean }) => void) => void;
+    offClose?: (handler: (result?: { isEnded?: boolean }) => void) => void;
+    onError?: (handler: (error?: unknown) => void) => void;
+    offError?: (handler: (error?: unknown) => void) => void;
+}
+
 export interface LeaderboardSyncPayload {
     score: number;
     level: number;
@@ -177,7 +186,6 @@ export async function runRewardedPlacement(placementId: string): Promise<Commerc
             const ad = wx.createRewardedVideoAd({
                 adUnitId: getRewardedVideoAdUnitId(placementId),
             });
-            await ad.load?.();
             return await new Promise<CommercialActionResult>((resolve) => {
                 const handleClose = (result?: { isEnded?: boolean }) => {
                     ad.offClose?.(handleClose);
@@ -191,23 +199,29 @@ export async function runRewardedPlacement(placementId: string): Promise<Commerc
                 const handleError = () => {
                     ad.offClose?.(handleClose);
                     ad.offError?.(handleError);
-                    resolve(getMockCommercialResult(placementId, '广告拉起失败，已走本地回退'));
+                    resolve(getWechatAdFailureResult());
                 };
                 ad.onClose?.(handleClose);
                 ad.onError?.(handleError);
-                const showPromise = ad.show?.();
-                if (showPromise) {
-                    showPromise.catch(() => {
-                        handleError();
-                    });
-                }
+                showRewardedVideoAd(ad).catch(() => {
+                    handleError();
+                });
             });
         } catch {
-            return getMockCommercialResult(placementId, '广告拉起失败，已走本地回退');
+            return getWechatAdFailureResult();
         }
     }
 
     return getMockCommercialResult(placementId, '当前环境未接入微信广告，使用本地奖励回退');
+}
+
+async function showRewardedVideoAd(ad: RewardedVideoAdLike): Promise<void> {
+    try {
+        await ad.show?.();
+    } catch {
+        await ad.load?.();
+        await ad.show?.();
+    }
 }
 
 export async function runSharePlacement(title: string, query = ''): Promise<CommercialActionResult> {
@@ -369,5 +383,13 @@ function getMockCommercialResult(placementId: string, message: string): Commerci
         success: true,
         source: 'mock',
         message,
+    };
+}
+
+function getWechatAdFailureResult(): CommercialActionResult {
+    return {
+        success: false,
+        source: 'wechat',
+        message: '广告暂时不可用，请稍后再试',
     };
 }

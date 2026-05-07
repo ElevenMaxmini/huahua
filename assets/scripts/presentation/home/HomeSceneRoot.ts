@@ -43,11 +43,14 @@ import {
     trackPlatformEvent,
 } from '../domain/platform/PlatformServices';
 import { flushAnalyticsPageView, trackAnalyticsEvent, trackAnalyticsPageView } from '../domain/platform/Analytics';
+import { drawResourceIcon, ResourceIconKind } from '../shared/ResourceIconRenderer';
 import {
     ChallengeHomeSummary,
     ChallengeChestSummary,
     CodexMilestoneRewardSummary,
     CodexPageSummary,
+    DAILY_TASK_DEFINITIONS,
+    DailyTaskDefinition,
     DailyTaskSummary,
     FlowerInventorySummary,
     GardenPageSummary,
@@ -191,7 +194,7 @@ const { ccclass } = _decorator;
 const SHOWCASE_GROW_MS = 1360;
 const DEFAULT_GARDEN_THEME_ID = 'dawn-yard';
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
-const GARDEN_SUN_BOTTLE_GUIDE_TEXT = '';
+const GARDEN_SUN_BOTTLE_GUIDE_TEXT = '点击瓶子释放阳光';
 const HOME_SUNFLOWER_ACCESSORIES = [
     { key: 'glasses', title: '眼镜', unlockLevel: 30 },
     { key: 'hat', title: '帽子', unlockLevel: 40 },
@@ -218,6 +221,34 @@ interface CommercialOfferState {
     batchId: string | null;
     hideIconChip?: boolean;
     inlineValueText?: string;
+}
+
+interface DailyTaskRewardOverlayState {
+    rewardSun: number;
+    rewardCoin: number;
+    rewardStamina: number;
+    tasks: Array<{
+        id: DailyTaskDefinition['id'];
+        title: string;
+        progress: number;
+        target: number;
+    }>;
+}
+
+interface FlowerhouseVisitTelemetryState {
+    enteredAt: number;
+    source: string;
+    themeId: string;
+    cardId: string | null;
+    startSunshine: number;
+    startStamina: number;
+    startCoins: number;
+    lightCount: number;
+    sunshineSpent: number;
+    staminaReward: number;
+    coinsReward: number;
+    adShowCount: number;
+    adClaimCount: number;
 }
 
 @ccclass('HomeSceneRoot')
@@ -341,6 +372,8 @@ export class HomeSceneRoot extends Component {
     private staminaRecoverPending = false;
     private commercialOfferPending = false;
     private activeCommercialOffer: CommercialOfferState | null = null;
+    private dailyTaskRewardOverlay: DailyTaskRewardOverlayState | null = null;
+    private flowerhouseVisitTelemetry: FlowerhouseVisitTelemetryState | null = null;
     private suppressRewardOverlayUntil = 0;
     private codexGardenExpandedKind: 'owned' | 'target' | null = null;
     private codexGardenExpandedPanelRect: RectLayout | null = null;
@@ -363,6 +396,7 @@ export class HomeSceneRoot extends Component {
     }
 
     onDestroy(): void {
+        this.flushFlowerhouseVisitTelemetry('home_destroy');
         flushAnalyticsPageView({ reason: 'home_destroy' });
         this.isTornDown = true;
         this.hideWechatOpenDataLeaderboard();
@@ -457,6 +491,7 @@ export class HomeSceneRoot extends Component {
     private refreshHome(resetOverlay = false): void {
         const previousRuntime = this.runtime;
         this.runtime = this.buildRuntimeData();
+        this.syncFlowerhouseVisitTelemetry(previousRuntime, this.runtime);
         this.trackHomePageView(previousRuntime);
         this.syncGardenHeroAnimation(previousRuntime, this.runtime);
         if (resetOverlay) {
@@ -471,10 +506,10 @@ export class HomeSceneRoot extends Component {
         if (this.runtime.currentPage !== 'leaderboard') {
             this.hideWechatOpenDataLeaderboard();
         }
-        this.syncGardenGuides();
         this.syncOverlay();
         this.syncDebugState();
         this.maybeAutoOpenPendingStaminaRecoverOverlay();
+        this.syncGardenGuides();
     }
 
     private buildRuntimeData(): HomeRuntimeData {
@@ -1951,7 +1986,7 @@ export class HomeSceneRoot extends Component {
                     new Color(225, 219, 207, 230),
                 );
                 const centerX = cursor + 13 * unit;
-                this.drawHomeStatIcon(graphics, index, centerX, pillsCenterY, unit);
+                this.drawHomeStatIcon(graphics, statKeys[index], centerX, pillsCenterY, unit);
                 this.homeStatActionRects.push({
                     key: statKeys[index],
                     rect: {
@@ -2045,7 +2080,7 @@ export class HomeSceneRoot extends Component {
                     graphics.circle(cursor + pillWidth * 0.5, 0, (pillHeight * 0.82) * (0.82 + pulseStrength * 0.28));
                     graphics.fill();
                 }
-                this.drawHomeStatIcon(graphics, index, cursor + 14 * unit, 0, unit * 0.92);
+                this.drawHomeStatIcon(graphics, key, cursor + 14 * unit, 0, unit * 0.92);
                 if (pulse && pulseStrength > 0.12) {
                     const pulseLabel = this.ensureRuntimeLabel(this.headerRoot, `GardenRewardPulse-${key}`);
                     pulseLabel.node.active = true;
@@ -2095,7 +2130,7 @@ export class HomeSceneRoot extends Component {
             statKeys.forEach((key, index) => {
                 const x = startX + index * (pillWidth + gap);
                 this.fillRoundRect(graphics, x, -pillHeight / 2, pillWidth, pillHeight, pillHeight / 2, fills[index], strokes[index]);
-                this.drawHomeStatIcon(graphics, index, x + 15 * unit, 0, unit * 0.96);
+                this.drawHomeStatIcon(graphics, key, x + 15 * unit, 0, unit * 0.96);
                 this.homeStatActionRects.push({
                     key,
                     rect: {
@@ -2125,7 +2160,7 @@ export class HomeSceneRoot extends Component {
             this.fillRoundRect(graphics, cursor, -pillHeight / 2, width, pillHeight, pillHeight / 2, fills[index], COLORS.border);
             const centerX = cursor + 18;
             const centerY = 0;
-            this.drawStatIcon(graphics, index, centerX, centerY);
+            this.drawHomeStatIcon(graphics, statKeys[index], centerX, centerY, 1.35);
             this.homeStatActionRects.push({
                 key: statKeys[index],
                 rect: {
@@ -2215,6 +2250,7 @@ export class HomeSceneRoot extends Component {
                 width: bottleWidth + bottleHitPaddingX * 2,
                 height: bottleHeight + bottleHitPaddingY * 2,
             };
+            this.drawGardenSunBottleGuideHint(graphics, size, layout);
             return;
         }
 
@@ -8138,9 +8174,9 @@ export class HomeSceneRoot extends Component {
             graphics.circle(x - 18, y, iconRadius * 1.42);
             graphics.fill();
             if (fx.kind === 'stamina') {
-                this.drawRewardHeartGlyph(graphics, x - 18, y, iconRadius, alpha);
+                drawResourceIcon(graphics, 'stamina', x - 18, y, iconRadius * 1.38, { alpha });
             } else {
-                this.drawRewardCoinGlyph(graphics, x - 18, y, iconRadius, alpha);
+                drawResourceIcon(graphics, 'coins', x - 18, y, iconRadius * 1.18, { alpha });
             }
             graphics.strokeColor = this.withAlpha(fx.kind === 'stamina' ? new Color(219, 86, 92, 255) : new Color(218, 151, 34, 255), alpha * 0.78);
             graphics.lineWidth = Math.max(1.2, iconRadius * 0.18);
@@ -8187,33 +8223,6 @@ export class HomeSceneRoot extends Component {
             }
         });
         return matched;
-    }
-
-    private drawRewardHeartGlyph(graphics: Graphics, centerX: number, centerY: number, size: number, alpha: number): void {
-        graphics.fillColor = this.withAlpha(new Color(255, 120, 130, 255), alpha);
-        graphics.circle(centerX - size * 0.38, centerY + size * 0.18, size * 0.42);
-        graphics.circle(centerX + size * 0.38, centerY + size * 0.18, size * 0.42);
-        graphics.moveTo(centerX - size * 0.78, centerY + size * 0.12);
-        graphics.lineTo(centerX, centerY - size * 0.88);
-        graphics.lineTo(centerX + size * 0.78, centerY + size * 0.12);
-        graphics.close();
-        graphics.fill();
-        graphics.fillColor = this.withAlpha(new Color(255, 237, 232, 255), alpha * 0.7);
-        graphics.circle(centerX - size * 0.22, centerY + size * 0.28, size * 0.13);
-        graphics.fill();
-    }
-
-    private drawRewardCoinGlyph(graphics: Graphics, centerX: number, centerY: number, size: number, alpha: number): void {
-        graphics.fillColor = this.withAlpha(new Color(255, 211, 94, 255), alpha);
-        graphics.circle(centerX, centerY, size * 0.86);
-        graphics.fill();
-        graphics.strokeColor = this.withAlpha(new Color(214, 143, 34, 255), alpha);
-        graphics.lineWidth = Math.max(1, size * 0.18);
-        graphics.circle(centerX, centerY, size * 0.86);
-        graphics.stroke();
-        graphics.fillColor = this.withAlpha(new Color(255, 242, 153, 255), alpha * 0.82);
-        graphics.circle(centerX - size * 0.18, centerY + size * 0.18, size * 0.24);
-        graphics.fill();
     }
 
     private drawTabsCard(): void {
@@ -9843,10 +9852,6 @@ export class HomeSceneRoot extends Component {
         }
 
         if (this.isGardenAnchoredOverlay(this.overlayKind)) {
-            if (this.overlayKind === 'gardenGuideToast') {
-                this.drawGardenSunBottleGuideMask(graphics);
-                return;
-            }
             const bubbleFill = new Color(71, 57, 42, 224);
             const bubbleWidth = size.width;
             const bubbleHeight = size.height - 6;
@@ -9889,6 +9894,11 @@ export class HomeSceneRoot extends Component {
 
         if (this.overlayKind === 'commercialOffer') {
             this.drawCommercialOfferOverlay(graphics, size);
+            return;
+        }
+
+        if (this.overlayKind === 'dailyTaskReward') {
+            this.drawDailyTaskRewardOverlay(graphics, size);
             return;
         }
 
@@ -10028,6 +10038,7 @@ export class HomeSceneRoot extends Component {
     private openCommercialOffer(offer: CommercialOfferState): void {
         this.activeCommercialOffer = offer;
         this.commercialOfferPending = false;
+        this.bumpFlowerhouseVisitAdShow(offer);
         trackAnalyticsEvent('commercial_offer_show', {
             placement_id: offer.placementId,
             offer_kind: offer.kind,
@@ -10055,144 +10066,6 @@ export class HomeSceneRoot extends Component {
         return rewardParts.length > 0 ? rewardParts.join('  ') : '立即领取';
     }
 
-    private getGardenSunBottleGuideTarget(): {
-        localX: number;
-        localY: number;
-        radius: number;
-        scale: number;
-        width: number;
-        height: number;
-    } | null {
-        if (!this.overlayRoot) {
-            return null;
-        }
-        const overlaySize = this.getNodeSize(this.overlayRoot);
-        const canvasTransform = this.canvasNode?.getComponent(UITransform);
-        const canvasSize = {
-            width: canvasTransform?.contentSize.width ?? overlaySize.width,
-            height: canvasTransform?.contentSize.height ?? overlaySize.height,
-        };
-        const scale = Math.min(canvasSize.width / HOME_UI.prototypeViewportWidth, canvasSize.height / HOME_UI.prototypeViewportHeight);
-        const targetNode = this.gardenToastAnchorNode ?? this.gardenHeroRoot;
-        const targetRect = this.gardenToastAnchorRect ?? this.gardenSunBottleRect;
-        const targetSize = targetNode ? this.getNodeSize(targetNode) : null;
-        const targetPosition = (targetNode as (Node & { position?: { x: number; y: number } }) | null)?.position ?? null;
-        if (!targetSize || !targetRect || !targetPosition) {
-            return null;
-        }
-
-        const targetCenterX = targetPosition.x + (targetRect.x + targetRect.width / 2 - targetSize.width / 2);
-        const targetCenterY = targetPosition.y + (targetSize.height / 2 - targetRect.y - targetRect.height / 2);
-        return {
-            localX: targetCenterX - ((this.overlayRoot as Node & { position?: { x: number } }).position?.x ?? 0),
-            localY: targetCenterY - ((this.overlayRoot as Node & { position?: { y: number } }).position?.y ?? 0),
-            radius: Math.max(targetRect.width, targetRect.height) * 0.78 + 12 * scale,
-            scale,
-            width: targetRect.width,
-            height: targetRect.height,
-        };
-    }
-
-    private drawGardenSunBottleGuideMask(graphics: Graphics): void {
-        if (!this.overlayRoot) {
-            return;
-        }
-        const overlaySize = this.getNodeSize(this.overlayRoot);
-        const target = this.getGardenSunBottleGuideTarget();
-        if (!target) {
-            graphics.fillColor = new Color(32, 25, 18, 118);
-            graphics.rect(-overlaySize.width / 2, -overlaySize.height / 2, overlaySize.width, overlaySize.height);
-            graphics.fill();
-            return;
-        }
-
-        const { localX, localY, radius, scale, width, height } = target;
-        const pulse = (Math.sin(Date.now() / 240) + 1) * 0.5;
-        const focusRadius = Math.max(32 * scale, radius * 0.58);
-        const focusWidth = width + 18 * scale;
-        const focusHeight = height + 18 * scale;
-        const focusLeft = Math.max(-overlaySize.width / 2, localX - focusWidth / 2);
-        const focusBottom = Math.max(-overlaySize.height / 2, localY - focusHeight / 2);
-        const focusTop = Math.min(overlaySize.height / 2, localY + focusHeight / 2);
-        const focusRight = Math.min(overlaySize.width / 2, localX + focusWidth / 2);
-        const focusRadiusRect = Math.max(16 * scale, Math.min(focusWidth, focusHeight) * 0.28);
-        const bubbleWidth = 136 * scale;
-        const bubbleHeight = 30 * scale;
-        const bubbleX = Math.max(
-            -overlaySize.width / 2 + 16 * scale,
-            Math.min(overlaySize.width / 2 - bubbleWidth - 16 * scale, localX - bubbleWidth * 0.5),
-        );
-        const bubbleY = Math.max(
-            -overlaySize.height / 2 + 22 * scale,
-            Math.min(overlaySize.height / 2 - bubbleHeight - 18 * scale, localY + focusHeight / 2 + 16 * scale),
-        );
-
-        const maskLeft = -overlaySize.width / 2;
-        const maskRight = overlaySize.width / 2;
-        const maskBottom = -overlaySize.height / 2;
-        const maskTop = overlaySize.height / 2;
-        graphics.fillColor = new Color(32, 25, 18, 124);
-        graphics.rect(maskLeft, maskBottom, overlaySize.width, focusBottom - maskBottom);
-        graphics.rect(maskLeft, focusTop, overlaySize.width, maskTop - focusTop);
-        graphics.rect(maskLeft, focusBottom, focusLeft - maskLeft, focusTop - focusBottom);
-        graphics.rect(focusRight, focusBottom, maskRight - focusRight, focusTop - focusBottom);
-        graphics.fill();
-        graphics.strokeColor = new Color(255, 245, 227, 132);
-        graphics.lineWidth = Math.max(1, 1.25 * scale);
-        graphics.roundRect(focusLeft, focusBottom, focusWidth, focusHeight, focusRadiusRect);
-        graphics.stroke();
-
-        this.fillRoundRect(
-            graphics,
-            bubbleX,
-            bubbleY,
-            bubbleWidth,
-            bubbleHeight,
-            14 * scale,
-            new Color(255, 246, 236, 252),
-            new Color(235, 213, 176, 240),
-        );
-        graphics.fillColor = new Color(255, 232, 184, 255);
-        graphics.circle(bubbleX + 15 * scale, bubbleY + bubbleHeight / 2, 4.6 * scale);
-        graphics.fill();
-
-        graphics.strokeColor = new Color(255, 223, 128, 245);
-        graphics.lineWidth = Math.max(2.2, 2.6 * scale);
-        graphics.circle(localX, localY, focusRadius + pulse * 4 * scale);
-        graphics.stroke();
-        graphics.strokeColor = new Color(255, 241, 198, 220);
-        graphics.lineWidth = Math.max(1.1, 1.4 * scale);
-        graphics.circle(localX, localY, Math.max(20 * scale, focusRadius - 8 * scale + pulse * 1.6 * scale));
-        graphics.stroke();
-        this.drawGardenGuideShortArrow(
-            graphics,
-            localX - focusWidth * 0.18,
-            localY + focusHeight * 0.56,
-            localX - 4 * scale,
-            localY + focusHeight * 0.12,
-            Math.max(0.92, scale),
-        );
-        const guideLabel = this.ensureRuntimeLabel(this.overlayRoot, 'GardenGuideArrowLabel');
-        guideLabel.node.active = true;
-        this.placeSimpleLabel(
-            guideLabel,
-            overlaySize.width,
-            overlaySize.height,
-            {
-                x: bubbleX + overlaySize.width / 2 + 24 * scale,
-                y: overlaySize.height / 2 - bubbleY - bubbleHeight + 2 * scale,
-                width: bubbleWidth - 34 * scale,
-                height: bubbleHeight - 4 * scale,
-            },
-            10.4 * scale,
-            13 * scale,
-            true,
-            1,
-            new Color(126, 91, 42, 255),
-        );
-        guideLabel.string = '点击瓶子释放阳光';
-    }
-
     private drawGardenGuideShortArrow(
         graphics: Graphics,
         startX: number,
@@ -10208,42 +10081,122 @@ export class HomeSceneRoot extends Component {
         const uy = dy / length;
         const px = -uy;
         const py = ux;
-        const shaftWidth = 3.2 * scale;
-        const headLength = 11 * scale;
-        const shaftEndX = endX - ux * headLength;
-        const shaftEndY = endY - uy * headLength;
+        const curveAmount = Math.min(18 * scale, length * 0.18);
+        const cp1X = startX + dx * 0.26 + px * curveAmount;
+        const cp1Y = startY + dy * 0.26 + py * curveAmount;
+        const cp2X = startX + dx * 0.72 + px * curveAmount * 0.52;
+        const cp2Y = startY + dy * 0.72 + py * curveAmount * 0.52;
 
-        graphics.fillColor = new Color(255, 255, 255, 248);
-        graphics.moveTo(startX + px * shaftWidth, startY + py * shaftWidth);
-        graphics.lineTo(startX - px * shaftWidth, startY - py * shaftWidth);
-        graphics.lineTo(shaftEndX - px * shaftWidth, shaftEndY - py * shaftWidth);
-        graphics.lineTo(shaftEndX + px * shaftWidth, shaftEndY + py * shaftWidth);
-        graphics.close();
-        graphics.fill();
+        graphics.strokeColor = new Color(255, 247, 236, 252);
+        graphics.lineWidth = Math.max(3.2, 4.4 * scale);
+        graphics.moveTo(startX, startY);
+        graphics.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, endX, endY);
+        graphics.stroke();
 
-        graphics.moveTo(endX, endY);
-        graphics.lineTo(
-            shaftEndX + px * (shaftWidth * 2.5),
-            shaftEndY + py * (shaftWidth * 2.5),
-        );
-        graphics.lineTo(
-            shaftEndX - px * (shaftWidth * 2.5),
-            shaftEndY - py * (shaftWidth * 2.5),
-        );
-        graphics.close();
-        graphics.fill();
-
-        graphics.strokeColor = new Color(131, 96, 44, 245);
+        graphics.strokeColor = new Color(188, 144, 88, 228);
         graphics.lineWidth = Math.max(1.15, 1.35 * scale);
-        graphics.moveTo(startX + px * shaftWidth, startY + py * shaftWidth);
-        graphics.lineTo(startX - px * shaftWidth, startY - py * shaftWidth);
-        graphics.lineTo(shaftEndX - px * shaftWidth, shaftEndY - py * shaftWidth);
-        graphics.lineTo(shaftEndX - px * (shaftWidth * 2.5), shaftEndY - py * (shaftWidth * 2.5));
-        graphics.lineTo(endX, endY);
-        graphics.lineTo(shaftEndX + px * (shaftWidth * 2.5), shaftEndY + py * (shaftWidth * 2.5));
-        graphics.lineTo(shaftEndX + px * shaftWidth, shaftEndY + py * shaftWidth);
+        graphics.moveTo(startX, startY);
+        graphics.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, endX, endY);
+        graphics.stroke();
+
+        const headLength = 8.5 * scale;
+        const headWidth = 4.6 * scale;
+        const baseX = endX - ux * headLength;
+        const baseY = endY - uy * headLength;
+        graphics.fillColor = new Color(255, 247, 236, 252);
+        graphics.moveTo(endX, endY);
+        graphics.quadraticCurveTo(baseX + px * headWidth * 0.22, baseY + py * headWidth * 0.9, baseX + px * headWidth, baseY + py * headWidth);
+        graphics.lineTo(baseX - px * headWidth, baseY - py * headWidth);
+        graphics.quadraticCurveTo(baseX - px * headWidth * 0.22, baseY - py * headWidth * 0.9, endX, endY);
+        graphics.close();
+        graphics.fill();
+
+        graphics.strokeColor = new Color(188, 144, 88, 228);
+        graphics.lineWidth = Math.max(1, 1.1 * scale);
+        graphics.moveTo(endX, endY);
+        graphics.quadraticCurveTo(baseX + px * headWidth * 0.22, baseY + py * headWidth * 0.9, baseX + px * headWidth, baseY + py * headWidth);
+        graphics.lineTo(baseX - px * headWidth, baseY - py * headWidth);
+        graphics.quadraticCurveTo(baseX - px * headWidth * 0.22, baseY - py * headWidth * 0.9, endX, endY);
         graphics.close();
         graphics.stroke();
+    }
+
+    private drawGardenSunBottleGuideHint(
+        graphics: Graphics,
+        size: { width: number; height: number },
+        layout: ReturnType<HomeSceneRoot['getGardenHeroPrototypeLayout']>,
+    ): void {
+        const label = this.gardenHeroRoot?.getChildByName('GardenSunBottleGuideHintLabel')?.getComponent(Label) ?? null;
+        if (!this.hasPendingGardenSunBottleGuide()) {
+            if (label) {
+                label.node.active = false;
+            }
+            return;
+        }
+
+        const { unit, bottleX, bottleY, bottleWidth, bottleHeight } = layout;
+        const bottleCenterX = bottleX + bottleWidth / 2;
+        const bottleCenterY = bottleY + bottleHeight / 2;
+        const pulse = (Math.sin(Date.now() / 250) + 1) * 0.5;
+        const ringRadius = Math.max(18 * unit, Math.min(bottleWidth, bottleHeight) * 0.34);
+        graphics.strokeColor = new Color(255, 223, 128, 246);
+        graphics.lineWidth = Math.max(2, 2.4 * unit);
+        graphics.circle(bottleCenterX, bottleCenterY, ringRadius + pulse * 4 * unit);
+        graphics.stroke();
+        graphics.strokeColor = new Color(255, 244, 204, 214);
+        graphics.lineWidth = Math.max(1, 1.25 * unit);
+        graphics.circle(bottleCenterX, bottleCenterY, Math.max(14 * unit, ringRadius - 6 * unit + pulse * 1.6 * unit));
+        graphics.stroke();
+
+        const bubbleWidth = Math.min(144 * unit, size.width - 36 * unit);
+        const bubbleHeight = 30 * unit;
+        const bubbleX = Math.max(
+            -size.width / 2 + 18 * unit,
+            Math.min(size.width / 2 - bubbleWidth - 18 * unit, bottleCenterX - bubbleWidth - 12 * unit),
+        );
+        const bubbleY = Math.min(size.height / 2 - bubbleHeight - 20 * unit, bottleCenterY + ringRadius + 8 * unit);
+        this.fillRoundRect(
+            graphics,
+            bubbleX,
+            bubbleY,
+            bubbleWidth,
+            bubbleHeight,
+            15 * unit,
+            new Color(255, 246, 236, 252),
+            new Color(235, 213, 176, 240),
+        );
+        graphics.fillColor = new Color(255, 232, 184, 255);
+        graphics.circle(bubbleX + 15 * unit, bubbleY + bubbleHeight / 2, 4.6 * unit);
+        graphics.fill();
+        this.drawGardenGuideShortArrow(
+            graphics,
+            bubbleX + bubbleWidth - 24 * unit,
+            bubbleY + 3 * unit,
+            bottleCenterX - ringRadius * 0.24,
+            bottleCenterY + ringRadius * 0.72,
+            Math.max(0.72, unit * 0.78),
+        );
+
+        const guideLabel = label ?? this.ensureRuntimeLabel(this.gardenHeroRoot!, 'GardenSunBottleGuideHintLabel');
+        guideLabel.node.active = true;
+        guideLabel.node.setSiblingIndex(996);
+        this.placeSimpleLabel(
+            guideLabel,
+            size.width,
+            size.height,
+            {
+                x: bubbleX + size.width / 2 + 24 * unit,
+                y: size.height / 2 - bubbleY - bubbleHeight + 2 * unit,
+                width: bubbleWidth - 34 * unit,
+                height: bubbleHeight - 4 * unit,
+            },
+            10.4 * unit,
+            13 * unit,
+            true,
+            1,
+            new Color(126, 91, 42, 255),
+        );
+        guideLabel.string = GARDEN_SUN_BOTTLE_GUIDE_TEXT;
     }
 
     private loadSpriteFrameAsset(
@@ -10359,21 +10312,21 @@ export class HomeSceneRoot extends Component {
             graphics.stroke();
         }
         if (offer.kind === 'flowerhouseSunshineContinue') {
-            this.drawMiniSunshineGlyph(graphics, heroCenterX, heroCenterY, 8.2 * layout.unit, Date.now() / 900);
+            drawResourceIcon(graphics, 'sunshine', heroCenterX, heroCenterY, 12.2 * layout.unit);
         } else if (offer.rewardCoins > 0) {
-            this.drawRewardCoinGlyph(graphics, heroCenterX, heroCenterY, 13 * layout.unit, 1);
+            drawResourceIcon(graphics, 'coins', heroCenterX, heroCenterY, 15.3 * layout.unit);
         } else {
-            this.drawStaminaGlyph(graphics, heroCenterX, heroCenterY, 1.76 * layout.unit);
+            drawResourceIcon(graphics, 'stamina', heroCenterX, heroCenterY, 13.6 * layout.unit);
         }
 
         if (compactRewardBoost) {
             const rewardGroupCenterX = layout.cardRect.x + layout.cardRect.width / 2 - size.width / 2;
-            const rewardIconCenterX = rewardGroupCenterX - 34 * layout.unit;
+            const rewardIconCenterX = rewardGroupCenterX + 5 * layout.unit;
             const rewardIconCenterY = size.height / 2 - layout.panelRect.y - layout.panelRect.height / 2 + 1 * layout.unit;
             if (offer.rewardCoins > 0) {
-                this.drawRewardCoinGlyph(graphics, rewardIconCenterX, rewardIconCenterY, 7.8 * layout.unit, 1);
+                drawResourceIcon(graphics, 'coins', rewardIconCenterX, rewardIconCenterY, 10.4 * layout.unit);
             } else {
-                this.drawMiniSunshineGlyph(graphics, rewardIconCenterX, rewardIconCenterY, 6.2 * layout.unit, Date.now() / 900);
+                drawResourceIcon(graphics, 'sunshine', rewardIconCenterX, rewardIconCenterY, 9.2 * layout.unit);
             }
         }
 
@@ -10398,6 +10351,86 @@ export class HomeSceneRoot extends Component {
             new Color(255, 255, 255, 28),
             new Color(0, 0, 0, 0),
         );
+    }
+
+    private drawDailyTaskRewardOverlay(graphics: Graphics, size: { width: number; height: number }): void {
+        const state = this.dailyTaskRewardOverlay;
+        if (!state) {
+            return;
+        }
+
+        const unit = Math.min(size.width / HOME_UI.prototypeViewportWidth, size.height / HOME_UI.prototypeViewportHeight);
+        const cardWidth = Math.min(size.width - 52 * unit, 328 * unit);
+        const cardHeight = Math.min(size.height - 140 * unit, 334 * unit);
+        const cardRect = {
+            x: (size.width - cardWidth) / 2,
+            y: (size.height - cardHeight) / 2 - 6 * unit,
+            width: cardWidth,
+            height: cardHeight,
+        };
+        graphics.fillColor = COLORS.overlay;
+        graphics.rect(-size.width / 2, -size.height / 2, size.width, size.height);
+        graphics.fill();
+        this.fillLayoutRect(graphics, size.width, size.height, cardRect, 28 * unit, COLORS.card, COLORS.border);
+
+        const summaryRect = {
+            x: cardRect.x + 22 * unit,
+            y: cardRect.y + 64 * unit,
+            width: cardWidth - 44 * unit,
+            height: 70 * unit,
+        };
+        this.fillLayoutRect(
+            graphics,
+            size.width,
+            size.height,
+            summaryRect,
+            20 * unit,
+            new Color(255, 247, 230, 255),
+            new Color(240, 220, 184, 220),
+        );
+        const rewardItems = [
+            { kind: 'sunshine' as const, label: '阳光', value: state.rewardSun },
+            { kind: 'coins' as const, label: '金币', value: state.rewardCoin },
+            { kind: 'stamina' as const, label: '体力', value: state.rewardStamina },
+        ].filter((item) => item.value > 0);
+        const itemWidth = (cardWidth - 64 * unit) / Math.max(1, rewardItems.length);
+        rewardItems.forEach((item, index) => {
+            const centerX = summaryRect.x - size.width / 2 + itemWidth * index + itemWidth / 2 + 10 * unit;
+            const centerY = size.height / 2 - summaryRect.y - 42 * unit;
+            drawResourceIcon(graphics, item.kind, centerX - 24 * unit, centerY, 7.8 * unit);
+        });
+
+        const listTop = cardRect.y + 188 * unit;
+        const rowHeight = 42 * unit;
+        const visibleTasks = state.tasks.slice(0, 3);
+        visibleTasks.forEach((task, index) => {
+            const rowRect = {
+                x: cardRect.x + 22 * unit,
+                y: listTop + rowHeight * index,
+                width: cardWidth - 44 * unit,
+                height: 34 * unit,
+            };
+            this.fillLayoutRect(
+                graphics,
+                size.width,
+                size.height,
+                rowRect,
+                14 * unit,
+                new Color(255, 252, 246, 250),
+                new Color(235, 224, 206, 210),
+            );
+            const checkCenterX = rowRect.x - size.width / 2 + 18 * unit;
+            const checkCenterY = size.height / 2 - rowRect.y - 17 * unit;
+            graphics.fillColor = new Color(139, 197, 118, 255);
+            graphics.circle(checkCenterX, checkCenterY, 5.4 * unit);
+            graphics.fill();
+            graphics.strokeColor = new Color(255, 255, 255, 245);
+            graphics.lineWidth = Math.max(1, 1.2 * unit);
+            graphics.moveTo(checkCenterX - 2.5 * unit, checkCenterY);
+            graphics.lineTo(checkCenterX - 0.5 * unit, checkCenterY + 2.5 * unit);
+            graphics.lineTo(checkCenterX + 3.5 * unit, checkCenterY - 3 * unit);
+            graphics.stroke();
+        });
     }
 
     private getStaminaRecoverOverlaySnapshot(): {
@@ -10632,7 +10665,7 @@ export class HomeSceneRoot extends Component {
         graphics.lineWidth = Math.max(1, 1.4 * layout.unit);
         graphics.circle(heroCenterX, heroCenterY, 23 * layout.unit);
         graphics.stroke();
-        this.drawStaminaGlyph(graphics, heroCenterX, heroCenterY, 1.76 * layout.unit);
+        drawResourceIcon(graphics, 'stamina', heroCenterX, heroCenterY, 13.6 * layout.unit);
 
         this.fillLayoutRect(
             graphics,
@@ -10681,7 +10714,7 @@ export class HomeSceneRoot extends Component {
         graphics.fillColor = new Color(255, 251, 235, 236);
         graphics.circle(previewCenterX, previewCenterY, 5.8 * layout.unit);
         graphics.fill();
-        this.drawStaminaGlyph(graphics, previewCenterX, previewCenterY, 0.56 * layout.unit);
+        drawResourceIcon(graphics, 'stamina', previewCenterX, previewCenterY, 4.4 * layout.unit);
 
         const buttonDisabled = this.staminaRecoverPending || !snapshot.actionEnabled;
         const buttonFill = buttonDisabled ? new Color(245, 234, 210, 255) : COLORS.primary;
@@ -14176,49 +14209,6 @@ export class HomeSceneRoot extends Component {
         this.drawHeaderCircleGlyph(graphics, key, x + size / 2, y + size / 2, scale);
     }
 
-    private drawStatIcon(graphics: Graphics, index: number, centerX: number, centerY: number): void {
-        if (index === 0) {
-            graphics.fillColor = new Color(244, 182, 77, 255);
-            graphics.moveTo(centerX, centerY + 10);
-            graphics.lineTo(centerX - 6, centerY - 2);
-            graphics.lineTo(centerX + 2, centerY - 2);
-            graphics.lineTo(centerX - 2, centerY - 14);
-            graphics.lineTo(centerX + 8, centerY + 0);
-            graphics.lineTo(centerX + 1, centerY + 0);
-            graphics.close();
-            graphics.fill();
-            return;
-        }
-
-        if (index === 1) {
-            graphics.fillColor = new Color(247, 186, 53, 255);
-            graphics.circle(centerX, centerY, 9);
-            graphics.fill();
-            graphics.strokeColor = new Color(217, 141, 48, 220);
-            graphics.lineWidth = 1;
-            graphics.circle(centerX, centerY, 8.4);
-            graphics.stroke();
-            return;
-        }
-
-        if (index === 2) {
-            graphics.fillColor = new Color(255, 223, 104, 255);
-            graphics.circle(centerX, centerY + 1, 9);
-            graphics.fill();
-            graphics.fillColor = new Color(165, 104, 47, 255);
-            graphics.circle(centerX, centerY + 1, 5);
-            graphics.fill();
-            return;
-        }
-
-        graphics.fillColor = new Color(250, 141, 163, 255);
-        graphics.moveTo(centerX, centerY - 7);
-        graphics.bezierCurveTo(centerX - 10, centerY - 16, centerX - 18, centerY - 2, centerX, centerY + 11);
-        graphics.bezierCurveTo(centerX + 18, centerY - 2, centerX + 10, centerY - 16, centerX, centerY - 7);
-        graphics.close();
-        graphics.fill();
-    }
-
     private drawHomeHeaderShortcutIcon(
         graphics: Graphics,
         key: 'codex' | 'leaderboard',
@@ -14227,33 +14217,49 @@ export class HomeSceneRoot extends Component {
         scale: number,
     ): void {
         if (key === 'codex') {
-            graphics.fillColor = new Color(255, 242, 198, 255);
-            graphics.moveTo(centerX, centerY + 10 * scale);
-            graphics.lineTo(centerX - 11 * scale, centerY + 1 * scale);
-            graphics.lineTo(centerX, centerY - 8 * scale);
-            graphics.lineTo(centerX + 11 * scale, centerY + 1 * scale);
-            graphics.close();
+            this.fillRoundRect(
+                graphics,
+                centerX - 11 * scale,
+                centerY - 11 * scale,
+                22 * scale,
+                22 * scale,
+                11 * scale,
+                new Color(255, 240, 194, 255),
+                new Color(234, 210, 164, 228),
+            );
+            graphics.fillColor = new Color(255, 252, 241, 255);
+            graphics.circle(centerX, centerY, 7.4 * scale);
             graphics.fill();
-            graphics.fillColor = new Color(255, 249, 234, 255);
-            graphics.roundRect(centerX - 8 * scale, centerY - 9 * scale, 16 * scale, 14 * scale, 4 * scale);
+            graphics.fillColor = new Color(214, 166, 88, 255);
+            graphics.circle(centerX, centerY, 1.1 * scale);
             graphics.fill();
-            graphics.strokeColor = new Color(197, 150, 58, 255);
-            graphics.lineWidth = Math.max(1, 1.4 * scale);
-            graphics.moveTo(centerX, centerY + 10 * scale);
-            graphics.lineTo(centerX - 11 * scale, centerY + 1 * scale);
-            graphics.lineTo(centerX, centerY - 8 * scale);
-            graphics.lineTo(centerX + 11 * scale, centerY + 1 * scale);
-            graphics.close();
-            graphics.stroke();
-            graphics.roundRect(centerX - 8 * scale, centerY - 9 * scale, 16 * scale, 14 * scale, 4 * scale);
-            graphics.stroke();
-            graphics.moveTo(centerX, centerY - 9 * scale);
-            graphics.lineTo(centerX, centerY - 1 * scale);
-            graphics.stroke();
             graphics.fillColor = new Color(138, 198, 112, 255);
-            graphics.ellipse(centerX - 2.4 * scale, centerY + 1 * scale, 2.2 * scale, 3.6 * scale);
+            graphics.ellipse(centerX - 2.2 * scale, centerY - 1.8 * scale, 2.1 * scale, 3.2 * scale);
             graphics.fill();
-            graphics.ellipse(centerX + 2.4 * scale, centerY + 1 * scale, 2.2 * scale, 3.6 * scale);
+            graphics.ellipse(centerX + 2.2 * scale, centerY - 1.8 * scale, 2.1 * scale, 3.2 * scale);
+            graphics.fill();
+            graphics.fillColor = new Color(241, 191, 76, 255);
+            graphics.circle(centerX, centerY + 0.6 * scale, 3.1 * scale);
+            graphics.fill();
+            graphics.fillColor = new Color(122, 80, 43, 255);
+            graphics.circle(centerX, centerY + 0.9 * scale, 1.55 * scale);
+            graphics.fill();
+            graphics.strokeColor = new Color(142, 97, 52, 210);
+            graphics.lineWidth = Math.max(1, 1.1 * scale);
+            graphics.arc(centerX, centerY + 0.8 * scale, 2.3 * scale, Math.PI * 0.18, Math.PI * 0.82, false);
+            graphics.stroke();
+            graphics.strokeColor = new Color(118, 171, 96, 255);
+            graphics.lineWidth = Math.max(1, 1.15 * scale);
+            graphics.moveTo(centerX, centerY - 2.2 * scale);
+            graphics.lineTo(centerX, centerY - 6.1 * scale);
+            graphics.stroke();
+            graphics.moveTo(centerX, centerY - 4.2 * scale);
+            graphics.lineTo(centerX - 2.6 * scale, centerY - 5.7 * scale);
+            graphics.moveTo(centerX, centerY - 4.2 * scale);
+            graphics.lineTo(centerX + 2.6 * scale, centerY - 5.7 * scale);
+            graphics.stroke();
+            graphics.fillColor = new Color(153, 206, 124, 255);
+            graphics.circle(centerX, centerY - 6.7 * scale, 1.5 * scale);
             graphics.fill();
             return;
         }
@@ -14301,60 +14307,8 @@ export class HomeSceneRoot extends Component {
         graphics.fill();
     }
 
-    private drawHomeStatIcon(graphics: Graphics, index: number, centerX: number, centerY: number, scale: number): void {
-        if (index === 0) {
-            this.drawStaminaGlyph(graphics, centerX, centerY, scale);
-            return;
-        }
-
-        if (index === 1) {
-            graphics.fillColor = new Color(255, 201, 58, 255);
-            graphics.circle(centerX, centerY, 6 * scale);
-            graphics.fill();
-            graphics.strokeColor = new Color(221, 161, 20, 255);
-            graphics.lineWidth = Math.max(1, 1.2 * scale);
-            graphics.circle(centerX, centerY, 6 * scale);
-            graphics.stroke();
-            return;
-        }
-
-        if (index === 2) {
-            graphics.fillColor = new Color(255, 223, 104, 255);
-            graphics.circle(centerX, centerY, 6 * scale);
-            graphics.fill();
-            graphics.fillColor = new Color(165, 104, 47, 255);
-            graphics.circle(centerX, centerY, 3 * scale);
-            graphics.fill();
-            return;
-        }
-
-        graphics.fillColor = new Color(232, 102, 102, 255);
-        graphics.moveTo(centerX, centerY + 7 * scale);
-        graphics.bezierCurveTo(centerX - 10 * scale, centerY + 16 * scale, centerX - 18 * scale, centerY + 2 * scale, centerX, centerY - 11 * scale);
-        graphics.bezierCurveTo(centerX + 18 * scale, centerY + 2 * scale, centerX + 10 * scale, centerY + 16 * scale, centerX, centerY + 7 * scale);
-        graphics.close();
-        graphics.fill();
-    }
-
-    private drawStaminaGlyph(graphics: Graphics, centerX: number, centerY: number, scale: number): void {
-        graphics.fillColor = new Color(255, 216, 78, 255);
-        graphics.strokeColor = new Color(223, 165, 42, 255);
-        graphics.lineWidth = Math.max(1, 1.2 * scale);
-        graphics.moveTo(centerX + 2 * scale, centerY + 10 * scale);
-        graphics.lineTo(centerX - 7 * scale, centerY - 1 * scale);
-        graphics.lineTo(centerX - 1 * scale, centerY - 1 * scale);
-        graphics.lineTo(centerX - 4 * scale, centerY - 10 * scale);
-        graphics.lineTo(centerX + 7 * scale, centerY + 2 * scale);
-        graphics.lineTo(centerX + 1 * scale, centerY + 2 * scale);
-        graphics.close();
-        graphics.fill();
-        graphics.stroke();
-        graphics.fillColor = new Color(255, 255, 255, 166);
-        graphics.moveTo(centerX, centerY + 7 * scale);
-        graphics.lineTo(centerX - 4 * scale, centerY + 1 * scale);
-        graphics.lineTo(centerX - 1 * scale, centerY + 1 * scale);
-        graphics.close();
-        graphics.fill();
+    private drawHomeStatIcon(graphics: Graphics, kind: ResourceIconKind, centerX: number, centerY: number, scale: number): void {
+        drawResourceIcon(graphics, kind, centerX, centerY, 8.2 * scale);
     }
 
     private drawHomeActionButton(
@@ -14492,9 +14446,6 @@ export class HomeSceneRoot extends Component {
 
     private handleHeaderAction(actionKey: HeaderActionKey): void {
         const isNavigationAction = actionKey === 'home' || actionKey === 'codex' || actionKey === 'back' || actionKey === 'garden' || actionKey === 'replay';
-        if (!isNavigationAction && this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (isNavigationAction) {
             this.clearPendingGardenSunBottleGuide();
         }
@@ -14555,9 +14506,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private handleCurrencyTap(event?: EventTouch): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (this.currencyRoot && event) {
             const statTarget =
                 this.homeStatActionRects.length > 0
@@ -14636,7 +14584,6 @@ export class HomeSceneRoot extends Component {
             }
             if (this.hasPendingGardenSunBottleGuide()) {
                 this.syncGardenSunBottleGuide(true);
-                return;
             }
             if (this.gardenHeroRoot && this.gardenHeroArtworkRect && this.isNodeRectHit(this.gardenHeroRoot, event, this.gardenHeroArtworkRect)) {
                 this.openShowcasePage('garden', 'complete');
@@ -14739,9 +14686,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private handleTabsTap(event: EventTouch): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (!this.chapterTabsRoot) {
             return;
         }
@@ -14824,9 +14768,6 @@ export class HomeSceneRoot extends Component {
         }
 
         this.stopEventBubble(event);
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (targetKey === 'codex') {
             this.openCodexEntryPage();
             return;
@@ -14843,9 +14784,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private handleLevelRailTap(event?: EventTouch): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (this.runtime?.currentPage === 'home') {
             this.openPage('garden');
             return;
@@ -14966,9 +14904,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private handleRewardTap(event?: EventTouch): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (this.runtime?.currentPage === 'garden') {
             return;
         }
@@ -15019,11 +14954,26 @@ export class HomeSceneRoot extends Component {
         const progress = normalizeProgressionState(getProgressionState());
         const summary = buildDailyTaskSummary(progress);
         if (summary.claimableReward.count > 0) {
+            const claimedTasks = DAILY_TASK_DEFINITIONS.filter(
+                (task) => !progress.dailyTasks.claimed[task.id] && progress.dailyTasks.progress[task.id] >= task.target,
+            ).map((task) => ({
+                id: task.id,
+                title: task.title,
+                progress: progress.dailyTasks.progress[task.id] ?? 0,
+                target: task.target,
+            }));
             const next = claimDailyTaskRewards(progress);
             setProgressionState(next);
+            this.trackResourceBalanceSnapshot(next, this.runtime?.currentPage ?? 'home', 'daily_task_claim');
             const reward = summary.claimableReward;
+            this.dailyTaskRewardOverlay = {
+                rewardSun: reward.rewardSun,
+                rewardCoin: reward.rewardCoin,
+                rewardStamina: reward.rewardStamina,
+                tasks: claimedTasks,
+            };
             this.refreshHome();
-            this.showOverlay('reward', `\u9886\u53d6\u6210\u529f\n+\u9633\u5149 ${reward.rewardSun}\n+\u91d1\u5e01 ${reward.rewardCoin}  +\u4f53\u529b ${reward.rewardStamina}`);
+            this.showOverlay('dailyTaskReward', '');
             return;
         }
 
@@ -15031,9 +14981,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private handleHintTap(event?: EventTouch): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         const progress = normalizeProgressionState(getProgressionState());
         if (this.runtime?.currentPage === 'home') {
             return;
@@ -15163,9 +15110,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private handlePrimaryActionTap(): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         if (this.runtime?.currentPage === 'garden') {
             const progress = normalizeProgressionState(getProgressionState());
             const gardenPage = this.runtime.gardenPage;
@@ -15233,15 +15177,6 @@ export class HomeSceneRoot extends Component {
 
     private handleOverlayTap(event: EventTouch): void {
         if (this.overlayKind === 'none') {
-            return;
-        }
-        if (this.overlayKind === 'gardenGuideToast') {
-            this.stopEventBubble(event);
-            if (this.gardenHeroRoot && this.gardenSunBottleRect && this.isNodeRectHitAnyCandidate(this.gardenHeroRoot, event, this.gardenSunBottleRect)) {
-                this.handleGardenSunBottleTap();
-            } else {
-                this.syncGardenSunBottleGuide(true);
-            }
             return;
         }
         if (this.overlayKind === 'codexGardenExpanded' && this.overlayRoot) {
@@ -15355,13 +15290,16 @@ export class HomeSceneRoot extends Component {
             this.showOverlay('commercial', '\u5e7f\u544a\u672a\u770b\u5b8c\n\u672a\u83b7\u5f97\u5956\u52b1');
             return;
         }
+        this.bumpFlowerhouseVisitAdClaim(offer);
 
         if (offer.kind === 'flowerhouseSunshineContinue') {
             const latest = normalizeProgressionState(getProgressionState());
-            setProgressionState({
+            const nextProgress = {
                 ...latest,
                 totalSunshine: Math.max(0, latest.totalSunshine + offer.rewardSunshine),
-            });
+            };
+            setProgressionState(nextProgress);
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_sunshine_continue_claim');
             trackPlatformEvent('flowerhouse_sunshine_continue_claim', {
                 source: adResult.source,
                 rewardSunshine: offer.rewardSunshine,
@@ -15381,11 +15319,13 @@ export class HomeSceneRoot extends Component {
             const latest = normalizeProgressionState(getProgressionState());
             const nextStamina = Math.min(latest.maxStamina, latest.stamina + offer.rewardStamina);
             const grantedStamina = Math.max(0, nextStamina - latest.stamina);
-            setProgressionState({
+            const nextProgress = {
                 ...latest,
                 stamina: nextStamina,
                 coins: Math.max(0, latest.coins + offer.rewardCoins),
-            });
+            };
+            setProgressionState(nextProgress);
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_reward_double_claim');
             trackPlatformEvent('flowerhouse_reward_double_claim', {
                 source: adResult.source,
                 rewardStamina: grantedStamina,
@@ -15408,6 +15348,7 @@ export class HomeSceneRoot extends Component {
                 totalSunshine: Math.max(0, claimed.totalSunshine + offer.rewardSunshine),
             };
             setProgressionState(nextProgress);
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_daily_first_claim');
             trackPlatformEvent('flowerhouse_daily_first_claim', {
                 source: adResult.source,
                 rewardStamina: grantedStamina,
@@ -15578,6 +15519,10 @@ export class HomeSceneRoot extends Component {
             stamina: nextStamina,
         };
         setProgressionState(recoveredProgress);
+        this.trackResourceBalanceSnapshot(recoveredProgress, this.runtime?.currentPage ?? 'home', 'stamina_recover_claim', {
+            intent_source: intent.source,
+            reward_stamina: recovered,
+        });
 
         if (intent.source === 'resource') {
             clearPendingStaminaRecoverIntent();
@@ -15760,6 +15705,19 @@ export class HomeSceneRoot extends Component {
                 currentPage: 'codex',
                 codexTab: 'garden',
             });
+            this.trackResourceBalanceSnapshot(
+                {
+                    ...result.nextProgress,
+                    currentPage: 'codex',
+                    codexTab: 'garden',
+                },
+                'codex',
+                'theme_series_reward_claim',
+                {
+                    reward_stamina: result.rewardStamina,
+                    reward_coins: result.rewardCoins,
+                },
+            );
             this.refreshHome();
             this.showOverlay('reward', `系列收集奖励\n${result.seriesName}\n+体力 ${result.rewardStamina}  +金币 ${result.rewardCoins}`);
             return;
@@ -15859,7 +15817,7 @@ export class HomeSceneRoot extends Component {
                     kind: 'flowerhouseSunshineContinue',
                     placementId: 'flowerhouse-sunshine-continue',
                     chipText: '',
-                    titleText: '\u89c2\u770b\u89c6\u9891\uff0c\u5956\u52b1\u00d73',
+                    titleText: '红运当头，马上暴富',
                     subtitleText: '',
                     valueText: this.buildCommercialOfferRewardText({
                         kind: 'flowerhouseSunshineContinue',
@@ -15918,6 +15876,7 @@ export class HomeSceneRoot extends Component {
             const nextGarden = buildGardenPageSummary(next);
             const completedNow = !previousCompleted && nextGarden.litNodeCount >= nextGarden.totalNodeCount;
             const reward = unlockResult.reward;
+            this.recordFlowerhouseLightTelemetry(nextNode.cost, previousStamina, next, reward);
             trackAnalyticsEvent('flowerhouse_light_node', {
                 theme_id: nextGarden.themeId,
                 card_id: currentThemeCardId,
@@ -15949,7 +15908,7 @@ export class HomeSceneRoot extends Component {
                         kind: 'flowerhouseRewardDouble',
                         placementId: 'flowerhouse-reward-double',
                         chipText: '',
-                        titleText: '\u89c2\u770b\u89c6\u9891\uff0c\u5956\u52b1\u00d73',
+                        titleText: '红运当头，马上暴富',
                         subtitleText: '',
                         valueText: this.buildCommercialOfferRewardText({
                             kind: 'flowerhouseRewardDouble',
@@ -16012,6 +15971,15 @@ export class HomeSceneRoot extends Component {
                 currentPage: 'challenge',
                 codexTab: 'garden',
             });
+            this.trackResourceBalanceSnapshot(
+                {
+                    ...reward.nextProgress,
+                    currentPage: 'challenge',
+                    codexTab: 'garden',
+                },
+                'challenge',
+                'challenge_chest_claim',
+            );
             this.refreshHome();
             this.showOverlay('reward', `\u8bd5\u70bc\u5956\u52b1\n${reward.reward.label}\n\u5df2\u53ef\u56de\u82b1\u623f\u4f7f\u7528`);
             return;
@@ -16032,6 +16000,7 @@ export class HomeSceneRoot extends Component {
         if (pouch.status === 'activatable') {
             const next = activateSeedPouch(progress, pouch.chestId);
             setProgressionState(next);
+            this.trackResourceBalanceSnapshot(next, 'codex', 'seed_pouch_activate');
             this.refreshHome();
             this.showOverlay('reward', `${pouch.title}\n\u5df2\u5f00\u59cb\u89e3\u9501\n${pouch.rewardLabel}`);
             return;
@@ -16041,6 +16010,7 @@ export class HomeSceneRoot extends Component {
             const reward = claimChallengeChestReward(progress, pouch.groupId, pouch.chestId);
             if (reward) {
                 setProgressionState(reward.nextProgress);
+                this.trackResourceBalanceSnapshot(reward.nextProgress, 'codex', 'challenge_chest_claim');
                 this.refreshHome();
                 this.showOverlay('reward', `\u5f00\u542f\u6210\u529f\n${reward.reward.label}\n\u53ef\u5728\u82b1\u79cd\u9875\u67e5\u770b`);
                 return;
@@ -16173,9 +16143,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private openCodexEntryPage(): void {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         const progress = normalizeProgressionState(getProgressionState());
         setProgressionState({
             ...progress,
@@ -16186,9 +16153,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private async refreshLeaderboardPage(): Promise<void> {
-        if (this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         this.leaderboardRefreshCount += 1;
         this.leaderboardLastRefreshAt = Date.now();
         await this.syncLeaderboardSnapshot();
@@ -16205,9 +16169,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private openPage(page: HomePageMode): void {
-        if (page !== 'garden' && this.blockPendingGardenSunBottleGuide()) {
-            return;
-        }
         const progress = normalizeProgressionState(getProgressionState());
         const nextPage = this.resolveHomePageMode(page as AppPage);
         let nextProgress: ReturnType<typeof normalizeProgressionState> = {
@@ -16264,6 +16225,9 @@ export class HomeSceneRoot extends Component {
         if (kind !== 'codexGardenExpanded') {
             this.clearCodexGardenExpandedState();
         }
+        if (kind !== 'dailyTaskReward') {
+            this.dailyTaskRewardOverlay = null;
+        }
         this.overlayKind = kind;
         this.overlayText = text;
         this.syncOverlay();
@@ -16289,14 +16253,10 @@ export class HomeSceneRoot extends Component {
         const canvasWidth = canvasTransform?.contentSize.width ?? 720;
         const canvasHeight = canvasTransform?.contentSize.height ?? 1280;
         const toastScale = Math.min(canvasWidth / HOME_UI.prototypeViewportWidth, canvasHeight / HOME_UI.prototypeViewportHeight);
-        const isGardenGuideToast = this.overlayKind === 'gardenGuideToast';
-        const toastWidth = Math.min(canvasWidth - 104 * toastScale, (isGardenGuideToast ? 182 : 168) * toastScale);
-        const toastHeight = (isGardenGuideToast ? 38 : 30) * toastScale;
+        const toastWidth = Math.min(canvasWidth - 104 * toastScale, 168 * toastScale);
+        const toastHeight = 30 * toastScale;
         const toastGap = 12 * toastScale;
         this.overlayRoot.active = this.overlayKind !== 'none';
-        if (isGardenGuideToast) {
-            this.setNodeRect(this.overlayRoot, 0, 0, canvasWidth, canvasHeight);
-        } else
         if (this.isGardenAnchoredOverlay(this.overlayKind)) {
             const toastNode = this.gardenToastAnchorNode ?? this.gardenHeroRoot;
             const anchorRect = this.gardenToastAnchorRect ?? this.gardenSunBottleRect;
@@ -16337,8 +16297,15 @@ export class HomeSceneRoot extends Component {
             'OverlayStaminaAfter',
             'OverlayStaminaMeterTitle',
             'OverlayStaminaValue',
+            'OverlayRewardMultiplierLabel',
             'OverlayStaminaAction',
             'OverlayStaminaGardenAction',
+            'OverlayDailyRewardTitle',
+            'OverlayDailyRewardSun',
+            'OverlayDailyRewardCoin',
+            'OverlayDailyRewardStamina',
+            'OverlayDailyTaskSection',
+            ...Array.from({ length: 3 }, (_, index) => [`OverlayDailyTaskTitle${index}`, `OverlayDailyTaskProgress${index}`]).flat(),
         ];
         staminaRecoverLabels.forEach((name) => {
             const label = this.overlayRoot?.getChildByName(name)?.getComponent(Label) ?? null;
@@ -16369,10 +16336,6 @@ export class HomeSceneRoot extends Component {
                 label.node.active = false;
             }
         });
-        const gardenGuideLabel = this.overlayRoot?.getChildByName('GardenGuideArrowLabel')?.getComponent(Label) ?? null;
-        if (gardenGuideLabel) {
-            gardenGuideLabel.node.active = false;
-        }
         if (this.overlayKind === 'codexGardenExpanded') {
             const layout = this.getCodexGardenExpandedOverlayLayout({ width: canvasWidth, height: canvasHeight });
             const entries = this.getCodexGardenExpandedEntries();
@@ -16489,14 +16452,26 @@ export class HomeSceneRoot extends Component {
                 title.string = offer.titleText;
                 subtitle.node.active = false;
                 value.node.active = true;
+                const multiplier = this.ensureRuntimeLabel(this.overlayRoot, 'OverlayRewardMultiplierLabel');
+                multiplier.node.active = true;
+                const groupX = layout.cardRect.x + layout.cardRect.width / 2 - 55 * layout.unit;
+                const groupY = layout.panelRect.y + layout.panelRect.height / 2 - 12 * layout.unit;
                 const valueRect: RectLayout = {
-                    x: layout.cardRect.x + layout.cardRect.width / 2 - 18 * layout.unit,
-                    y: layout.panelRect.y + layout.panelRect.height / 2 - 12 * layout.unit,
-                    width: 118 * layout.unit,
+                    x: groupX,
+                    y: groupY,
+                    width: 48 * layout.unit,
                     height: 24 * layout.unit,
                 };
-                this.placeSimpleLabel(value, canvasWidth, canvasHeight, valueRect, 14.4 * layout.unit, 19 * layout.unit, true, 0, new Color(154, 112, 37, 255));
-                value.string = `${offer.rewardCoins > 0 ? '\u91d1\u5e01' : '\u9633\u5149'} \u00d73`;
+                const multiplierRect: RectLayout = {
+                    x: groupX + 80 * layout.unit,
+                    y: groupY,
+                    width: 34 * layout.unit,
+                    height: 24 * layout.unit,
+                };
+                this.placeSimpleLabel(value, canvasWidth, canvasHeight, valueRect, 14.4 * layout.unit, 19 * layout.unit, true, 2, new Color(154, 112, 37, 255));
+                value.string = offer.rewardCoins > 0 ? '\u91d1\u5e01' : '\u9633\u5149';
+                this.placeSimpleLabel(multiplier, canvasWidth, canvasHeight, multiplierRect, 14.4 * layout.unit, 19 * layout.unit, true, 0, new Color(154, 112, 37, 255));
+                multiplier.string = '\u00d73';
             } else if (offer.kind === 'flowerhouseDailyFirst') {
                 const inlineTitleRect: RectLayout = {
                     x: layout.panelRect.x + 18 * layout.unit,
@@ -16550,6 +16525,92 @@ export class HomeSceneRoot extends Component {
                     this.statusLabel.string = offer.hintText;
                     this.placeSimpleLabel(this.statusLabel, canvasWidth, canvasHeight, layout.hintRect, 10.4 * layout.unit, 14 * layout.unit, false, 1, COLORS.subText);
                 }
+            }
+            return;
+        }
+        if (this.overlayKind === 'dailyTaskReward') {
+            const state = this.dailyTaskRewardOverlay;
+            if (!state) {
+                return;
+            }
+            const unit = Math.min(canvasWidth / HOME_UI.prototypeViewportWidth, canvasHeight / HOME_UI.prototypeViewportHeight);
+            const cardWidth = Math.min(canvasWidth - 52 * unit, 328 * unit);
+            const cardHeight = Math.min(canvasHeight - 140 * unit, 334 * unit);
+            const cardX = (canvasWidth - cardWidth) / 2;
+            const cardY = (canvasHeight - cardHeight) / 2 - 6 * unit;
+            const title = this.ensureRuntimeLabel(this.overlayRoot, 'OverlayDailyRewardTitle');
+            title.node.active = true;
+            this.placeSimpleLabel(title, canvasWidth, canvasHeight, { x: cardX + 24 * unit, y: cardY + 28 * unit, width: cardWidth - 48 * unit, height: 28 * unit }, 20 * unit, 26 * unit, true, 1, COLORS.text);
+            title.string = '领取成功';
+
+            const summaryY = cardY + 64 * unit;
+            const rewardItems = [
+                { key: 'Sun', kind: 'sunshine' as const, label: '阳光', value: state.rewardSun },
+                { key: 'Coin', kind: 'coins' as const, label: '金币', value: state.rewardCoin },
+                { key: 'Stamina', kind: 'stamina' as const, label: '体力', value: state.rewardStamina },
+            ].filter((item) => item.value > 0);
+            const itemWidth = (cardWidth - 64 * unit) / Math.max(1, rewardItems.length);
+            rewardItems.forEach((item, index) => {
+                const label = this.ensureRuntimeLabel(this.overlayRoot!, `OverlayDailyReward${item.key}`);
+                label.node.active = true;
+                this.placeSimpleLabel(
+                    label,
+                    canvasWidth,
+                    canvasHeight,
+                    {
+                        x: cardX + 32 * unit + itemWidth * index + 34 * unit,
+                        y: summaryY + 21 * unit,
+                        width: itemWidth - 34 * unit,
+                        height: 28 * unit,
+                    },
+                    13.2 * unit,
+                    17 * unit,
+                    true,
+                    0,
+                    new Color(120, 92, 56, 255),
+                );
+                label.string = `${item.label} +${item.value}`;
+            });
+
+            const section = this.ensureRuntimeLabel(this.overlayRoot, 'OverlayDailyTaskSection');
+            section.node.active = true;
+            this.placeSimpleLabel(section, canvasWidth, canvasHeight, { x: cardX + 24 * unit, y: cardY + 156 * unit, width: cardWidth - 48 * unit, height: 22 * unit }, 14 * unit, 18 * unit, true, 0, COLORS.text);
+            section.string = '完成任务';
+
+            const listTop = cardY + 188 * unit;
+            const rowHeight = 42 * unit;
+            state.tasks.slice(0, 3).forEach((task, index) => {
+                const titleLabel = this.ensureRuntimeLabel(this.overlayRoot!, `OverlayDailyTaskTitle${index}`);
+                titleLabel.node.active = true;
+                this.placeSimpleLabel(
+                    titleLabel,
+                    canvasWidth,
+                    canvasHeight,
+                    { x: cardX + 48 * unit, y: listTop + rowHeight * index + 8 * unit, width: cardWidth - 132 * unit, height: 18 * unit },
+                    12.6 * unit,
+                    16 * unit,
+                    true,
+                    0,
+                    COLORS.text,
+                );
+                titleLabel.string = task.title;
+                const progressLabel = this.ensureRuntimeLabel(this.overlayRoot!, `OverlayDailyTaskProgress${index}`);
+                progressLabel.node.active = true;
+                this.placeSimpleLabel(
+                    progressLabel,
+                    canvasWidth,
+                    canvasHeight,
+                    { x: cardX + cardWidth - 76 * unit, y: listTop + rowHeight * index + 8 * unit, width: 48 * unit, height: 18 * unit },
+                    11.2 * unit,
+                    15 * unit,
+                    true,
+                    2,
+                    CARD_TEXT_MUTED,
+                );
+                progressLabel.string = `${Math.min(task.progress, task.target)}/${task.target}`;
+            });
+            if (this.statusLabel) {
+                this.statusLabel.node.active = false;
             }
             return;
         }
@@ -16614,15 +16675,15 @@ export class HomeSceneRoot extends Component {
                 this.placeSimpleLabel(
                     this.statusLabel,
                     toastWidth,
-                    toastHeight + 6 * toastScale,
-                    {
-                        x: 24 * toastScale,
-                        y: isGardenGuideToast ? 3 * toastScale : 5 * toastScale,
-                        width: toastWidth - 30 * toastScale,
-                        height: toastHeight - (isGardenGuideToast ? 1 : 5) * toastScale,
-                    },
-                    isGardenGuideToast ? 11 * toastScale : 10 * toastScale,
-                    isGardenGuideToast ? 15 * toastScale : 14 * toastScale,
+                        toastHeight + 6 * toastScale,
+                        {
+                            x: 24 * toastScale,
+                            y: 5 * toastScale,
+                            width: toastWidth - 30 * toastScale,
+                            height: toastHeight - 5 * toastScale,
+                        },
+                    10 * toastScale,
+                    14 * toastScale,
                     true,
                     0,
                     new Color(255, 248, 223, 255),
@@ -16669,6 +16730,9 @@ export class HomeSceneRoot extends Component {
         if (this.overlayKind === 'codexGardenExpanded') {
             this.clearCodexGardenExpandedState();
         }
+        if (this.overlayKind === 'dailyTaskReward') {
+            this.dailyTaskRewardOverlay = null;
+        }
         this.overlayKind = 'none';
         this.overlayText = '';
         this.syncOverlay();
@@ -16688,20 +16752,158 @@ export class HomeSceneRoot extends Component {
     }
 
     private isGardenAnchoredOverlay(kind: OverlayKind): boolean {
-        return kind === 'gardenToast' || kind === 'gardenGuideToast';
+        return kind === 'gardenToast';
     }
 
-    private clearGardenGuideOverlay(): void {
-        if (this.overlayKind !== 'gardenGuideToast') {
+    private syncFlowerhouseVisitTelemetry(previousRuntime: HomeRuntimeData | null, nextRuntime: HomeRuntimeData | null): void {
+        const previousPage = previousRuntime?.currentPage ?? null;
+        const nextPage = nextRuntime?.currentPage ?? null;
+        if (previousPage === nextPage) {
             return;
         }
-        this.clearOverlayTimer();
-        this.clearGardenToastAnchor();
-        this.overlayKind = 'none';
-        this.overlayText = '';
-        this.syncOverlay();
-        this.syncDebugState();
-        this.renderDecorations();
+        if (previousPage === 'garden') {
+            this.flushFlowerhouseVisitTelemetry(nextPage === null ? 'home_destroy' : `page_change:${nextPage}`);
+        }
+        if (nextPage === 'garden' && nextRuntime) {
+            this.beginFlowerhouseVisitTelemetry(nextRuntime, previousPage);
+        }
+    }
+
+    private beginFlowerhouseVisitTelemetry(runtime: HomeRuntimeData, previousPage: HomePageMode | null): void {
+        const progress = normalizeProgressionState(getProgressionState());
+        this.flowerhouseVisitTelemetry = {
+            enteredAt: Date.now(),
+            source: this.resolveFlowerhouseVisitSource(previousPage),
+            themeId: runtime.gardenPage.themeId,
+            cardId: runtime.gardenPage.displayThemeCardId ?? runtime.gardenPage.themeCardId,
+            startSunshine: progress.totalSunshine,
+            startStamina: progress.stamina,
+            startCoins: progress.coins,
+            lightCount: 0,
+            sunshineSpent: 0,
+            staminaReward: 0,
+            coinsReward: 0,
+            adShowCount: 0,
+            adClaimCount: 0,
+        };
+    }
+
+    private flushFlowerhouseVisitTelemetry(reason: string): void {
+        const visit = this.flowerhouseVisitTelemetry;
+        this.flowerhouseVisitTelemetry = null;
+        if (!visit) {
+            return;
+        }
+        const progress = normalizeProgressionState(getProgressionState());
+        trackAnalyticsEvent('flowerhouse_visit_summary', {
+            visit_source: visit.source,
+            leave_reason: reason,
+            theme_id: visit.themeId,
+            card_id: visit.cardId,
+            duration_ms: Math.max(0, Date.now() - visit.enteredAt),
+            light_count: visit.lightCount,
+            sunshine_spent: visit.sunshineSpent,
+            stamina_reward: visit.staminaReward,
+            coins_reward: visit.coinsReward,
+            ad_show_count: visit.adShowCount,
+            ad_claim_count: visit.adClaimCount,
+            sunshine_before: visit.startSunshine,
+            sunshine_after: progress.totalSunshine,
+            stamina_before: visit.startStamina,
+            stamina_after: progress.stamina,
+            coins_before: visit.startCoins,
+            coins_after: progress.coins,
+        });
+    }
+
+    private resolveFlowerhouseVisitSource(previousPage: HomePageMode | null): string {
+        const pendingIntent = getPendingStaminaRecoverIntent();
+        if (pendingIntent?.source === 'resource') {
+            return 'stamina_recover_resource';
+        }
+        if (pendingIntent?.source === 'start-level') {
+            return 'stamina_recover_start_level';
+        }
+        if (pendingIntent?.source === 'next-level') {
+            return 'stamina_recover_next_level';
+        }
+        if (previousPage === 'home') {
+            return 'home_entry';
+        }
+        if (previousPage === 'codex') {
+            return 'codex_entry';
+        }
+        if (previousPage === 'showcase') {
+            return 'showcase_entry';
+        }
+        if (previousPage === 'challenge') {
+            return 'challenge_entry';
+        }
+        if (previousPage === 'inventory') {
+            return 'inventory_entry';
+        }
+        return 'direct_entry';
+    }
+
+    private recordFlowerhouseLightTelemetry(
+        nodeCost: number,
+        previousStamina: number,
+        nextProgress: ReturnType<typeof normalizeProgressionState>,
+        reward: { stamina: number; coins: number } | null,
+    ): void {
+        const visit = this.flowerhouseVisitTelemetry;
+        if (visit) {
+            visit.lightCount += 1;
+            visit.sunshineSpent += Math.max(0, nodeCost);
+            visit.staminaReward += Math.max(0, reward?.stamina ?? 0);
+            visit.coinsReward += Math.max(0, reward?.coins ?? 0);
+        }
+        this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_light_node', {
+            sunshine_spent: nodeCost,
+            stamina_before: previousStamina,
+            stamina_reward: reward?.stamina ?? 0,
+            coins_reward: reward?.coins ?? 0,
+        });
+    }
+
+    private bumpFlowerhouseVisitAdShow(offer: CommercialOfferState): void {
+        if (!this.flowerhouseVisitTelemetry || !this.isFlowerhouseOffer(offer)) {
+            return;
+        }
+        this.flowerhouseVisitTelemetry.adShowCount += 1;
+    }
+
+    private bumpFlowerhouseVisitAdClaim(offer: CommercialOfferState): void {
+        if (!this.flowerhouseVisitTelemetry || !this.isFlowerhouseOffer(offer)) {
+            return;
+        }
+        this.flowerhouseVisitTelemetry.adClaimCount += 1;
+    }
+
+    private isFlowerhouseOffer(offer: CommercialOfferState): boolean {
+        return (
+            offer.kind === 'flowerhouseSunshineContinue' ||
+            offer.kind === 'flowerhouseRewardDouble' ||
+            offer.kind === 'flowerhouseDailyFirst'
+        );
+    }
+
+    private trackResourceBalanceSnapshot(
+        progress: ReturnType<typeof normalizeProgressionState>,
+        sourceScene: string,
+        sourceAction: string,
+        extra: Record<string, string | number | boolean | null | undefined> = {},
+    ): void {
+        trackAnalyticsEvent('resource_balance_snapshot', {
+            source_scene: sourceScene,
+            source_action: sourceAction,
+            stamina: progress.stamina,
+            max_stamina: progress.maxStamina,
+            coins: progress.coins,
+            sunshine: progress.totalSunshine,
+            level_index: progress.levelIndex,
+            ...extra,
+        });
     }
 
     private trackHomePageView(previousRuntime: HomeRuntimeData | null): void {
@@ -16737,39 +16939,24 @@ export class HomeSceneRoot extends Component {
         patchProgressionState({
             gardenSunBottleGuidePending: false,
         });
-        if (this.overlayKind === 'gardenGuideToast') {
-            this.dismissOverlay();
-        }
+        this.renderDecorations();
     }
 
     private syncGardenSunBottleGuide(force = false): boolean {
         if (!this.hasPendingGardenSunBottleGuide() || !this.gardenSunBottleRect) {
             return false;
         }
-        this.setGardenToastAnchor(this.gardenHeroRoot, this.gardenSunBottleRect);
-        if (!force && this.overlayKind === 'gardenGuideToast' && this.overlayText === GARDEN_SUN_BOTTLE_GUIDE_TEXT) {
-            return true;
+        if (force) {
+            this.renderDecorations();
         }
-        this.showOverlay('gardenGuideToast', GARDEN_SUN_BOTTLE_GUIDE_TEXT);
         return true;
     }
 
     private syncGardenGuides(force = false): void {
-        if (this.overlayKind !== 'none' && this.overlayKind !== 'gardenGuideToast') {
+        if (this.overlayKind !== 'none' || !force) {
             return;
-        }
-        if (this.syncGardenSunBottleGuide(force)) {
-            return;
-        }
-        this.clearGardenGuideOverlay();
-    }
-
-    private blockPendingGardenSunBottleGuide(): boolean {
-        if (!this.hasPendingGardenSunBottleGuide()) {
-            return false;
         }
         this.syncGardenSunBottleGuide(true);
-        return true;
     }
 
     private claimCodexMilestone(milestone: CodexMilestoneRewardSummary): void {
@@ -16782,6 +16969,15 @@ export class HomeSceneRoot extends Component {
             currentPage: 'garden',
             codexTab: 'garden',
         });
+        this.trackResourceBalanceSnapshot(
+            {
+                ...result.nextProgress,
+                currentPage: 'garden',
+                codexTab: 'garden',
+            },
+            'codex',
+            'codex_milestone_claim',
+        );
         this.refreshHome();
         this.showOverlay('reward', `\u56fe\u9274\u9636\u6bb5\u5956\u52b1\n${milestone.title}\n${result.reward.rewardLabel}`);
     }

@@ -33,8 +33,8 @@ export const LIFE_RECOVER_MS = 15 * 60 * 1000;
 export const MAIN_LEVEL_STAMINA_COST = 3;
 export const REVEAL_TOOL_UNLOCK_LEVEL = 4;
 export const STARTER_FLOWER_ID = 'daisy-morning';
-export const FLOWERHOUSE_LIGHTING_EARLY_STAMINA_REWARD = 1;
-export const FLOWERHOUSE_LIGHTING_COMPLETE_CARD_STAMINA_REWARD = 2;
+export const FLOWERHOUSE_LIGHTING_MILESTONE_STAMINA_REWARD = 1;
+export const FLOWERHOUSE_LIGHTING_COMPLETE_CARD_STAMINA_REWARD = 0;
 export const FLOWERHOUSE_LIGHTING_COMPLETE_CARD_COINS = 10;
 export const FLOWERHOUSE_LIGHTING_COIN_REWARD_CHANCE = 0.08;
 export const FLOWERHOUSE_LIGHTING_COIN_REWARD_MIN = 3;
@@ -42,6 +42,7 @@ export const FLOWERHOUSE_LIGHTING_COIN_REWARD_MAX = 6;
 export const FLOWERHOUSE_LIGHTING_AD_STAMINA_BONUS = 3;
 export const FLOWERHOUSE_REWARD_BOOST_DAILY_LIMIT = 2;
 export const FLOWERHOUSE_REWARD_BOOST_COOLDOWN_MS = 10 * 60 * 1000;
+const FLOWERHOUSE_LIGHTING_STAMINA_MILESTONE_BATCH_INDEXES = [4, 8, 12] as const;
 
 export interface GardenLevelConfig {
     level: number;
@@ -662,6 +663,22 @@ const FLOWER_SERIES_DEFINITIONS: FlowerSeriesDefinition[] = [
         themeIds: ['glass-garden'],
         universalFlowerVariantIds: [],
     },
+    {
+        id: 'series-wind-bell-hill',
+        name: '\u98ce\u94c3\u5c71\u5f84\u7cfb',
+        styleTags: ['\u5c71\u5f84', '\u98ce\u94c3', '\u521d\u590f', '\u5fae\u98ce', '\u660e\u4eae'],
+        description: '\u4ee5\u5c71\u5f84\u3001\u98ce\u94c3\u3001\u9633\u5149\u5fae\u98ce\u548c\u8f7b\u51c9\u5168\u666f\u4e3a\u6838\u5fc3\u7684\u4e2d\u540e\u6bb5\u4e3b\u9898\u7cfb\u5217\u3002',
+        themeIds: ['wind-bell-hill'],
+        universalFlowerVariantIds: [],
+    },
+    {
+        id: 'series-luminous-harbor',
+        name: '\u8f89\u5149\u6e2f\u6e7e\u7cfb',
+        styleTags: ['\u6e2f\u6e7e', '\u591c\u706f', '\u5012\u5f71', '\u8282\u5e86', '\u7ec8\u5c40'],
+        description: '\u4ee5\u6e2f\u6e7e\u591c\u706f\u3001\u6c34\u9762\u5012\u5f71\u548c\u7ec8\u5c40\u5c55\u793a\u611f\u4e3a\u6838\u5fc3\u7684\u540e\u671f\u4e3b\u9898\u7cfb\u5217\u3002',
+        themeIds: ['luminous-harbor'],
+        universalFlowerVariantIds: [],
+    },
 ];
 
 const FLOWER_VARIANT_DEFINITIONS: FlowerVariantDefinition[] = [
@@ -874,11 +891,13 @@ const SEED_POUCH_UNLOCK_MS_RARE = 60 * 60 * 1000;
 const FLOWERHOUSE_PUZZLE_COLUMNS = 5;
 const FLOWERHOUSE_PUZZLE_ROWS = 9;
 const FLOWERHOUSE_PUZZLE_TOTAL_CELLS = FLOWERHOUSE_PUZZLE_COLUMNS * FLOWERHOUSE_PUZZLE_ROWS;
-const FLOWERHOUSE_PUZZLE_BATCH_COSTS = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] as const;
+const FLOWERHOUSE_PUZZLE_BATCH_COSTS = [2, 4, 4, 5, 6, 6, 7, 7, 8, 8, 8, 9, 9, 10, 10] as const;
 const FLOWERHOUSE_PUZZLE_BATCH_COSTS_BY_THEME: Record<string, readonly number[]> = {
     'dawn-yard': FLOWERHOUSE_PUZZLE_BATCH_COSTS,
-    'terrace-house': FLOWERHOUSE_PUZZLE_BATCH_COSTS,
-    'glass-garden': [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2],
+    'terrace-house': [3, 5, 5, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12],
+    'glass-garden': [4, 6, 6, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 14],
+    'wind-bell-hill': [5, 7, 7, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 15],
+    'luminous-harbor': [6, 8, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 16],
 };
 const FLOWERHOUSE_LEGACY_NODE_TO_BATCH_COUNTS = [0, 3, 5, 8, 10, 13, 15] as const;
 
@@ -929,7 +948,7 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
             { id: 'flowerbed', title: '\u53f3\u4fa7\u82b1\u5883', costSunshine: 17 },
             { id: 'bloom', title: '\u5de6\u4fa7\u82b1\u5883', costSunshine: 20 },
         ],
-        puzzle: buildFlowerhousePuzzleDefinition('dawn-yard', 3, {
+        puzzle: buildFlowerhousePuzzleDefinition('dawn-yard', 1, {
             'chapter-01-slot-01': 10,
             'chapter-01-slot-02': 13,
         }),
@@ -1058,10 +1077,110 @@ const FLOWERHOUSE_THEME_DEFINITIONS: FlowerhouseThemeDefinition[] = [
             },
         ],
     },
+    {
+        id: 'wind-bell-hill',
+        seriesId: 'series-wind-bell-hill',
+        chapterId: 'chapter-04',
+        name: '\u98ce\u94c3\u5c71\u5f84',
+        subtitle: '\u5728\u5c71\u5f84\u3001\u6728\u68da\u4e0e\u98ce\u94c3\u58f0\u91cc\uff0c\u628a\u6574\u6761\u521d\u590f\u5c0f\u8def\u70b9\u4eae',
+        unlockGardenLevel: 7,
+        unlockPlayerLevel: 40,
+        purchaseCoinCost: 480,
+        queueUnlockMs: 60 * 60 * 1000,
+        initialLitNodeCount: 0,
+        recommendedFlowerTags: ['\u5c71\u5f84', '\u521d\u590f', '\u5fae\u98ce', '\u660e\u4eae'],
+        slotPolicy: 'series_preferred',
+        nodes: [
+            { id: 'grass', title: '\u5761\u5730\u82b1\u8349', costSunshine: 0 },
+            { id: 'bells', title: '\u98ce\u94c3\u5eca\u67b6', costSunshine: 14 },
+            { id: 'bridge', title: '\u5c0f\u6728\u6865', costSunshine: 18 },
+            { id: 'path', title: '\u5c71\u5f84\u77f3\u9636', costSunshine: 20 },
+            { id: 'terrace', title: '\u89c2\u98ce\u5e73\u53f0', costSunshine: 24 },
+            { id: 'bloom', title: '\u9876\u5741\u82b1\u5883', costSunshine: 28 },
+        ],
+        puzzle: buildFlowerhousePuzzleDefinition('wind-bell-hill', 0, {
+            'chapter-04-slot-01': 9,
+            'chapter-04-slot-02': 14,
+        }),
+        slots: [
+            {
+                slotId: 'chapter-04-slot-01',
+                title: '\u7279\u65481',
+                slotType: 'accent',
+                unlockAfterNodeId: 'path',
+                effectIds: ['effect-pollen-soft', 'effect-window-dust'],
+                recommendedTags: ['\u5fae\u98ce', '\u5c0f\u82b1', '\u524d\u666f'],
+                allowedSeriesIds: ['series-wind-bell-hill'],
+                prefersRare: false,
+                isReserved: false,
+            },
+            {
+                slotId: 'chapter-04-slot-02',
+                title: '\u7279\u65482',
+                slotType: 'main_bloom',
+                unlockAfterNodeId: 'terrace',
+                effectIds: ['effect-butterfly-drift', 'effect-sun-motes'],
+                recommendedTags: ['\u4e3b\u89d2\u82b1', '\u9876\u5741', '\u98ce\u611f'],
+                allowedSeriesIds: ['series-wind-bell-hill'],
+                prefersRare: true,
+                isReserved: false,
+            },
+        ],
+    },
+    {
+        id: 'luminous-harbor',
+        seriesId: 'series-luminous-harbor',
+        chapterId: 'chapter-05',
+        name: '\u8f89\u5149\u6e2f\u6e7e',
+        subtitle: '\u5728\u7801\u5934\u706f\u4e32\u4e0e\u6c34\u9762\u5012\u5f71\u4e4b\u95f4\uff0c\u628a\u7ec8\u5c40\u573a\u666f\u70b9\u4eae',
+        unlockGardenLevel: 9,
+        unlockPlayerLevel: 60,
+        purchaseCoinCost: 680,
+        queueUnlockMs: 90 * 60 * 1000,
+        initialLitNodeCount: 0,
+        recommendedFlowerTags: ['\u6e2f\u6e7e', '\u591c\u5149', '\u5012\u5f71', '\u7ec8\u5c40'],
+        slotPolicy: 'series_preferred',
+        nodes: [
+            { id: 'shore', title: '\u6d77\u5cb8\u82b1\u4e1b', costSunshine: 0 },
+            { id: 'pier', title: '\u6728\u6808\u7801\u5934', costSunshine: 16 },
+            { id: 'boats', title: '\u5c0f\u8239\u706f\u5f71', costSunshine: 22 },
+            { id: 'market', title: '\u591c\u5e02\u5c0f\u5c4b', costSunshine: 26 },
+            { id: 'beacon', title: '\u5854\u706f\u821e\u53f0', costSunshine: 30 },
+            { id: 'festival', title: '\u5e86\u5178\u4e3b\u666f', costSunshine: 34 },
+        ],
+        puzzle: buildFlowerhousePuzzleDefinition('luminous-harbor', 0, {
+            'chapter-05-slot-01': 9,
+            'chapter-05-slot-02': 14,
+        }),
+        slots: [
+            {
+                slotId: 'chapter-05-slot-01',
+                title: '\u7279\u65481',
+                slotType: 'accent',
+                unlockAfterNodeId: 'boats',
+                effectIds: ['effect-dew-glimmer', 'effect-window-dust'],
+                recommendedTags: ['\u51b7\u5149', '\u6c34\u8fb9', '\u70b9\u7f00'],
+                allowedSeriesIds: ['series-luminous-harbor'],
+                prefersRare: false,
+                isReserved: false,
+            },
+            {
+                slotId: 'chapter-05-slot-02',
+                title: '\u7279\u65482',
+                slotType: 'main_bloom',
+                unlockAfterNodeId: 'beacon',
+                effectIds: ['effect-sparkle-gold', 'effect-butterfly-drift'],
+                recommendedTags: ['\u4e3b\u89d2\u82b1', '\u706f\u6d77', '\u8282\u5e86'],
+                allowedSeriesIds: ['series-luminous-harbor'],
+                prefersRare: true,
+                isReserved: false,
+            },
+        ],
+    },
 ];
 
 const FLOWERHOUSE_THEME_CARD_DEFINITIONS: FlowerhouseThemeCardDefinition[] = [
-    // Chapter-driven release cadence: 1 / 10 / 20 / 25 / 30 / 35 / 40 / 45 / 50
+    // Chapter-driven release cadence: 1 / 10 / 20 / 25 / 30 / 35 / 40 / 45 / 50 / 60 / 70 / 85 / 100
     {
         id: 'dawn-yard-classic',
         themeId: 'dawn-yard',
@@ -1137,6 +1256,54 @@ const FLOWERHOUSE_THEME_CARD_DEFINITIONS: FlowerhouseThemeCardDefinition[] = [
         unlockPlayerLevel: 50,
         drawWeight: 6,
     },
+    {
+        id: 'wind-bell-hill-classic',
+        themeId: 'wind-bell-hill',
+        name: '\u98ce\u94c3\u5c71\u5f84',
+        rarity: 'R',
+        unlockPlayerLevel: 40,
+        drawWeight: 70,
+    },
+    {
+        id: 'wind-bell-hill-breeze',
+        themeId: 'wind-bell-hill',
+        name: '\u98ce\u94c3\u5c71\u5f84\u00b7\u5fae\u98ce',
+        rarity: 'SR',
+        unlockPlayerLevel: 70,
+        drawWeight: 24,
+    },
+    {
+        id: 'wind-bell-hill-chime',
+        themeId: 'wind-bell-hill',
+        name: '\u98ce\u94c3\u5c71\u5f84\u00b7\u94c3\u54cd',
+        rarity: 'SSR',
+        unlockPlayerLevel: 85,
+        drawWeight: 6,
+    },
+    {
+        id: 'luminous-harbor-classic',
+        themeId: 'luminous-harbor',
+        name: '\u8f89\u5149\u6e2f\u6e7e',
+        rarity: 'R',
+        unlockPlayerLevel: 60,
+        drawWeight: 70,
+    },
+    {
+        id: 'luminous-harbor-tide',
+        themeId: 'luminous-harbor',
+        name: '\u8f89\u5149\u6e2f\u6e7e\u00b7\u6f6e\u6c50',
+        rarity: 'SR',
+        unlockPlayerLevel: 85,
+        drawWeight: 24,
+    },
+    {
+        id: 'luminous-harbor-festival',
+        themeId: 'luminous-harbor',
+        name: '\u8f89\u5149\u6e2f\u6e7e\u00b7\u5e86\u5178',
+        rarity: 'SSR',
+        unlockPlayerLevel: 100,
+        drawWeight: 6,
+    },
 ];
 
 function getFlowerhouseThemeById(themeId: string | null | undefined): FlowerhouseThemeDefinition | null {
@@ -1168,25 +1335,25 @@ export const DAILY_TASK_DEFINITIONS: DailyTaskDefinition[] = [
         id: 'clear_levels',
         title: '\u901a\u5173 3 \u5173',
         target: 3,
-        rewardSun: 18,
+        rewardSun: 4,
         rewardCoin: 12,
-        rewardStamina: 6,
+        rewardStamina: 3,
     },
     {
         id: 'collect_sun',
         title: '\u6536\u96c6 12 \u70b9\u9633\u5149',
         target: 12,
-        rewardSun: 22,
+        rewardSun: 5,
         rewardCoin: 0,
-        rewardStamina: 6,
+        rewardStamina: 3,
     },
     {
         id: 'perfect_clear',
         title: '\u65e0\u5931\u8bef\u901a\u5173 1 \u6b21',
         target: 1,
-        rewardSun: 14,
+        rewardSun: 3,
         rewardCoin: 18,
-        rewardStamina: 9,
+        rewardStamina: 2,
     },
 ];
 
@@ -2414,7 +2581,9 @@ export function advanceCompletedFlowerhouseLightingCard(progress: ProgressionSta
 }
 
 function getFlowerhouseLightingStaminaReward(batchIndex: number): number {
-    return batchIndex === 0 ? FLOWERHOUSE_LIGHTING_EARLY_STAMINA_REWARD : 0;
+    return (FLOWERHOUSE_LIGHTING_STAMINA_MILESTONE_BATCH_INDEXES as readonly number[]).includes(batchIndex)
+        ? FLOWERHOUSE_LIGHTING_MILESTONE_STAMINA_REWARD
+        : 0;
 }
 
 function getFlowerhouseLightingCoinReward(cardId: string, batchId: string, batchIndex: number): number {
@@ -2995,20 +3164,35 @@ function normalizeFlowerhouseState(
     progressState?: Pick<ProgressionState, 'gardenLevel' | 'unlockedLevelCount'>,
 ): FlowerhouseState {
     const sourceState = state ?? createFlowerhouseState();
+    const shouldResetProgress =
+        (Number(sourceState.progressVersion) || 0) < FLOWERHOUSE_PROGRESS_VERSION;
+    const workingState = shouldResetProgress
+        ? {
+              ...createFlowerhouseState(),
+              dailyAdClaimDateKey: typeof sourceState.dailyAdClaimDateKey === 'string' ? sourceState.dailyAdClaimDateKey : '',
+              dailyAdShownDateKey: typeof sourceState.dailyAdShownDateKey === 'string' ? sourceState.dailyAdShownDateKey : '',
+              rewardBoostFrequencyDateKey:
+                  typeof sourceState.rewardBoostFrequencyDateKey === 'string' ? sourceState.rewardBoostFrequencyDateKey : '',
+              rewardBoostShownCountToday: Math.max(0, Math.floor(Number(sourceState.rewardBoostShownCountToday) || 0)),
+              rewardBoostLastShownAt: Math.max(0, Number(sourceState.rewardBoostLastShownAt) || 0),
+              rewardBoostFrequencyVersion:
+                  Number(sourceState.rewardBoostFrequencyVersion) || FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
+          }
+        : sourceState;
     const progress = Object.fromEntries(
-        Object.entries(sourceState.progress ?? {}).map(([themeId, value]) => [themeId, Math.max(0, Number(value) || 0)]),
+        Object.entries(workingState.progress ?? {}).map(([themeId, value]) => [themeId, Math.max(0, Number(value) || 0)]),
     );
     const themeProgress = Object.fromEntries(
-        FLOWERHOUSE_THEME_DEFINITIONS.map((theme) => [theme.id, normalizeFlowerhouseThemePuzzleProgress(theme, sourceState, progress)]),
+        FLOWERHOUSE_THEME_DEFINITIONS.map((theme) => [theme.id, normalizeFlowerhouseThemePuzzleProgress(theme, workingState, progress)]),
     );
     const themeCardProgress = Object.fromEntries(
         FLOWERHOUSE_THEME_CARD_DEFINITIONS.map((card) => [
             card.id,
-            normalizeFlowerhouseThemeCardPuzzleProgress(card, sourceState, themeProgress),
+            normalizeFlowerhouseThemeCardPuzzleProgress(card, workingState, themeProgress),
         ]),
     );
     const slotPlacements = Object.fromEntries(
-        Object.entries(sourceState.slotPlacements ?? {}).map(([themeId, placements]) => [
+        Object.entries(workingState.slotPlacements ?? {}).map(([themeId, placements]) => [
             themeId,
             Object.fromEntries(
                 Object.entries(placements ?? {}).map(([slotId, placement]) => {
@@ -3026,8 +3210,8 @@ function normalizeFlowerhouseState(
     const currentLightingThemeCardIds = Object.fromEntries(
         FLOWERHOUSE_THEME_DEFINITIONS.map((theme) => {
             const rawCardId =
-                typeof sourceState.currentLightingThemeCardIds?.[theme.id] === 'string'
-                    ? sourceState.currentLightingThemeCardIds[theme.id]
+                typeof workingState.currentLightingThemeCardIds?.[theme.id] === 'string'
+                    ? workingState.currentLightingThemeCardIds[theme.id]
                     : '';
             const currentCard = getFlowerhouseThemeCardById(rawCardId);
             const fallbackCard =
@@ -3077,7 +3261,7 @@ function normalizeFlowerhouseState(
     const unlockedAtmosphereEffectIds = Object.fromEntries(
         ATMOSPHERE_EFFECT_CATALOG.map((effect) => [
             effect.id,
-            !!sourceState.slotPlacements &&
+            !!workingState.slotPlacements &&
             Object.values(slotPlacements).some((placements) => {
                 return Object.values(placements ?? {}).some((placement) => placement === effect.id);
             })
@@ -3086,9 +3270,9 @@ function normalizeFlowerhouseState(
         ]),
     );
     const selectedThemeCardId =
-        typeof sourceState.selectedThemeCardId === 'string' &&
-        FLOWERHOUSE_THEME_CARD_DEFINITIONS.some((card) => card.id === sourceState.selectedThemeCardId)
-            ? sourceState.selectedThemeCardId
+        typeof workingState.selectedThemeCardId === 'string' &&
+        FLOWERHOUSE_THEME_CARD_DEFINITIONS.some((card) => card.id === workingState.selectedThemeCardId)
+            ? workingState.selectedThemeCardId
             : null;
     const normalizedCurrentLightingThemeCardIds = Object.fromEntries(
         FLOWERHOUSE_THEME_DEFINITIONS.map((theme) => {
@@ -3109,19 +3293,19 @@ function normalizeFlowerhouseState(
         }),
     );
     const claimedCompleteStaminaThemeCardIds = Object.fromEntries(
-        Object.entries(sourceState.claimedCompleteStaminaThemeCardIds ?? {}).filter(([cardId, claimed]) => {
+        Object.entries(workingState.claimedCompleteStaminaThemeCardIds ?? {}).filter(([cardId, claimed]) => {
             return !!claimed && FLOWERHOUSE_THEME_CARD_DEFINITIONS.some((card) => card.id === cardId);
         }),
     );
     const sunshineContinueShownNodeKeys = Object.fromEntries(
-        Object.entries(sourceState.sunshineContinueShownNodeKeys ?? {}).filter(([, shown]) => !!shown),
+        Object.entries(workingState.sunshineContinueShownNodeKeys ?? {}).filter(([, shown]) => !!shown),
     );
     const rewardBoostSeenNodeKeys = Object.fromEntries(
-        Object.entries(sourceState.rewardBoostSeenNodeKeys ?? {}).filter(([, shown]) => !!shown),
+        Object.entries(workingState.rewardBoostSeenNodeKeys ?? {}).filter(([, shown]) => !!shown),
     );
     const todayKey = getCurrentDateKey();
     const rawRewardBoostFrequencyDateKey =
-        typeof sourceState.rewardBoostFrequencyDateKey === 'string' ? sourceState.rewardBoostFrequencyDateKey : '';
+        typeof workingState.rewardBoostFrequencyDateKey === 'string' ? workingState.rewardBoostFrequencyDateKey : '';
     const rewardBoostFrequencyDateKey = rawRewardBoostFrequencyDateKey === todayKey ? rawRewardBoostFrequencyDateKey : '';
     return {
         selectedIndex: Math.max(0, Number(sourceState.selectedIndex) || 0),
@@ -3147,16 +3331,16 @@ function normalizeFlowerhouseState(
         purchasedThemeCardIds,
         selectedThemeCardId,
         claimedCompleteStaminaThemeCardIds,
-        dailyAdClaimDateKey: typeof sourceState.dailyAdClaimDateKey === 'string' ? sourceState.dailyAdClaimDateKey : '',
-        dailyAdShownDateKey: typeof sourceState.dailyAdShownDateKey === 'string' ? sourceState.dailyAdShownDateKey : '',
+        dailyAdClaimDateKey: typeof workingState.dailyAdClaimDateKey === 'string' ? workingState.dailyAdClaimDateKey : '',
+        dailyAdShownDateKey: typeof workingState.dailyAdShownDateKey === 'string' ? workingState.dailyAdShownDateKey : '',
         sunshineContinueShownNodeKeys,
         rewardBoostSeenNodeKeys,
         rewardBoostFrequencyDateKey,
         rewardBoostShownCountToday:
-            rewardBoostFrequencyDateKey === todayKey ? Math.max(0, Math.floor(Number(sourceState.rewardBoostShownCountToday) || 0)) : 0,
-        rewardBoostLastShownAt: Math.max(0, Number(sourceState.rewardBoostLastShownAt) || 0),
+            rewardBoostFrequencyDateKey === todayKey ? Math.max(0, Math.floor(Number(workingState.rewardBoostShownCountToday) || 0)) : 0,
+        rewardBoostLastShownAt: Math.max(0, Number(workingState.rewardBoostLastShownAt) || 0),
         rewardBoostFrequencyVersion:
-            Number(sourceState.rewardBoostFrequencyVersion) || FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
+            Number(workingState.rewardBoostFrequencyVersion) || FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION,
     };
 }
 

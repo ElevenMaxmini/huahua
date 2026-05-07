@@ -27,7 +27,7 @@ export const CHAPTER_DEFINITIONS: ChapterDefinition[] = [
         themeId: 'terrace-house',
         seriesId: 'series-terrace-house',
         mainLevelCount: 15,
-        runtimeLevelCount: 15,
+        runtimeLevelCount: 20,
         gardenThemeTitle: '\u9732\u53f0\u82b1\u5c45',
     },
     {
@@ -37,8 +37,28 @@ export const CHAPTER_DEFINITIONS: ChapterDefinition[] = [
         themeId: 'glass-garden',
         seriesId: 'series-glass-garden',
         mainLevelCount: 15,
-        runtimeLevelCount: 15,
+        runtimeLevelCount: 20,
         gardenThemeTitle: '\u73bb\u7483\u82b1\u56ed',
+    },
+    {
+        id: 'chapter-04',
+        chapterIndex: 4,
+        name: '\u98ce\u94c3\u5c71\u5f84',
+        themeId: 'wind-bell-hill',
+        seriesId: 'series-wind-bell-hill',
+        mainLevelCount: 15,
+        runtimeLevelCount: 20,
+        gardenThemeTitle: '\u98ce\u94c3\u5c71\u5f84',
+    },
+    {
+        id: 'chapter-05',
+        chapterIndex: 5,
+        name: '\u8f89\u5149\u6e2f\u6e7e',
+        themeId: 'luminous-harbor',
+        seriesId: 'series-luminous-harbor',
+        mainLevelCount: 15,
+        runtimeLevelCount: 20,
+        gardenThemeTitle: '\u8f89\u5149\u6e2f\u6e7e',
     },
 ];
 

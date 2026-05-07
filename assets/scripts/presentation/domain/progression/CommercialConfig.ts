@@ -51,9 +51,9 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
         rewardedCoinMultiplier: 3,
         rewardedReviveLife: 1,
         rewardedStaminaRecover: 6,
-        rewardedFlowerhouseSunshineContinueSunshine: 3,
-        rewardedFlowerhouseDailyFirstSunshine: 3,
-        rewardedFlowerhouseDailyFirstStamina: 3,
+        rewardedFlowerhouseSunshineContinueSunshine: 4,
+        rewardedFlowerhouseDailyFirstSunshine: 4,
+        rewardedFlowerhouseDailyFirstStamina: 4,
         shareRewardCoins: 0,
         shareRewardSunshine: 0,
         featureFlags: {

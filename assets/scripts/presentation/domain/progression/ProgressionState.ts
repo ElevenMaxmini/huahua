@@ -23,7 +23,7 @@ export const PROTOTYPE_STAMINA_RULE_VERSION = 2;
 export const PROTOTYPE_DEFAULT_HINT_STOCK = 3;
 export const PROTOTYPE_DEFAULT_REVEAL_STOCK = 0;
 export const PROTOTYPE_MAX_LIVES = 3;
-export const FLOWERHOUSE_PROGRESS_VERSION = 6;
+export const FLOWERHOUSE_PROGRESS_VERSION = 7;
 export const FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION = 1;
 
 export interface DailyTaskProgressState {

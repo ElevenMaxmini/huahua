@@ -14,6 +14,12 @@ export const THEME_CARD_ASSETS: Record<string, ThemeCardAssetEntry> = {
     "terrace-house-classic": {"assetPath":"garden/theme-cards/terrace-house-classic","cardName":"小镇书屋"},
     "terrace-house-glow": {"assetPath":"garden/theme-cards/terrace-house-glow","cardName":"夏日冰激凌"},
     "terrace-house-tea": {"assetPath":"garden/theme-cards/terrace-house-tea","cardName":"宝宝玩具屋"},
+    "wind-bell-hill-breeze": {"assetPath":"garden/theme-cards/glass-garden-silver","cardName":"风铃山径·微风"},
+    "wind-bell-hill-chime": {"assetPath":"garden/theme-cards/glass-garden-aurora","cardName":"风铃山径·铃响"},
+    "wind-bell-hill-classic": {"assetPath":"garden/theme-cards/glass-garden-classic","cardName":"风铃山径"},
+    "luminous-harbor-classic": {"assetPath":"garden/theme-cards/terrace-house-classic","cardName":"辉光港湾"},
+    "luminous-harbor-festival": {"assetPath":"garden/theme-cards/terrace-house-glow","cardName":"辉光港湾·庆典"},
+    "luminous-harbor-tide": {"assetPath":"garden/theme-cards/terrace-house-tea","cardName":"辉光港湾·潮汐"},
 };
 
 export function getThemeCardAssetPath(cardId: string | null | undefined): string | null {

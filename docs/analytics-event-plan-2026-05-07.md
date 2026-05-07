@@ -46,6 +46,7 @@ Key fields:
 - `level_start_click`: user tries to start a main level.
 - `level_start_blocked`: start blocked, currently used for stamina shortage.
 - `level_start_success`: main level opens successfully.
+- `level_settlement`: main-level settlement resource output and before/after balances.
 - `level_next_start`: user continues to the next level from settlement.
 - `level_next_blocked`: next-level flow blocked, currently used for stamina shortage.
 - `level_retry_click`: user retries from a failure overlay.
@@ -61,10 +62,36 @@ Key fields:
 ## Flowerhouse Funnel
 
 - `flowerhouse_light_node`: one garden/theme-card node is lit.
+- `flowerhouse_visit_summary`: one flowerhouse visit summary when leaving the garden page.
 - `commercial_offer_show` and `ad_reward_result` cover flowerhouse rewarded assists and reward doubling.
+
+Key fields:
+
+- `visit_source`
+- `duration_ms`
+- `light_count`
+- `sunshine_spent`
+- `stamina_reward`
+- `coins_reward`
+- `ad_show_count`
+- `ad_claim_count`
+
+## Resource Balance
+
+- `resource_balance_snapshot`: point-in-time snapshot after key resource mutations.
+
+Recommended reading dimensions:
+
+- `source_scene`
+- `source_action`
+- `stamina`
+- `coins`
+- `sunshine`
+- `level_index`
 
 ## Notes
 
 - The event layer is intentionally thin. It does not change gameplay, rewards, ad behavior, WeChat subpackage loading, or progression state.
 - Event params are normalized to WeChat-safe `string | number` values. Booleans are sent as `1` or `0`.
 - Long string params are truncated to 96 characters.
+- `level_settlement`, `flowerhouse_visit_summary`, and `resource_balance_snapshot` were added to support tuning-table backfill and should be treated as baseline economy telemetry.

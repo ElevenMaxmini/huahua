@@ -27,15 +27,27 @@ export const MAINLINE_CHAPTER_ROLLOUTS: MainlineCampaignChapterRollout[] = [
     },
     {
         chapterId: 'chapter-02',
-        liveLevelCount: 15,
-        productionLevelCount: 15,
-        note: '先开放前 10 关，全部保持在 5x5 主力期；后 5 关继续作为 50 关预留的一部分。',
+        liveLevelCount: 20,
+        productionLevelCount: 20,
+        note: '第二章完整使用 5x5 -> 6x6 过桥路由，把 5x5 做成稳定主力，再引入 6x6。',
     },
     {
         chapterId: 'chapter-03',
-        liveLevelCount: 5,
-        productionLevelCount: 15,
-        note: '当前仅作为 50 关结构预留，待 6x6 / 7x7 模板库补齐后再开放。',
+        liveLevelCount: 20,
+        productionLevelCount: 20,
+        note: '第三章完整使用 6x6 -> 7x7 过桥路由，承接中段留存主力盘面。',
+    },
+    {
+        chapterId: 'chapter-04',
+        liveLevelCount: 20,
+        productionLevelCount: 20,
+        note: '第四章使用 7x7 -> 8x8 路由，负责内容量升级，但不做硬拐点。',
+    },
+    {
+        chapterId: 'chapter-05',
+        liveLevelCount: 20,
+        productionLevelCount: 20,
+        note: '第五章先用 8x8 收尾，再进入 9x9 主体与 10x10 少量展示。',
     },
 ];
 

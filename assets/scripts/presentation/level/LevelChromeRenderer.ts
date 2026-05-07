@@ -1,6 +1,7 @@
 ﻿import { Color, Graphics, Label, Node, UITransform } from 'cc';
 import { DailyTaskSummary } from '../domain/progression/ProgressionSystems';
 import { drawSunflowerFaceArt } from '../board/SunflowerArt';
+import { drawResourceIcon } from '../shared/ResourceIconRenderer';
 import { LevelGlyphRenderer } from './LevelGlyphRenderer';
 import { FormalRuntimeLayout, RectLayout, TutorialRuntimeLayout } from './LevelRuntimeLayout';
 
@@ -240,7 +241,7 @@ export class LevelChromeRenderer {
             remainY + remainHeight / 2 + 1 * layout.scale,
             layout,
         );
-        this.drawLifeHeart(graphics, heartCenter.x, heartCenter.y, 12 * layout.scale);
+        drawResourceIcon(graphics, 'life', heartCenter.x, heartCenter.y, 8.8 * layout.scale);
         this.setDynamicLabel(
             headerRoot,
             'LifeValueRuntimeLabel',
@@ -386,13 +387,7 @@ export class LevelChromeRenderer {
             layout.canvasHeight,
         );
         let center = this.toLocalPoint(coinX + 16 * layout.scale, coinY + coinHeight / 2, layout);
-        graphics.fillColor = new Color(246, 185, 55, 255);
-        graphics.circle(center.x, center.y, 7 * layout.scale);
-        graphics.fill();
-        graphics.lineWidth = 1 * layout.scale;
-        graphics.strokeColor = new Color(214, 142, 58, 200);
-        graphics.circle(center.x, center.y, 6.5 * layout.scale);
-        graphics.stroke();
+        drawResourceIcon(graphics, 'coins', center.x, center.y, 9.4 * layout.scale);
         this.setDynamicLabel(parent, 'CoinResourceRuntimeLabel', String(coins), coinX + 28 * layout.scale, coinY + 5 * layout.scale, 42 * layout.scale, 18 * layout.scale, 13 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
 
         this.drawRoundRectScreen(
@@ -408,15 +403,7 @@ export class LevelChromeRenderer {
             layout.canvasHeight,
         );
         center = this.toLocalPoint(staminaX + 18 * layout.scale, staminaY + staminaHeight / 2, layout);
-        graphics.fillColor = new Color(244, 181, 68, 255);
-        graphics.moveTo(center.x, center.y + 8 * layout.scale);
-        graphics.lineTo(center.x - 5 * layout.scale, center.y - 1 * layout.scale);
-        graphics.lineTo(center.x + 1 * layout.scale, center.y - 1 * layout.scale);
-        graphics.lineTo(center.x - 2 * layout.scale, center.y - 9 * layout.scale);
-        graphics.lineTo(center.x + 7 * layout.scale, center.y + 2 * layout.scale);
-        graphics.lineTo(center.x + 1 * layout.scale, center.y + 2 * layout.scale);
-        graphics.close();
-        graphics.fill();
+        drawResourceIcon(graphics, 'stamina', center.x, center.y, 10 * layout.scale);
         this.setDynamicLabel(parent, 'StaminaResourceRuntimeLabel', `${stamina}/${maxStamina}`, staminaX + 34 * layout.scale, staminaY + 6 * layout.scale, 82 * layout.scale, 20 * layout.scale, 13 * layout.scale, true, PROTOTYPE_COLORS.text, layout);
     }
 
@@ -866,36 +853,6 @@ export class LevelChromeRenderer {
             width,
             height,
         };
-    }
-
-    private drawLifeHeart(graphics: Graphics, centerX: number, centerY: number, size: number): void {
-        const halfWidth = size * 0.56;
-        const bottomY = centerY - size * 0.54;
-        const topY = centerY + size * 0.3;
-        graphics.fillColor = new Color(229, 124, 136, 255);
-        graphics.moveTo(centerX, bottomY);
-        graphics.bezierCurveTo(
-            centerX - halfWidth * 1.08,
-            centerY - size * 0.12,
-            centerX - halfWidth,
-            topY,
-            centerX,
-            centerY + size * 0.02,
-        );
-        graphics.bezierCurveTo(
-            centerX + halfWidth,
-            topY,
-            centerX + halfWidth * 1.08,
-            centerY - size * 0.12,
-            centerX,
-            bottomY,
-        );
-        graphics.close();
-        graphics.fill();
-
-        graphics.fillColor = new Color(255, 206, 214, 168);
-        graphics.circle(centerX - size * 0.16, centerY + size * 0.1, size * 0.1);
-        graphics.fill();
     }
 
     private toLocalPoint(x: number, y: number, layout: Pick<FormalRuntimeLayout, 'canvasWidth' | 'canvasHeight'>): { x: number; y: number } {

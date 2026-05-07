@@ -1,5 +1,6 @@
 ﻿import { _decorator, Camera, Color, Component, director, EventTouch, Graphics, input, Input, Label, Node, UITransform, Vec3 } from 'cc';
 import { openHomeScene } from '../../app/SceneFlow';
+import { assetManager, SpriteFrame } from 'cc';
 import { BoardCellData } from '../domain/board/BoardCell';
 import { BoardModel } from '../domain/board/BoardModel';
 import { BoardRules } from '../domain/board/BoardRules';
@@ -46,6 +47,7 @@ import {
     applyMainLevelSettlement,
     buildChallengeRuntimeSummary,
     buildDailyTaskSummary,
+    buildGardenPageSummary,
     buildMainLevelSettlement,
     buildMainLevelToolState,
     claimDailyTaskRewards,
@@ -89,9 +91,13 @@ import {
 import { ensureDebugProgressionPanel, shouldBlockDebugProgressionPanelGlobalInput } from '../shared/DebugProgressionPanel';
 import { OverlayState } from './LevelTypes';
 import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
+import { getGardenThemeAssetBundle } from '../home/GardenThemeAssetRegistry';
+import { getThemeCardAssetPath } from '../home/ThemeCardAssetRegistry';
 
 const { ccclass } = _decorator;
 const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
+const GARDEN_ASSET_BUNDLE_NAME = 'garden';
+const GARDEN_ENTRY_PREWARM_LEVEL_INDEX = 3;
 const HOME_NAV_HIT_PADDING_LEFT = 52;
 const HOME_NAV_HIT_PADDING_RIGHT = 16;
 const HOME_NAV_HIT_PADDING_Y = 18;
@@ -164,6 +170,10 @@ interface DailyTaskCardTarget {
     rect: RectLayout;
 }
 
+interface GardenAssetBundleLike {
+    load<T>(path: string, type: new () => T, callback: (error: Error | null, asset: T | null) => void): void;
+}
+
 const OVERLAY_RUNTIME_LABEL_NAMES = [
     'OverlayEyebrowLabel',
     'OverlayTitleLabel',
@@ -234,6 +244,7 @@ export class LevelSceneRoot extends Component {
     private overlayActions: OverlayActionTarget[] = [];
     private formalToolActions: FormalToolActionTarget[] = [];
     private dailyTaskCardTarget: DailyTaskCardTarget | null = null;
+    private gardenEntryPrewarmPromise: Promise<void> | null = null;
     private homeNavTarget: RectLayout | null = null;
     private pendingGardenGuide = false;
     private message = '';
@@ -790,8 +801,16 @@ export class LevelSceneRoot extends Component {
         }
 
         this.maybeOpenBoardTierMilestone(route, progress);
+        this.maybePrewarmGardenEntry(route, progress);
         this.refreshBoardAndHud();
         this.trackLevelStart();
+    }
+
+    private maybePrewarmGardenEntry(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): void {
+        if (route.source !== 'main' || route.levelIndex < GARDEN_ENTRY_PREWARM_LEVEL_INDEX) {
+            return;
+        }
+        void this.prewarmGardenEntryAssets(progress);
     }
 
     private trackLevelStart(): void {
@@ -842,6 +861,54 @@ export class LevelSceneRoot extends Component {
             flowers_found: this.boardModel?.countFlowers() ?? 0,
             flowers_total: this.currentLevel.solution.flowers.length,
             ...params,
+        });
+    }
+
+    private trackLevelSettlement(
+        outcome: string,
+        settlement: { coins: number; sunshine: number },
+        progressBefore: ReturnType<typeof normalizeProgressionState>,
+        progressAfter: ReturnType<typeof normalizeProgressionState>,
+    ): void {
+        if (!this.currentRoute || !this.currentLevel) {
+            return;
+        }
+        trackAnalyticsEvent('level_settlement', {
+            route_source: this.currentRoute.source,
+            level_id: this.currentLevel.levelId,
+            level_index: this.currentRoute.levelIndex,
+            board_rows: this.currentLevel.board.rows,
+            board_cols: this.currentLevel.board.cols,
+            outcome,
+            sunshine_reward: settlement.sunshine,
+            coin_reward: settlement.coins,
+            stamina_cost: this.currentRoute.source === 'main' ? MAIN_LEVEL_STAMINA_COST : 0,
+            stamina_before: progressBefore.stamina,
+            stamina_after: progressAfter.stamina,
+            sunshine_before: progressBefore.totalSunshine,
+            sunshine_after: progressAfter.totalSunshine,
+            coins_before: progressBefore.coins,
+            coins_after: progressAfter.coins,
+            flowers_found: this.boardModel?.countFlowers() ?? this.currentLevel.solution.flowers.length,
+            flowers_total: this.currentLevel.solution.flowers.length,
+        });
+    }
+
+    private trackResourceBalanceSnapshot(
+        progress: ReturnType<typeof normalizeProgressionState>,
+        sourceScene: string,
+        sourceAction: string,
+        extra: Record<string, string | number | boolean | null | undefined> = {},
+    ): void {
+        trackAnalyticsEvent('resource_balance_snapshot', {
+            source_scene: sourceScene,
+            source_action: sourceAction,
+            stamina: progress.stamina,
+            max_stamina: progress.maxStamina,
+            coins: progress.coins,
+            sunshine: progress.totalSunshine,
+            level_index: progress.levelIndex,
+            ...extra,
         });
     }
 
@@ -1527,6 +1594,13 @@ export class LevelSceneRoot extends Component {
         };
         const nextProgress = applyMainLevelSettlement(progress, this.currentLevel, this.levelMistakes);
         setProgressionState(nextProgress);
+        this.trackLevelSettlement('clear', settlement, progress, nextProgress);
+        this.trackResourceBalanceSnapshot(nextProgress, 'level', 'level_settlement_clear', {
+            level_id: this.currentLevel.levelId,
+            route_source: this.currentRoute.source,
+            sunshine_reward: settlement.sunshine,
+            coin_reward: settlement.coins,
+        });
         completeMainlineTelemetryAttempt('clear');
         this.trackLevelEnd('clear', {
             coins: settlement.coins,
@@ -1708,6 +1782,7 @@ export class LevelSceneRoot extends Component {
                 gardenSunBottleGuidePending: true,
             });
             this.pendingGardenGuide = false;
+            void this.prewarmGardenEntryAssets(normalizeProgressionState(getProgressionState()));
             openHomeScene();
             return;
         }
@@ -1753,6 +1828,70 @@ export class LevelSceneRoot extends Component {
         this.loadCurrentRoute();
     }
 
+    private async prewarmGardenEntryAssets(progress = normalizeProgressionState(getProgressionState())): Promise<void> {
+        if (this.gardenEntryPrewarmPromise) {
+            return this.gardenEntryPrewarmPromise;
+        }
+        this.gardenEntryPrewarmPromise = this.prewarmGardenEntryAssetsInternal(progress).finally(() => {
+            this.gardenEntryPrewarmPromise = null;
+        });
+        return this.gardenEntryPrewarmPromise;
+    }
+
+    private async prewarmGardenEntryAssetsInternal(progress: ReturnType<typeof normalizeProgressionState>): Promise<void> {
+        const gardenPage = buildGardenPageSummary(progress);
+        const assetPaths = new Set<string>();
+        const themeBundle = getGardenThemeAssetBundle(gardenPage.themeId);
+
+        Object.values(themeBundle?.artResources ?? {}).forEach((path) => {
+            if (typeof path === 'string' && path.trim()) {
+                assetPaths.add(path.trim());
+            }
+        });
+
+        const previewCardPath = getThemeCardAssetPath(
+            gardenPage.displayThemeCardId ?? gardenPage.currentLightingThemeCardId ?? gardenPage.themeCardId,
+        );
+        if (previewCardPath) {
+            assetPaths.add(previewCardPath);
+        }
+
+        if (assetPaths.size <= 0) {
+            return;
+        }
+
+        const bundle = await this.loadGardenAssetBundle();
+        if (!bundle) {
+            return;
+        }
+
+        const loadTasks = Array.from(assetPaths).map((path) => this.loadGardenSpriteFrame(bundle, path));
+        await Promise.allSettled(loadTasks);
+    }
+
+    private loadGardenAssetBundle(): Promise<GardenAssetBundleLike | null> {
+        return new Promise((resolve) => {
+            assetManager.loadBundle(GARDEN_ASSET_BUNDLE_NAME, (error, bundle) => {
+                if (error || !bundle) {
+                    resolve(null);
+                    return;
+                }
+                resolve(bundle as GardenAssetBundleLike);
+            });
+        });
+    }
+
+    private loadGardenSpriteFrame(bundle: GardenAssetBundleLike, assetPath: string): Promise<void> {
+        const normalizedPath = assetPath.trim();
+        if (!normalizedPath.startsWith('garden/')) {
+            return Promise.resolve();
+        }
+        const bundlePath = normalizedPath.slice('garden/'.length);
+        return new Promise((resolve) => {
+            bundle.load(`${bundlePath}/spriteFrame`, SpriteFrame, () => resolve());
+        });
+    }
+
     private claimFormalRewardedCoins(): void {
         if (this.overlayState !== 'win' || !this.currentLevel) {
             return;
@@ -1780,8 +1919,15 @@ export class LevelSceneRoot extends Component {
         if (rewardResult.success && this.currentLevel) {
             const extraCoin = Math.max(0, this.currentLevel.coinReward ?? 0) * Math.max(0, getRewardedCoinMultiplier() - 1);
             if (extraCoin > 0) {
-                patchProgressionState({
-                    coins: getProgressionState().coins + extraCoin,
+                const latest = normalizeProgressionState(getProgressionState());
+                const nextProgress = {
+                    ...latest,
+                    coins: latest.coins + extraCoin,
+                };
+                setProgressionState(nextProgress);
+                this.trackResourceBalanceSnapshot(nextProgress, 'level', 'win_rewarded_coins_claim', {
+                    reward_coins: extraCoin,
+                    level_id: this.currentLevel.levelId,
                 });
             }
         }
@@ -1848,6 +1994,11 @@ export class LevelSceneRoot extends Component {
         }
         const next = claimDailyTaskRewards(progress);
         setProgressionState(next);
+        this.trackResourceBalanceSnapshot(next, 'level', 'daily_task_claim', {
+            reward_sunshine: reward.rewardSun,
+            reward_coins: reward.rewardCoin,
+            reward_stamina: reward.rewardStamina,
+        });
         this.message =
             `领取今日奖励：阳光 +${reward.rewardSun}` +
             (reward.rewardCoin ? `，金币 +${reward.rewardCoin}` : '') +
@@ -2518,9 +2669,6 @@ export class LevelSceneRoot extends Component {
     private drawFormalWinOverlay(graphics: Graphics, width: number): void {
         const settlement = this.formalSettlement ?? this.buildFormalRewardSettlement(getProgressionState().levelIndex);
         const stagePresentation = this.getBoardTierStagePresentation(this.currentLevel?.sizeTier);
-        const chapterProgress = stagePresentation
-            ? `${settlement.chapterProgress} \u00b7 ${stagePresentation.headerLabel}`
-            : settlement.chapterProgress;
         const cardWidth = Math.min(width - 48, 566);
         const cardHeight = 528;
         const cardX = -cardWidth / 2;
@@ -2530,8 +2678,7 @@ export class LevelSceneRoot extends Component {
         const buttonY = cardY + 40;
         const rewardY = buttonY + buttonHeight + 18;
         const rewardHeight = 60;
-        const bodyY = rewardY + rewardHeight + 16;
-        const titleY = bodyY + 34;
+        const titleY = rewardY + rewardHeight + 36;
         const flowerCenterY = titleY + 128;
         this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
 
@@ -2549,7 +2696,6 @@ export class LevelSceneRoot extends Component {
         );
         this.drawOverlayFlower(graphics, 0, flowerCenterY, 168);
         this.setOverlayLabel('OverlayTitleLabel', '\u82b1\u82b1\u627e\u5168\u4e86', -(cardWidth - 80) / 2, titleY, cardWidth - 80, 40, 31, 40, true, new Color(78, 62, 48, 255));
-        this.setOverlayLabel('OverlayBodyLabel', chapterProgress, -(cardWidth - 108) / 2, bodyY, cardWidth - 108, 24, 17, 24, false, new Color(137, 121, 101, 255));
 
         this.drawRewardSummaryRow(graphics, cardX + 38, rewardY, cardWidth - 76, rewardHeight, [
             { key: 'OverlaySun', title: '\u9633\u5149\u5165\u5e93', value: `+${settlement.sunshine}`, iconColor: new Color(255, 217, 93, 255) },
