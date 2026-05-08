@@ -65,6 +65,8 @@ export interface ChapterLevelPoolBinding {
     routeId: string;
 }
 
+const MAINLINE_SOLVE_PRESSURES: MainlineSolvePressureTier[] = ['gentle', 'standard', 'dense'];
+
 const PRESSURE_ORDER: Record<MainlineSolvePressureTier, number> = {
     gentle: 0,
     standard: 1,
@@ -401,23 +403,63 @@ export const MAINLINE_BOARD_TIER_SPECS: MainlineBoardTierSpec[] = [
     },
 ];
 
-export const MAINLINE_LEVEL_POOL_BUCKETS: MainlineLevelPoolBucket[] = MAINLINE_BOARD_TIER_SPECS.flatMap((spec) =>
-    (['gentle', 'standard', 'dense'] as const).map((solvePressure) => ({
-        bucketId: buildMainlinePoolBucketId(spec.boardSize, solvePressure),
-        boardSize: spec.boardSize,
-        solvePressure,
-        sideLength: spec.sideLength,
-        targetFlowerCount: spec.targetFlowerCount,
-        targetRegionCount: spec.targetRegionCount,
-        recommendedTemplateCount: templateCount(spec.boardSize, solvePressure),
-        spec: spec.solveTargets[solvePressure],
-    })),
-);
+export const MAINLINE_LEVEL_POOL_BUCKETS: MainlineLevelPoolBucket[] = buildMainlineLevelPoolBuckets();
 
 const POOL_BUCKET_ID_SET = new Set(MAINLINE_LEVEL_POOL_BUCKETS.map((bucket) => bucket.bucketId));
 
 function routeSlot(bucketId: string, count: number): MainlineLevelPoolRouteSlot {
     return { bucketId, count };
+}
+
+function buildMainlineLevelPoolBuckets(): MainlineLevelPoolBucket[] {
+    const buckets: MainlineLevelPoolBucket[] = [];
+    for (let specIndex = 0; specIndex < MAINLINE_BOARD_TIER_SPECS.length; specIndex += 1) {
+        const spec = MAINLINE_BOARD_TIER_SPECS[specIndex];
+        for (let pressureIndex = 0; pressureIndex < MAINLINE_SOLVE_PRESSURES.length; pressureIndex += 1) {
+            const solvePressure = MAINLINE_SOLVE_PRESSURES[pressureIndex];
+            buckets.push({
+                bucketId: buildMainlinePoolBucketId(spec.boardSize, solvePressure),
+                boardSize: spec.boardSize,
+                solvePressure,
+                sideLength: spec.sideLength,
+                targetFlowerCount: spec.targetFlowerCount,
+                targetRegionCount: spec.targetRegionCount,
+                recommendedTemplateCount: templateCount(spec.boardSize, solvePressure),
+                spec: spec.solveTargets[solvePressure],
+            });
+        }
+    }
+    return buckets;
+}
+
+function findBoardTierSpec(boardSize: BoardSizeTier): MainlineBoardTierSpec | null {
+    for (let index = 0; index < MAINLINE_BOARD_TIER_SPECS.length; index += 1) {
+        const spec = MAINLINE_BOARD_TIER_SPECS[index];
+        if (spec.boardSize === boardSize) {
+            return spec;
+        }
+    }
+    return null;
+}
+
+function findPoolBucket(bucketId: string): MainlineLevelPoolBucket | null {
+    for (let index = 0; index < MAINLINE_LEVEL_POOL_BUCKETS.length; index += 1) {
+        const bucket = MAINLINE_LEVEL_POOL_BUCKETS[index];
+        if (bucket.bucketId === bucketId) {
+            return bucket;
+        }
+    }
+    return null;
+}
+
+function findPoolRoute(routeId: string): MainlineLevelPoolRoute | null {
+    for (let index = 0; index < MAINLINE_LEVEL_POOL_ROUTES.length; index += 1) {
+        const route = MAINLINE_LEVEL_POOL_ROUTES[index];
+        if (route.routeId === routeId) {
+            return route;
+        }
+    }
+    return null;
 }
 
 function validateRoute(route: MainlineLevelPoolRoute): MainlineLevelPoolRoute {
@@ -429,7 +471,9 @@ function validateRoute(route: MainlineLevelPoolRoute): MainlineLevelPoolRoute {
     if (extendedCount !== 5) {
         throw new Error(`Route ${route.routeId} must contain 5 extended levels, got ${extendedCount}.`);
     }
-    for (const slot of [...route.mainline, ...route.extended]) {
+    const slots = route.mainline.concat(route.extended);
+    for (let index = 0; index < slots.length; index += 1) {
+        const slot = slots[index];
         if (!POOL_BUCKET_ID_SET.has(slot.bucketId)) {
             throw new Error(`Route ${route.routeId} references unknown bucket ${slot.bucketId}.`);
         }
@@ -536,15 +580,15 @@ export const CURRENT_CHAPTER_LEVEL_POOL_BINDINGS: ChapterLevelPoolBinding[] = [
 ];
 
 export function getMainlineBoardTierSpec(boardSize: BoardSizeTier): MainlineBoardTierSpec | null {
-    return MAINLINE_BOARD_TIER_SPECS.find((spec) => spec.boardSize === boardSize) ?? null;
+    return findBoardTierSpec(boardSize);
 }
 
 export function getMainlineLevelPoolBucket(bucketId: string): MainlineLevelPoolBucket | null {
-    return MAINLINE_LEVEL_POOL_BUCKETS.find((bucket) => bucket.bucketId === bucketId) ?? null;
+    return findPoolBucket(bucketId);
 }
 
 export function getMainlineLevelPoolRoute(routeId: string): MainlineLevelPoolRoute | null {
-    return MAINLINE_LEVEL_POOL_ROUTES.find((route) => route.routeId === routeId) ?? null;
+    return findPoolRoute(routeId);
 }
 
 export function expandMainlineLevelPoolRoute(routeId: string, includeExtended = true): string[] {
@@ -552,6 +596,13 @@ export function expandMainlineLevelPoolRoute(routeId: string, includeExtended = 
     if (!route) {
         return [];
     }
-    const slots = includeExtended ? [...route.mainline, ...route.extended] : route.mainline;
-    return slots.flatMap((slot) => Array.from({ length: slot.count }, () => slot.bucketId));
+    const slots = includeExtended ? route.mainline.concat(route.extended) : route.mainline;
+    const bucketIds: string[] = [];
+    for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
+        const slot = slots[slotIndex];
+        for (let countIndex = 0; countIndex < slot.count; countIndex += 1) {
+            bucketIds.push(slot.bucketId);
+        }
+    }
+    return bucketIds;
 }

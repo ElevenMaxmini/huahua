@@ -208,7 +208,13 @@ export const MAINLINE_CURVE_GUARDRAILS: MainlineCurveGuardrail[] = [
 ];
 
 export function getBucketExperienceAcceptance(bucketId: string): MainlineBucketExperienceAcceptance | null {
-    return MAINLINE_BUCKET_EXPERIENCE_ACCEPTANCE.find((entry) => entry.bucketId === bucketId) ?? null;
+    for (let index = 0; index < MAINLINE_BUCKET_EXPERIENCE_ACCEPTANCE.length; index += 1) {
+        const entry = MAINLINE_BUCKET_EXPERIENCE_ACCEPTANCE[index];
+        if (entry.bucketId === bucketId) {
+            return entry;
+        }
+    }
+    return null;
 }
 
 export function getChapterPhaseAcceptance(chapterId: string): MainlineChapterPhaseAcceptance[] {
@@ -216,12 +222,15 @@ export function getChapterPhaseAcceptance(chapterId: string): MainlineChapterPha
 }
 
 export function findChapterPhaseAcceptance(chapterId: string, levelIndexInChapter: number): MainlineChapterPhaseAcceptance | null {
-    return (
-        MAINLINE_CHAPTER_PHASE_ACCEPTANCE.find(
-            (entry) =>
-                entry.chapterId === chapterId &&
-                levelIndexInChapter >= entry.levelStart &&
-                levelIndexInChapter <= entry.levelEnd,
-        ) ?? null
-    );
+    for (let index = 0; index < MAINLINE_CHAPTER_PHASE_ACCEPTANCE.length; index += 1) {
+        const entry = MAINLINE_CHAPTER_PHASE_ACCEPTANCE[index];
+        if (
+            entry.chapterId === chapterId &&
+            levelIndexInChapter >= entry.levelStart &&
+            levelIndexInChapter <= entry.levelEnd
+        ) {
+            return entry;
+        }
+    }
+    return null;
 }

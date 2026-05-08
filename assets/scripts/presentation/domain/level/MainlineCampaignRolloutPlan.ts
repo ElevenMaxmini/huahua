@@ -58,7 +58,8 @@ export const MAINLINE_PRODUCTION_LEVEL_TARGET = MAINLINE_CHAPTER_ROLLOUTS.reduce
 );
 
 function getRouteIdForChapter(chapterId: string): string {
-    const routeId = CURRENT_CHAPTER_LEVEL_POOL_BINDINGS.find((binding) => binding.chapterId === chapterId)?.routeId ?? null;
+    const binding = CURRENT_CHAPTER_LEVEL_POOL_BINDINGS.find((entry) => entry.chapterId === chapterId);
+    const routeId = binding ? binding.routeId : null;
     if (!routeId) {
         throw new Error(`No route binding configured for chapter ${chapterId}.`);
     }
@@ -70,7 +71,13 @@ function getRolloutLevelCount(rollout: MainlineCampaignChapterRollout, mode: Mai
 }
 
 export function getMainlineChapterRollout(chapterId: string): MainlineCampaignChapterRollout | null {
-    return MAINLINE_CHAPTER_ROLLOUTS.find((entry) => entry.chapterId === chapterId) ?? null;
+    for (let index = 0; index < MAINLINE_CHAPTER_ROLLOUTS.length; index += 1) {
+        const entry = MAINLINE_CHAPTER_ROLLOUTS[index];
+        if (entry.chapterId === chapterId) {
+            return entry;
+        }
+    }
+    return null;
 }
 
 export function buildMainlineCampaignBucketEntries(
@@ -79,8 +86,16 @@ export function buildMainlineCampaignBucketEntries(
     const entries: MainlineCampaignBucketEntry[] = [];
     let globalLevelIndex = 0;
 
-    for (const rollout of MAINLINE_CHAPTER_ROLLOUTS) {
-        const chapter = CHAPTER_DEFINITIONS.find((entry) => entry.id === rollout.chapterId) ?? null;
+    for (let rolloutIndex = 0; rolloutIndex < MAINLINE_CHAPTER_ROLLOUTS.length; rolloutIndex += 1) {
+        const rollout = MAINLINE_CHAPTER_ROLLOUTS[rolloutIndex];
+        let chapter = null;
+        for (let chapterIndex = 0; chapterIndex < CHAPTER_DEFINITIONS.length; chapterIndex += 1) {
+            const chapterEntry = CHAPTER_DEFINITIONS[chapterIndex];
+            if (chapterEntry.id === rollout.chapterId) {
+                chapter = chapterEntry;
+                break;
+            }
+        }
         if (!chapter) {
             throw new Error(`No chapter definition found for rollout chapter ${rollout.chapterId}.`);
         }

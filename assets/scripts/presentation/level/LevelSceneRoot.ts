@@ -257,6 +257,8 @@ export class LevelSceneRoot extends Component {
     private inputDebugSequence = 0;
     private formalWinPending = false;
     private formalWinTimer: ReturnType<typeof setTimeout> | null = null;
+    private levelToastText = '';
+    private levelToastTimer: ReturnType<typeof setTimeout> | null = null;
     private coordinatesEnabled = true;
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
@@ -312,6 +314,7 @@ export class LevelSceneRoot extends Component {
         flushAnalyticsPageView({ reason: 'level_destroy' });
         this.inputController.dispose();
         this.clearPendingFormalWin();
+        this.clearLevelToast();
         this.unbindInput();
         this.unbindDebugHooks();
     }
@@ -661,6 +664,7 @@ export class LevelSceneRoot extends Component {
                         : undefined,
                 bottleHintText: this.getFormalBottleHintText(),
                 coordinatesEnabled: this.coordinatesEnabled,
+                spotlightTool: this.getFormalToolSpotlight(),
                 ...buildMainLevelToolState(progress, progress.levelIndex),
             });
             this.syncFormalToolTargets(layout, progress);
@@ -784,12 +788,7 @@ export class LevelSceneRoot extends Component {
         this.challengeSettlement = null;
         this.pendingGardenGuide = false;
         this.applyRuntimeLayout();
-        this.message =
-            route.source === 'tutorial'
-                ? '\u53cc\u51fb\u627e\u5230\u82b1\u82b1\uff0c\u70b9\u51fb\u6807\u8bb0 X\u3002'
-                : route.source === 'challenge'
-                  ? '\u8ba1\u65f6\u8bd5\u70bc\uff1a\u53cc\u51fb\u627e\u82b1\uff0c\u5355\u51fb\u6807\u8bb0 X\u3002'
-                : '\u70b9\u51fb\u6807\u8bb0 X\uff0c\u53cc\u51fb\u786e\u8ba4\u82b1\u82b1\u3002';
+        this.message = this.buildInitialLevelMessage(route, progress);
         this.inputController.dispose();
 
         this.boardView?.bind(this.boardModel);
@@ -1283,6 +1282,53 @@ export class LevelSceneRoot extends Component {
                 height: Math.round(62 * layout.scale),
             },
         };
+    }
+
+    private buildInitialLevelMessage(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): string {
+        if (route.source === 'tutorial') {
+            return '\u53cc\u51fb\u627e\u5230\u82b1\u82b1\uff0c\u70b9\u51fb\u6807\u8bb0 X\u3002';
+        }
+        if (route.source === 'challenge') {
+            return '\u8ba1\u65f6\u8bd5\u70bc\uff1a\u53cc\u51fb\u627e\u82b1\uff0c\u5355\u51fb\u6807\u8bb0 X\u3002';
+        }
+        if (this.shouldGuideRevealTool(route, progress)) {
+            return '\u8fd9\u4e00\u5173\u5f00\u5c40\u6ca1\u6709\u82b1\u82b1\uff0c\u5148\u70b9\u201c\u76f4\u663e\u201d\u627e\u5230\u7b2c\u4e00\u6735\u3002';
+        }
+        return '\u70b9\u51fb\u6807\u8bb0 X\uff0c\u53cc\u51fb\u786e\u8ba4\u82b1\u82b1\u3002';
+    }
+
+    private getFormalToolSpotlight(): 'reveal' | undefined {
+        if (!this.currentRoute) {
+            return undefined;
+        }
+        const progress = normalizeProgressionState(getProgressionState());
+        return this.shouldGuideRevealTool(this.currentRoute, progress) ? 'reveal' : undefined;
+    }
+
+    private shouldGuideRevealTool(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): boolean {
+        if (route.source !== 'main' || !this.currentLevel || !this.boardModel) {
+            return false;
+        }
+        if (this.currentLevel.preset.flowers.length > 0 || this.boardModel.countFlowers() > 0) {
+            return false;
+        }
+        const toolState = buildMainLevelToolState(progress, route.levelIndex);
+        if (toolState.revealLocked || progress.revealStock <= 0) {
+            return false;
+        }
+        return this.getNoPresetMainLevelOrdinal(route.levelIndex) <= 3;
+    }
+
+    private getNoPresetMainLevelOrdinal(levelIndex: number): number {
+        let count = 0;
+        const lastIndex = Math.min(levelIndex, getMainLevelCount() - 1);
+        for (let index = 0; index <= lastIndex; index += 1) {
+            const level = getMainLevelDefinition(index);
+            if (level.preset.flowers.length === 0) {
+                count += 1;
+            }
+        }
+        return count;
     }
 
     private syncFormalToolTargets(layout: FormalRuntimeLayout, progress = normalizeProgressionState(getProgressionState())): void {
@@ -2050,6 +2096,10 @@ export class LevelSceneRoot extends Component {
             this.refreshHud();
             return;
         }
+        if (this.boardModel.countFlowers() <= 0) {
+            this.showLevelToast('\u68cb\u76d8\u4e0a\u8fd8\u6ca1\u6709\u82b1\u82b1\uff0c\u706f\u6ce1\u6682\u65f6\u65e0\u6cd5\u6392\u9664\u683c\u5b50\u3002');
+            return;
+        }
 
         const uniqueTargets = new Map<string, { row: number; col: number }>();
         for (const flower of this.currentLevel.solution.flowers) {
@@ -2482,7 +2532,8 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
-        const active = this.overlayState !== 'none';
+        const hasToast = this.levelToastText.length > 0;
+        const active = this.overlayState !== 'none' || hasToast;
         this.overlayRoot.active = active;
         this.overlayRoot.setPosition(0, 0, 0);
 
@@ -2500,6 +2551,15 @@ export class LevelSceneRoot extends Component {
             if (this.statusLabel) {
                 this.statusLabel.node.active = false;
             }
+            this.syncDebugState();
+            return;
+        }
+
+        if (this.overlayState === 'none') {
+            if (this.statusLabel) {
+                this.statusLabel.node.active = false;
+            }
+            this.drawLevelToast(graphics, width, height, this.levelToastText);
             this.syncDebugState();
             return;
         }
@@ -2539,6 +2599,46 @@ export class LevelSceneRoot extends Component {
 
         this.drawFailOverlay(graphics, width);
         this.syncDebugState();
+    }
+
+    private showLevelToast(text: string, durationMs = 1800): void {
+        if (this.levelToastTimer) {
+            clearTimeout(this.levelToastTimer);
+            this.levelToastTimer = null;
+        }
+        this.levelToastText = text;
+        this.refreshOverlay();
+        this.levelToastTimer = setTimeout(() => {
+            this.levelToastText = '';
+            this.levelToastTimer = null;
+            this.refreshOverlay();
+        }, durationMs);
+    }
+
+    private clearLevelToast(): void {
+        if (this.levelToastTimer) {
+            clearTimeout(this.levelToastTimer);
+            this.levelToastTimer = null;
+        }
+        this.levelToastText = '';
+    }
+
+    private drawLevelToast(graphics: Graphics, width: number, height: number, text: string): void {
+        const toastWidth = Math.min(width - 96, 456);
+        const toastHeight = 56;
+        const x = -toastWidth / 2;
+        const y = -height / 2 + 214;
+        graphics.fillColor = new Color(104, 76, 52, 26);
+        graphics.ellipse(0, y - 10, toastWidth * 0.42, 13);
+        graphics.fill();
+        graphics.fillColor = new Color(255, 253, 249, 248);
+        graphics.roundRect(x, y, toastWidth, toastHeight, 22);
+        graphics.fill();
+        graphics.lineWidth = 1.5;
+        graphics.strokeColor = new Color(236, 207, 139, 236);
+        graphics.roundRect(x + 0.5, y + 0.5, toastWidth - 1, toastHeight - 1, 22);
+        graphics.stroke();
+        this.setOverlayAlignedLabel('LevelToastLabel', text, x + 22, y + 12, toastWidth - 44, toastHeight - 24, 18, 24, true, new Color(78, 62, 48, 255), 1);
     }
 
     private drawTutorialCompleteOverlay(graphics: Graphics, width: number): void {

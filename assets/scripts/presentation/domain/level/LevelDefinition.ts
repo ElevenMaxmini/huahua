@@ -46,6 +46,11 @@ export interface LevelCoreRuleValidation {
     presetInSolution: boolean;
 }
 
+interface LevelPoint {
+    row: number;
+    col: number;
+}
+
 interface BaseTemplate {
     sizeTier: BoardSizeTier;
     difficulty: LevelDifficulty;
@@ -267,10 +272,10 @@ const BASE_TEMPLATES = {
         },
         preset: [],
         solution: [
-            { row: 0, col: 0 },
-            { row: 1, col: 2 },
-            { row: 2, col: 3 },
-            { row: 3, col: 1 },
+            { row: 0, col: 1 },
+            { row: 1, col: 3 },
+            { row: 2, col: 0 },
+            { row: 3, col: 2 },
         ],
     },
     normalD: {
@@ -281,10 +286,10 @@ const BASE_TEMPLATES = {
             rows: 4,
             cols: 4,
             regionGrid: [
-                ['R1', 'R1', 'R2', 'R2'],
-                ['R3', 'R1', 'R2', 'R4'],
-                ['R3', 'R3', 'R4', 'R4'],
-                ['R3', 'R4', 'R4', 'R4'],
+                ['R1', 'R1', 'R1', 'R2'],
+                ['R3', 'R3', 'R1', 'R2'],
+                ['R3', 'R4', 'R4', 'R2'],
+                ['R3', 'R4', 'R2', 'R2'],
             ],
             regionStyleMap: {
                 R1: { color: '#F1C764' },
@@ -295,10 +300,10 @@ const BASE_TEMPLATES = {
         },
         preset: [],
         solution: [
-            { row: 0, col: 0 },
-            { row: 1, col: 3 },
-            { row: 2, col: 1 },
-            { row: 3, col: 2 },
+            { row: 0, col: 2 },
+            { row: 1, col: 0 },
+            { row: 2, col: 3 },
+            { row: 3, col: 1 },
         ],
     },
     hardA: {
@@ -1300,7 +1305,7 @@ const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
         { template: 'normalA', transform: 'flipH' },
     ],
     '4x4-dense': [
-        { template: 'normalC', transform: 'flipV' },
+        { template: 'normalB', transform: 'transpose' },
         { template: 'normalD', transform: 'rotate180' },
         { template: 'normalA', transform: 'transpose' },
     ],
@@ -1309,9 +1314,9 @@ const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
         { template: 'hardB', transform: 'none' },
         { template: 'hardC', transform: 'none' },
         { template: 'hardD', transform: 'none' },
-        { template: 'hardA', transform: 'flipH' },
-        { template: 'hardC', transform: 'flipV' },
         { template: 'hardB', transform: 'transpose' },
+        { template: 'hardC', transform: 'flipV' },
+        { template: 'hardC', transform: 'rotate180' },
         { template: 'hardD', transform: 'flipH' },
         { template: 'hardA', transform: 'flipV' },
         { template: 'hardC', transform: 'rotate180' },
@@ -1321,8 +1326,8 @@ const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
         { template: 'hardA', transform: 'transpose' },
         { template: 'hardB', transform: 'rotate180' },
         { template: 'hardC', transform: 'flipH' },
-        { template: 'hardD', transform: 'flipV' },
         { template: 'hardB', transform: 'flipV' },
+        { template: 'hardD', transform: 'flipV' },
         { template: 'hardC', transform: 'rotate180' },
         { template: 'hardD', transform: 'transpose' },
         { template: 'hardA', transform: 'flipV' },
@@ -1358,7 +1363,7 @@ const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
         { template: 'expertF', transform: 'none' },
         { template: 'expertC', transform: 'transpose' },
         { template: 'expertF', transform: 'rotate180' },
-        { template: 'expertF', transform: 'flipH' },
+        { template: 'expertE', transform: 'rotate180' },
     ],
     '7x7-gentle': [
         { template: 'masterA', transform: 'none' },
@@ -1382,8 +1387,8 @@ const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
         { template: 'masterD', transform: 'transpose' },
     ],
     '7x7-dense': [
-        { template: 'masterE', transform: 'flipH' },
         { template: 'masterC', transform: 'flipH' },
+        { template: 'masterE', transform: 'flipH' },
         { template: 'masterB', transform: 'rotate180' },
         { template: 'masterA', transform: 'flipV' },
     ],
@@ -1408,8 +1413,8 @@ const MAINLINE_LEVEL_POOL_LIBRARY: Record<string, ChapterPlan[]> = {
         { template: 'legendD', transform: 'transpose' },
     ],
     '8x8-dense': [
-        { template: 'legendE', transform: 'flipH' },
         { template: 'legendA', transform: 'rotate180' },
+        { template: 'legendE', transform: 'flipH' },
         { template: 'legendC', transform: 'flipH' },
         { template: 'legendB', transform: 'flipV' },
     ],
@@ -1555,11 +1560,21 @@ export function getMainLevelBucketId(index = 0): string | null {
         return null;
     }
     const safeIndex = Math.max(0, Math.min(MAINLINE_LEVEL_PLANS.length - 1, index));
-    return MAINLINE_LEVEL_PLANS[safeIndex]?.bucketId ?? null;
+    const plan = MAINLINE_LEVEL_PLANS[safeIndex];
+    if (!plan) {
+        return null;
+    }
+    return plan.bucketId;
 }
 
 export function getMainlineRouteId(chapterId = IMPLEMENTED_MAINLINE_CHAPTER_ID): string {
-    return CURRENT_CHAPTER_LEVEL_POOL_BINDINGS.find((binding) => binding.chapterId === chapterId)?.routeId ?? 'route-01-onboarding';
+    for (let index = 0; index < CURRENT_CHAPTER_LEVEL_POOL_BINDINGS.length; index += 1) {
+        const binding = CURRENT_CHAPTER_LEVEL_POOL_BINDINGS[index];
+        if (binding.chapterId === chapterId) {
+            return binding.routeId;
+        }
+    }
+    return 'route-01-onboarding';
 }
 
 export function toBoardDefinition(level: LevelDefinition): BoardDefinition {
@@ -1570,7 +1585,7 @@ export function toBoardDefinition(level: LevelDefinition): BoardDefinition {
         regionStyleMap: level.board.regionStyleMap,
         preset: level.preset.flowers,
         solution: level.solution.flowers,
-        showCoordinates: level.showCoordinates ?? false,
+        showCoordinates: level.showCoordinates ? true : false,
     };
 }
 
@@ -1631,13 +1646,13 @@ function buildRuleSafeBoardData(
     rows: number,
     cols: number,
     regionGrid: string[][],
-    solution: Array<{ row: number; col: number }>,
-    preset: Array<{ row: number; col: number }>,
+    solution: Array<LevelPoint>,
+    preset: Array<LevelPoint>,
     seed: number,
 ): {
     regionGrid: string[][];
-    solution: Array<{ row: number; col: number }>;
-    preset: Array<{ row: number; col: number }>;
+    solution: Array<LevelPoint>;
+    preset: Array<LevelPoint>;
 } {
     const initialValidation = validateCoreRules(rows, cols, regionGrid, solution, preset);
     if (initialValidation.valid) {
@@ -1654,7 +1669,10 @@ function buildRuleSafeBoardData(
         initialValidation.flowersNonAdjacent &&
         solution.length === rows &&
         rows === cols;
-    const safeSolution = canKeepSolution ? solution : buildRuleSafeSolution(rows, cols, seed, preset);
+    let safeSolution = solution;
+    if (!canKeepSolution) {
+        safeSolution = buildRuleSafeSolution(rows, cols, seed, preset);
+    }
     const safeRegionGrid = buildRegionGridFromSolution(rows, cols, safeSolution);
     const safePreset = selectRuleSafePreset(preset, safeSolution, preset.length, seed);
 
@@ -1669,8 +1687,8 @@ function validateCoreRules(
     rows: number,
     cols: number,
     regionGrid: string[][],
-    solution: Array<{ row: number; col: number }>,
-    preset: Array<{ row: number; col: number }>,
+    solution: Array<LevelPoint>,
+    preset: Array<LevelPoint>,
 ): LevelCoreRuleValidation {
     const rowSet = new Set<number>();
     const columnSet = new Set<number>();
@@ -1681,7 +1699,8 @@ function validateCoreRules(
     let colorRegionUnique = true;
     let flowersNonAdjacent = true;
 
-    for (const flower of solution) {
+    for (let index = 0; index < solution.length; index += 1) {
+        const flower = solution[index];
         const key = toPointKey(flower);
         solutionKeys.add(key);
         if (rowSet.has(flower.row)) {
@@ -1710,8 +1729,17 @@ function validateCoreRules(
         }
     }
 
-    const presetInSolution = preset.every((point) => solutionKeys.has(toPointKey(point)));
-    const expectedFlowerCount = rows === cols ? rows : Math.min(rows, cols);
+    let presetInSolution = true;
+    for (let index = 0; index < preset.length; index += 1) {
+        if (!solutionKeys.has(toPointKey(preset[index]))) {
+            presetInSolution = false;
+            break;
+        }
+    }
+    let expectedFlowerCount = Math.min(rows, cols);
+    if (rows === cols) {
+        expectedFlowerCount = rows;
+    }
     const hasExpectedFlowerCount = solution.length === expectedFlowerCount;
 
     return {
@@ -1734,26 +1762,31 @@ function buildRuleSafeSolution(
     rows: number,
     cols: number,
     seed: number,
-    lockedPoints: Array<{ row: number; col: number }>,
-): Array<{ row: number; col: number }> {
+    lockedPoints: Array<LevelPoint>,
+): Array<LevelPoint> {
     const lockedByRow = buildValidLockedRows(rows, cols, lockedPoints);
     const lockedSolution = solveRuleSafePermutation(rows, cols, seed, lockedByRow);
-    if (lockedSolution) {
+    if (lockedSolution.length > 0) {
         return lockedSolution;
     }
 
-    return solveRuleSafePermutation(rows, cols, seed, new Map()) ?? buildOddEvenSolution(Math.min(rows, cols));
+    const fallbackSolution = solveRuleSafePermutation(rows, cols, seed, new Map());
+    if (fallbackSolution.length > 0) {
+        return fallbackSolution;
+    }
+    return buildOddEvenSolution(Math.min(rows, cols));
 }
 
 function buildValidLockedRows(
     rows: number,
     cols: number,
-    lockedPoints: Array<{ row: number; col: number }>,
+    lockedPoints: Array<LevelPoint>,
 ): Map<number, number> {
     const lockedByRow = new Map<number, number>();
     const usedColumns = new Set<number>();
 
-    for (const point of lockedPoints) {
+    for (let index = 0; index < lockedPoints.length; index += 1) {
+        const point = lockedPoints[index];
         if (!isPointInside(point, rows, cols) || lockedByRow.has(point.row) || usedColumns.has(point.col)) {
             return new Map();
         }
@@ -1769,12 +1802,12 @@ function solveRuleSafePermutation(
     cols: number,
     seed: number,
     lockedByRow: Map<number, number>,
-): Array<{ row: number; col: number }> | null {
+): Array<LevelPoint> {
     if (rows !== cols) {
-        return null;
+        return [];
     }
 
-    const solution: Array<{ row: number; col: number }> = [];
+    const solution: Array<LevelPoint> = [];
     const usedColumns = new Set<number>();
 
     const visitRow = (row: number): boolean => {
@@ -1783,12 +1816,15 @@ function solveRuleSafePermutation(
         }
 
         const lockedColumn = lockedByRow.get(row);
-        const candidates =
-            typeof lockedColumn === 'number'
-                ? [lockedColumn]
-                : buildColumnCandidateOrder(cols, seed, row);
+        let candidates: Array<number> = [];
+        if (typeof lockedColumn === 'number') {
+            candidates = [lockedColumn];
+        } else {
+            candidates = buildColumnCandidateOrder(cols, seed, row);
+        }
 
-        for (const col of candidates) {
+        for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
+            const col = candidates[candidateIndex];
             if (usedColumns.has(col)) {
                 continue;
             }
@@ -1809,10 +1845,13 @@ function solveRuleSafePermutation(
         return false;
     };
 
-    return visitRow(0) ? solution.map((point) => ({ ...point })) : null;
+    if (visitRow(0)) {
+        return solution.map((point) => ({ ...point }));
+    }
+    return [];
 }
 
-function buildColumnCandidateOrder(cols: number, seed: number, row: number): number[] {
+function buildColumnCandidateOrder(cols: number, seed: number, row: number): Array<number> {
     return Array.from({ length: cols }, (_, col) => col).sort((left, right) => {
         const leftScore = hashCandidate(seed, row, left);
         const rightScore = hashCandidate(seed, row, right);
@@ -1824,7 +1863,7 @@ function hashCandidate(seed: number, row: number, col: number): number {
     return (seed * 1103515245 + row * 2654435761 + col * 97531) >>> 0;
 }
 
-function buildOddEvenSolution(size: number): Array<{ row: number; col: number }> {
+function buildOddEvenSolution(size: number): Array<LevelPoint> {
     const columns = [
         ...Array.from({ length: Math.ceil(size / 2) }, (_, index) => index * 2 + 1).filter((col) => col < size),
         ...Array.from({ length: Math.ceil(size / 2) }, (_, index) => index * 2).filter((col) => col < size),
@@ -1835,19 +1874,20 @@ function buildOddEvenSolution(size: number): Array<{ row: number; col: number }>
 function buildRegionGridFromSolution(
     rows: number,
     cols: number,
-    solution: Array<{ row: number; col: number }>,
+    solution: Array<LevelPoint>,
 ): string[][] {
     const regionGrid = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ''));
     const queue: Array<{ row: number; col: number; regionId: string }> = [];
 
-    solution.forEach((point, index) => {
+    for (let index = 0; index < solution.length; index += 1) {
+        const point = solution[index];
         const regionId = `R${index + 1}`;
         if (!isPointInside(point, rows, cols)) {
-            return;
+            continue;
         }
         regionGrid[point.row][point.col] = regionId;
         queue.push({ ...point, regionId });
-    });
+    }
 
     const directions = [
         { row: -1, col: 0 },
@@ -1859,7 +1899,8 @@ function buildRegionGridFromSolution(
     while (cursor < queue.length) {
         const point = queue[cursor];
         cursor += 1;
-        for (const direction of directions) {
+        for (let directionIndex = 0; directionIndex < directions.length; directionIndex += 1) {
+            const direction = directions[directionIndex];
             const next = {
                 row: point.row + direction.row,
                 col: point.col + direction.col,
@@ -1878,19 +1919,20 @@ function buildRegionGridFromSolution(
 }
 
 function selectRuleSafePreset(
-    preset: Array<{ row: number; col: number }>,
-    solution: Array<{ row: number; col: number }>,
+    preset: Array<LevelPoint>,
+    solution: Array<LevelPoint>,
     targetCount: number,
     seed: number,
-): Array<{ row: number; col: number }> {
+): Array<LevelPoint> {
     if (targetCount <= 0) {
         return [];
     }
 
     const solutionKeys = new Set(solution.map(toPointKey));
-    const selected: Array<{ row: number; col: number }> = [];
+    const selected: Array<LevelPoint> = [];
     const selectedKeys = new Set<string>();
-    for (const point of preset) {
+    for (let index = 0; index < preset.length; index += 1) {
+        const point = preset[index];
         const key = toPointKey(point);
         if (solutionKeys.has(key) && !selectedKeys.has(key)) {
             selected.push({ ...point });
@@ -1901,7 +1943,10 @@ function selectRuleSafePreset(
         }
     }
 
-    const offset = solution.length > 0 ? seed % solution.length : 0;
+    let offset = 0;
+    if (solution.length > 0) {
+        offset = seed % solution.length;
+    }
     for (let index = 0; index < solution.length && selected.length < targetCount; index += 1) {
         const point = solution[(offset + index) % solution.length];
         const key = toPointKey(point);
@@ -1915,8 +1960,12 @@ function selectRuleSafePreset(
     return selected;
 }
 
-function getRegionId(regionGrid: string[][], point: { row: number; col: number }): string | null {
-    return regionGrid[point.row]?.[point.col] ?? null;
+function getRegionId(regionGrid: string[][], point: { row: number; col: number }): string {
+    const row = regionGrid[point.row];
+    if (!row) {
+        return '';
+    }
+    return row[point.col] || '';
 }
 
 function isPointInside(point: { row: number; col: number }, rows: number, cols: number): boolean {
@@ -1938,12 +1987,20 @@ function buildMainlineLevelPlans(bucketEntries: MainlineCampaignBucketEntry[]): 
         if (!plans || plans.length <= 0) {
             throw new Error(`No mainline template library found for bucket ${entry.bucketId}.`);
         }
-        const usageCount = usageByBucket.get(entry.bucketId) ?? 0;
+        const usedCount = usageByBucket.get(entry.bucketId);
+        const usageCount = typeof usedCount === 'number' ? usedCount : 0;
         const plan = plans[usageCount];
         if (!plan) {
             throw new Error(`Bucket ${entry.bucketId} needs at least ${usageCount + 1} plans, only ${plans.length} configured.`);
         }
-        const chapter = CHAPTER_DEFINITIONS.find((chapterEntry) => chapterEntry.id === entry.chapterId) ?? null;
+        let chapter = null;
+        for (let chapterIndex = 0; chapterIndex < CHAPTER_DEFINITIONS.length; chapterIndex += 1) {
+            const chapterEntry = CHAPTER_DEFINITIONS[chapterIndex];
+            if (chapterEntry.id === entry.chapterId) {
+                chapter = chapterEntry;
+                break;
+            }
+        }
         if (!chapter) {
             throw new Error(`No chapter definition found for level entry chapter ${entry.chapterId}.`);
         }
@@ -2002,15 +2059,22 @@ function getDesignNote(difficulty: LevelDifficulty): string {
 }
 
 function cloneLevelDefinition(level: LevelDefinition): LevelDefinition {
+    let regionStyleMap: Record<string, RegionStyle> | undefined = undefined;
+    if (level.board.regionStyleMap) {
+        regionStyleMap = {};
+        const keys = Object.keys(level.board.regionStyleMap);
+        for (let index = 0; index < keys.length; index += 1) {
+            const key = keys[index];
+            regionStyleMap[key] = { ...level.board.regionStyleMap[key] };
+        }
+    }
     return {
         ...level,
         board: {
             rows: level.board.rows,
             cols: level.board.cols,
             regionGrid: level.board.regionGrid.map((row) => row.slice()),
-            regionStyleMap: level.board.regionStyleMap
-                ? Object.fromEntries(Object.entries(level.board.regionStyleMap).map(([key, value]) => [key, { ...value }]))
-                : undefined,
+            regionStyleMap,
         },
         preset: {
             flowers: level.preset.flowers.map((point) => ({ ...point })),

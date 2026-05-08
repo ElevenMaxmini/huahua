@@ -15860,7 +15860,6 @@ export class HomeSceneRoot extends Component {
         }
 
         this.triggerGardenSunReleaseAnimation(nextNode.cost);
-        this.renderDecorations();
         setTimeout(() => {
             if (!this.isComponentAlive()) {
                 return;
@@ -15898,7 +15897,6 @@ export class HomeSceneRoot extends Component {
                 reward_coins: reward?.coins ?? 0,
             });
             this.triggerGardenLightingRewardFx(reward);
-            this.renderDecorations();
             if (reward) {
                 if (
                     !suppressCommercialOffer &&

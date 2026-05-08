@@ -137,6 +137,7 @@ export function buildFormalRuntimeLayout(
     const viewportHeight = baseHeight * scale;
     const viewportLeft = (canvasWidth - viewportWidth) / 2;
     const viewportTop = (canvasHeight - viewportHeight) / 2;
+    const safeTopOffset = getPrototypeSafeTopOffset(canvasWidth, canvasHeight, scale);
     const unit = (value: number): number => value * scale;
     const rect = (x: number, y: number, width: number, height: number): RectLayout => ({
         x: viewportLeft + unit(x),
@@ -146,7 +147,7 @@ export function buildFormalRuntimeLayout(
     });
 
     const side = 18;
-    const contentTop = 18;
+    const contentTop = 18 + safeTopOffset / Math.max(0.0001, scale);
     const contentBottom = baseHeight - 12;
     const contentWidth = baseWidth - side * 2;
     let y = contentTop;
@@ -201,4 +202,15 @@ export function buildFormalRuntimeLayout(
         bottle: rect(bottle.x, bottle.y, bottle.width, bottle.height),
         tools: rect(tools.x, tools.y, tools.width, tools.height),
     };
+}
+
+function getPrototypeSafeTopOffset(canvasWidth: number, canvasHeight: number, prototypeScale: number): number {
+    const aspectRatio = canvasHeight / Math.max(1, canvasWidth);
+    if (aspectRatio >= 2.08) {
+        return 52 * prototypeScale;
+    }
+    if (aspectRatio >= 1.95) {
+        return 30 * prototypeScale;
+    }
+    return 0;
 }

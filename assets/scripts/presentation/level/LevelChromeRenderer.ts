@@ -43,6 +43,7 @@ export interface FormalHudChromeOptions {
     revealLocked: boolean;
     coordinatesEnabled: boolean;
     bottleHintText?: string;
+    spotlightTool?: 'reveal';
 }
 
 export interface FallbackHudChromeOptions {
@@ -148,6 +149,7 @@ export class LevelChromeRenderer {
             options.revealStock,
             options.revealLocked,
             options.coordinatesEnabled,
+            options.spotlightTool,
         );
     }
 
@@ -500,6 +502,7 @@ export class LevelChromeRenderer {
         revealStock: number,
         revealLocked: boolean,
         coordinatesEnabled: boolean,
+        spotlightTool?: 'reveal',
     ): void {
         if (!toolBarRoot) {
             return;
@@ -531,6 +534,9 @@ export class LevelChromeRenderer {
             layout,
             PROTOTYPE_COLORS.blush,
         );
+        if (spotlightTool === 'reveal') {
+            this.drawToolSpotlight(graphics, revealX, topY, buttonWidth, 100 * layout.scale, layout);
+        }
         this.drawCardTool(
             graphics,
             toolBarRoot,
@@ -557,6 +563,35 @@ export class LevelChromeRenderer {
             coordinatesEnabled,
             coordinatesEnabled ? 'ON' : 'OFF',
             layout,
+        );
+    }
+
+    private drawToolSpotlight(graphics: Graphics, x: number, y: number, width: number, height: number, layout: FormalRuntimeLayout): void {
+        this.drawRoundRectScreen(
+            graphics,
+            x - 5 * layout.scale,
+            y - 5 * layout.scale,
+            width + 10 * layout.scale,
+            height + 10 * layout.scale,
+            24 * layout.scale,
+            undefined,
+            new Color(255, 190, 74, 238),
+            layout.canvasWidth,
+            layout.canvasHeight,
+            3 * layout.scale,
+        );
+        this.drawRoundRectScreen(
+            graphics,
+            x - 10 * layout.scale,
+            y - 10 * layout.scale,
+            width + 20 * layout.scale,
+            height + 20 * layout.scale,
+            28 * layout.scale,
+            undefined,
+            new Color(255, 225, 139, 154),
+            layout.canvasWidth,
+            layout.canvasHeight,
+            2 * layout.scale,
         );
     }
 
@@ -821,16 +856,18 @@ export class LevelChromeRenderer {
         width: number,
         height: number,
         radius: number,
-        fillColor: Color,
+        fillColor: Color | undefined,
         strokeColor: Color | undefined,
         canvasWidth: number,
         canvasHeight: number,
         lineWidth = 1,
     ): void {
         const rect = this.screenRectToLocal(x, y, width, height, { canvasWidth, canvasHeight });
-        graphics.fillColor = fillColor;
-        graphics.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
-        graphics.fill();
+        if (fillColor) {
+            graphics.fillColor = fillColor;
+            graphics.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+            graphics.fill();
+        }
         if (!strokeColor) {
             return;
         }
