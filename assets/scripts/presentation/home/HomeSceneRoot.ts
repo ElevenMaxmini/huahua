@@ -2577,7 +2577,7 @@ export class HomeSceneRoot extends Component {
             }
             return true;
         }
-        if (isRegisteredTheme && !this.getGardenThemeRenderCache(this.runtime.gardenPage.themeId).framesReady && !uploadedArtworkCardId) {
+        if (isRegisteredTheme && !this.canRenderGardenThemeHeroArtwork(this.runtime.gardenPage.themeId) && !uploadedArtworkCardId) {
             this.hideGardenHeroArtwork();
             return false;
         }
@@ -3134,6 +3134,11 @@ export class HomeSceneRoot extends Component {
             return true;
         }
         return false;
+    }
+
+    private canRenderGardenThemeHeroArtwork(themeId: string | null | undefined): boolean {
+        const renderCache = this.getGardenThemeRenderCache(themeId);
+        return renderCache.framesReady || renderCache.heroFrameReady;
     }
 
     private drawPrototypeNodeThumbnail(
@@ -3769,6 +3774,9 @@ export class HomeSceneRoot extends Component {
                     return;
                 }
                 renderCache.spriteFrames[key] = error ? null : frame;
+                if (!error && (key === 'houseComplete' || key === 'portraitComplete')) {
+                    renderCache.heroFrameReady = true;
+                }
                 remaining -= 1;
                 if (remaining > 0) {
                     return;
@@ -5383,6 +5391,7 @@ export class HomeSceneRoot extends Component {
             themeId: resolvedThemeId,
             framesRequested: false,
             framesReady: false,
+            heroFrameReady: false,
             spriteFrames: {},
             spriteNodes: {},
             thumbnailNodes: {},

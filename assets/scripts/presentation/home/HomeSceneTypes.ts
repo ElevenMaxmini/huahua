@@ -127,6 +127,7 @@ export interface GardenThemeRenderCache {
     themeId: string;
     framesRequested: boolean;
     framesReady: boolean;
+    heroFrameReady: boolean;
     spriteFrames: Partial<Record<DawnYardArtKey, SpriteFrame | null>>;
     spriteNodes: Partial<Record<DawnYardArtKey, Node>>;
     thumbnailNodes: Partial<Record<DawnYardShowcaseElementKey, Node>>;

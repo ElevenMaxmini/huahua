@@ -1841,19 +1841,18 @@ export class LevelSceneRoot extends Component {
     private async prewarmGardenEntryAssetsInternal(progress: ReturnType<typeof normalizeProgressionState>): Promise<void> {
         const gardenPage = buildGardenPageSummary(progress);
         const assetPaths = new Set<string>();
-        const themeBundle = getGardenThemeAssetBundle(gardenPage.themeId);
-
-        Object.values(themeBundle?.artResources ?? {}).forEach((path) => {
-            if (typeof path === 'string' && path.trim()) {
-                assetPaths.add(path.trim());
-            }
-        });
 
         const previewCardPath = getThemeCardAssetPath(
             gardenPage.displayThemeCardId ?? gardenPage.currentLightingThemeCardId ?? gardenPage.themeCardId,
         );
         if (previewCardPath) {
             assetPaths.add(previewCardPath);
+        } else {
+            const themeBundle = getGardenThemeAssetBundle(gardenPage.themeId);
+            const heroPath = themeBundle?.artResources.houseComplete ?? themeBundle?.artResources.portraitComplete ?? null;
+            if (typeof heroPath === 'string' && heroPath.trim()) {
+                assetPaths.add(heroPath.trim());
+            }
         }
 
         if (assetPaths.size <= 0) {

@@ -5,21 +5,21 @@ export interface ThemeCardAssetEntry {
 }
 
 export const THEME_CARD_ASSETS: Record<string, ThemeCardAssetEntry> = {
-    "dawn-yard-classic": {"assetPath":"garden/theme-cards/dawn-yard-classic","cardName":"街角花店"},
-    "dawn-yard-gilded": {"assetPath":"garden/theme-cards/dawn-yard-gilded","cardName":"午后甜点屋"},
-    "dawn-yard-sunlit": {"assetPath":"garden/theme-cards/dawn-yard-sunlit","cardName":"爷爷的茶室"},
-    "glass-garden-aurora": {"assetPath":"garden/theme-cards/glass-garden-aurora","cardName":"乡间的绿皮车"},
-    "glass-garden-classic": {"assetPath":"garden/theme-cards/glass-garden-classic","cardName":"湖边的小船"},
-    "glass-garden-silver": {"assetPath":"garden/theme-cards/glass-garden-silver","cardName":"春日湖岸"},
-    "terrace-house-classic": {"assetPath":"garden/theme-cards/terrace-house-classic","cardName":"小镇书屋"},
-    "terrace-house-glow": {"assetPath":"garden/theme-cards/terrace-house-glow","cardName":"夏日冰激凌"},
-    "terrace-house-tea": {"assetPath":"garden/theme-cards/terrace-house-tea","cardName":"宝宝玩具屋"},
-    "wind-bell-hill-breeze": {"assetPath":"garden/theme-cards/glass-garden-silver","cardName":"风铃山径·微风"},
-    "wind-bell-hill-chime": {"assetPath":"garden/theme-cards/glass-garden-aurora","cardName":"风铃山径·铃响"},
-    "wind-bell-hill-classic": {"assetPath":"garden/theme-cards/glass-garden-classic","cardName":"风铃山径"},
-    "luminous-harbor-classic": {"assetPath":"garden/theme-cards/terrace-house-classic","cardName":"辉光港湾"},
-    "luminous-harbor-festival": {"assetPath":"garden/theme-cards/terrace-house-glow","cardName":"辉光港湾·庆典"},
-    "luminous-harbor-tide": {"assetPath":"garden/theme-cards/terrace-house-tea","cardName":"辉光港湾·潮汐"},
+    "dawn-yard-classic": {"assetPath": "garden/theme-cards/dawn-yard-classic", "cardName": "\u8857\u89d2\u82b1\u5e97"},
+    "dawn-yard-gilded": {"assetPath": "garden/theme-cards/dawn-yard-gilded", "cardName": "\u5348\u540e\u751c\u70b9\u5c4b"},
+    "dawn-yard-sunlit": {"assetPath": "garden/theme-cards/dawn-yard-sunlit", "cardName": "\u7237\u7237\u7684\u8336\u5ba4"},
+    "glass-garden-aurora": {"assetPath": "garden/theme-cards/glass-garden-aurora", "cardName": "\u4e61\u95f4\u7684\u7eff\u76ae\u8f66"},
+    "glass-garden-classic": {"assetPath": "garden/theme-cards/glass-garden-classic", "cardName": "\u6e56\u8fb9\u7684\u5c0f\u8239"},
+    "glass-garden-silver": {"assetPath": "garden/theme-cards/glass-garden-silver", "cardName": "\u6625\u65e5\u6e56\u5cb8"},
+    "luminous-harbor-classic": {"assetPath": "garden/theme-cards/luminous-harbor-classic", "cardName": "\u8f89\u5149\u6e2f\u6e7e"},
+    "luminous-harbor-festival": {"assetPath": "garden/theme-cards/luminous-harbor-festival", "cardName": "\u8f89\u5149\u6e2f\u6e7e\u00b7\u5e86\u5178"},
+    "luminous-harbor-tide": {"assetPath": "garden/theme-cards/luminous-harbor-tide", "cardName": "\u8f89\u5149\u6e2f\u6e7e\u00b7\u6f6e\u6c50"},
+    "terrace-house-classic": {"assetPath": "garden/theme-cards/terrace-house-classic", "cardName": "\u5c0f\u9547\u4e66\u5c4b"},
+    "terrace-house-glow": {"assetPath": "garden/theme-cards/terrace-house-glow", "cardName": "\u590f\u65e5\u51b0\u6fc0\u51cc"},
+    "terrace-house-tea": {"assetPath": "garden/theme-cards/terrace-house-tea", "cardName": "\u5b9d\u5b9d\u73a9\u5177\u5c4b"},
+    "wind-bell-hill-breeze": {"assetPath": "garden/theme-cards/wind-bell-hill-breeze", "cardName": "\u98ce\u94c3\u5c71\u5f84\u00b7\u5fae\u98ce"},
+    "wind-bell-hill-chime": {"assetPath": "garden/theme-cards/wind-bell-hill-chime", "cardName": "\u98ce\u94c3\u5c71\u5f84\u00b7\u94c3\u54cd"},
+    "wind-bell-hill-classic": {"assetPath": "garden/theme-cards/wind-bell-hill-classic", "cardName": "\u98ce\u94c3\u5c71\u5f84"},
 };
 
 export function getThemeCardAssetPath(cardId: string | null | undefined): string | null {

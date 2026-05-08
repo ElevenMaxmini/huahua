@@ -135,6 +135,96 @@
         "outputHeight": 704
       },
       "updatedAt": "2026-04-28T08:10:02.644Z"
+    },
+    "wind-bell-hill-classic": {
+      "cardId": "wind-bell-hill-classic",
+      "cardName": "风铃山径",
+      "assetPath": "garden/theme-cards/wind-bell-hill-classic",
+      "fileName": "wind-bell-hill-classic.png",
+      "sourceFileName": "derived-from-glass-garden-classic.png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-05-07T08:17:41Z"
+    },
+    "wind-bell-hill-breeze": {
+      "cardId": "wind-bell-hill-breeze",
+      "cardName": "风铃山径·微风",
+      "assetPath": "garden/theme-cards/wind-bell-hill-breeze",
+      "fileName": "wind-bell-hill-breeze.png",
+      "sourceFileName": "derived-from-glass-garden-silver.png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-05-07T08:17:41Z"
+    },
+    "wind-bell-hill-chime": {
+      "cardId": "wind-bell-hill-chime",
+      "cardName": "风铃山径·铃响",
+      "assetPath": "garden/theme-cards/wind-bell-hill-chime",
+      "fileName": "wind-bell-hill-chime.png",
+      "sourceFileName": "derived-from-glass-garden-aurora.png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-05-07T08:17:41Z"
+    },
+    "luminous-harbor-classic": {
+      "cardId": "luminous-harbor-classic",
+      "cardName": "辉光港湾",
+      "assetPath": "garden/theme-cards/luminous-harbor-classic",
+      "fileName": "luminous-harbor-classic.png",
+      "sourceFileName": "derived-from-terrace-house-classic.png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-05-07T08:17:41Z"
+    },
+    "luminous-harbor-tide": {
+      "cardId": "luminous-harbor-tide",
+      "cardName": "辉光港湾·潮汐",
+      "assetPath": "garden/theme-cards/luminous-harbor-tide",
+      "fileName": "luminous-harbor-tide.png",
+      "sourceFileName": "derived-from-terrace-house-tea.png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-05-07T08:17:41Z"
+    },
+    "luminous-harbor-festival": {
+      "cardId": "luminous-harbor-festival",
+      "cardName": "辉光港湾·庆典",
+      "assetPath": "garden/theme-cards/luminous-harbor-festival",
+      "fileName": "luminous-harbor-festival.png",
+      "sourceFileName": "derived-from-terrace-house-glow.png",
+      "crop": {
+        "zoom": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "outputWidth": 512,
+        "outputHeight": 704
+      },
+      "updatedAt": "2026-05-07T08:17:41Z"
     }
   }
 }

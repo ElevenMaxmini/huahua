@@ -37,6 +37,15 @@ export interface LevelDefinition {
     };
 }
 
+export interface LevelCoreRuleValidation {
+    valid: boolean;
+    rowUnique: boolean;
+    columnUnique: boolean;
+    colorRegionUnique: boolean;
+    flowersNonAdjacent: boolean;
+    presetInSolution: boolean;
+}
+
 interface BaseTemplate {
     sizeTier: BoardSizeTier;
     difficulty: LevelDifficulty;
@@ -1565,11 +1574,31 @@ export function toBoardDefinition(level: LevelDefinition): BoardDefinition {
     };
 }
 
+export function validateLevelCoreRules(level: LevelDefinition): LevelCoreRuleValidation {
+    return validateCoreRules(
+        level.board.rows,
+        level.board.cols,
+        level.board.regionGrid,
+        level.solution.flowers,
+        level.preset.flowers,
+    );
+}
+
 function buildLevelFromTemplate(plan: RoutedChapterPlan): LevelDefinition {
     const template = BASE_TEMPLATES[plan.template];
-    const regionGrid = transformGrid(template.board.regionGrid, plan.transform);
-    const rows = regionGrid.length;
-    const cols = regionGrid[0].length;
+    const transformedRegionGrid = transformGrid(template.board.regionGrid, plan.transform);
+    const rows = transformedRegionGrid.length;
+    const cols = transformedRegionGrid[0].length;
+    const transformedPreset = template.preset.map((point) => transformPoint(point, rows, cols, plan.transform));
+    const transformedSolution = template.solution.map((point) => transformPoint(point, rows, cols, plan.transform));
+    const safeBoard = buildRuleSafeBoardData(
+        rows,
+        cols,
+        transformedRegionGrid,
+        transformedSolution,
+        transformedPreset,
+        plan.globalLevelIndex,
+    );
 
     return {
         levelId: buildLevelId(plan.chapterIndex, plan.chapterLevelIndex),
@@ -1586,16 +1615,320 @@ function buildLevelFromTemplate(plan: RoutedChapterPlan): LevelDefinition {
         board: {
             rows,
             cols,
-            regionGrid,
+            regionGrid: safeBoard.regionGrid,
             regionStyleMap: template.board.regionStyleMap,
         },
         preset: {
-            flowers: template.preset.map((point) => transformPoint(point, rows, cols, plan.transform)),
+            flowers: safeBoard.preset,
         },
         solution: {
-            flowers: template.solution.map((point) => transformPoint(point, rows, cols, plan.transform)),
+            flowers: safeBoard.solution,
         },
     };
+}
+
+function buildRuleSafeBoardData(
+    rows: number,
+    cols: number,
+    regionGrid: string[][],
+    solution: Array<{ row: number; col: number }>,
+    preset: Array<{ row: number; col: number }>,
+    seed: number,
+): {
+    regionGrid: string[][];
+    solution: Array<{ row: number; col: number }>;
+    preset: Array<{ row: number; col: number }>;
+} {
+    const initialValidation = validateCoreRules(rows, cols, regionGrid, solution, preset);
+    if (initialValidation.valid) {
+        return {
+            regionGrid,
+            solution,
+            preset,
+        };
+    }
+
+    const canKeepSolution =
+        initialValidation.rowUnique &&
+        initialValidation.columnUnique &&
+        initialValidation.flowersNonAdjacent &&
+        solution.length === rows &&
+        rows === cols;
+    const safeSolution = canKeepSolution ? solution : buildRuleSafeSolution(rows, cols, seed, preset);
+    const safeRegionGrid = buildRegionGridFromSolution(rows, cols, safeSolution);
+    const safePreset = selectRuleSafePreset(preset, safeSolution, preset.length, seed);
+
+    return {
+        regionGrid: safeRegionGrid,
+        solution: safeSolution,
+        preset: safePreset,
+    };
+}
+
+function validateCoreRules(
+    rows: number,
+    cols: number,
+    regionGrid: string[][],
+    solution: Array<{ row: number; col: number }>,
+    preset: Array<{ row: number; col: number }>,
+): LevelCoreRuleValidation {
+    const rowSet = new Set<number>();
+    const columnSet = new Set<number>();
+    const regionSet = new Set<string>();
+    const solutionKeys = new Set<string>();
+    let rowUnique = true;
+    let columnUnique = true;
+    let colorRegionUnique = true;
+    let flowersNonAdjacent = true;
+
+    for (const flower of solution) {
+        const key = toPointKey(flower);
+        solutionKeys.add(key);
+        if (rowSet.has(flower.row)) {
+            rowUnique = false;
+        }
+        if (columnSet.has(flower.col)) {
+            columnUnique = false;
+        }
+        rowSet.add(flower.row);
+        columnSet.add(flower.col);
+
+        const regionId = getRegionId(regionGrid, flower);
+        if (!regionId || regionSet.has(regionId)) {
+            colorRegionUnique = false;
+        }
+        if (regionId) {
+            regionSet.add(regionId);
+        }
+    }
+
+    for (let index = 0; index < solution.length; index += 1) {
+        for (let nextIndex = index + 1; nextIndex < solution.length; nextIndex += 1) {
+            if (arePointsAdjacent(solution[index], solution[nextIndex])) {
+                flowersNonAdjacent = false;
+            }
+        }
+    }
+
+    const presetInSolution = preset.every((point) => solutionKeys.has(toPointKey(point)));
+    const expectedFlowerCount = rows === cols ? rows : Math.min(rows, cols);
+    const hasExpectedFlowerCount = solution.length === expectedFlowerCount;
+
+    return {
+        valid:
+            hasExpectedFlowerCount &&
+            rowUnique &&
+            columnUnique &&
+            colorRegionUnique &&
+            flowersNonAdjacent &&
+            presetInSolution,
+        rowUnique,
+        columnUnique,
+        colorRegionUnique,
+        flowersNonAdjacent,
+        presetInSolution,
+    };
+}
+
+function buildRuleSafeSolution(
+    rows: number,
+    cols: number,
+    seed: number,
+    lockedPoints: Array<{ row: number; col: number }>,
+): Array<{ row: number; col: number }> {
+    const lockedByRow = buildValidLockedRows(rows, cols, lockedPoints);
+    const lockedSolution = solveRuleSafePermutation(rows, cols, seed, lockedByRow);
+    if (lockedSolution) {
+        return lockedSolution;
+    }
+
+    return solveRuleSafePermutation(rows, cols, seed, new Map()) ?? buildOddEvenSolution(Math.min(rows, cols));
+}
+
+function buildValidLockedRows(
+    rows: number,
+    cols: number,
+    lockedPoints: Array<{ row: number; col: number }>,
+): Map<number, number> {
+    const lockedByRow = new Map<number, number>();
+    const usedColumns = new Set<number>();
+
+    for (const point of lockedPoints) {
+        if (!isPointInside(point, rows, cols) || lockedByRow.has(point.row) || usedColumns.has(point.col)) {
+            return new Map();
+        }
+        lockedByRow.set(point.row, point.col);
+        usedColumns.add(point.col);
+    }
+
+    return lockedByRow;
+}
+
+function solveRuleSafePermutation(
+    rows: number,
+    cols: number,
+    seed: number,
+    lockedByRow: Map<number, number>,
+): Array<{ row: number; col: number }> | null {
+    if (rows !== cols) {
+        return null;
+    }
+
+    const solution: Array<{ row: number; col: number }> = [];
+    const usedColumns = new Set<number>();
+
+    const visitRow = (row: number): boolean => {
+        if (row >= rows) {
+            return true;
+        }
+
+        const lockedColumn = lockedByRow.get(row);
+        const candidates =
+            typeof lockedColumn === 'number'
+                ? [lockedColumn]
+                : buildColumnCandidateOrder(cols, seed, row);
+
+        for (const col of candidates) {
+            if (usedColumns.has(col)) {
+                continue;
+            }
+            const previous = solution[row - 1];
+            if (previous && Math.abs(previous.col - col) <= 1) {
+                continue;
+            }
+
+            solution[row] = { row, col };
+            usedColumns.add(col);
+            if (visitRow(row + 1)) {
+                return true;
+            }
+            usedColumns.delete(col);
+            solution.pop();
+        }
+
+        return false;
+    };
+
+    return visitRow(0) ? solution.map((point) => ({ ...point })) : null;
+}
+
+function buildColumnCandidateOrder(cols: number, seed: number, row: number): number[] {
+    return Array.from({ length: cols }, (_, col) => col).sort((left, right) => {
+        const leftScore = hashCandidate(seed, row, left);
+        const rightScore = hashCandidate(seed, row, right);
+        return leftScore - rightScore || left - right;
+    });
+}
+
+function hashCandidate(seed: number, row: number, col: number): number {
+    return (seed * 1103515245 + row * 2654435761 + col * 97531) >>> 0;
+}
+
+function buildOddEvenSolution(size: number): Array<{ row: number; col: number }> {
+    const columns = [
+        ...Array.from({ length: Math.ceil(size / 2) }, (_, index) => index * 2 + 1).filter((col) => col < size),
+        ...Array.from({ length: Math.ceil(size / 2) }, (_, index) => index * 2).filter((col) => col < size),
+    ];
+    return columns.map((col, row) => ({ row, col }));
+}
+
+function buildRegionGridFromSolution(
+    rows: number,
+    cols: number,
+    solution: Array<{ row: number; col: number }>,
+): string[][] {
+    const regionGrid = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ''));
+    const queue: Array<{ row: number; col: number; regionId: string }> = [];
+
+    solution.forEach((point, index) => {
+        const regionId = `R${index + 1}`;
+        if (!isPointInside(point, rows, cols)) {
+            return;
+        }
+        regionGrid[point.row][point.col] = regionId;
+        queue.push({ ...point, regionId });
+    });
+
+    const directions = [
+        { row: -1, col: 0 },
+        { row: 0, col: 1 },
+        { row: 1, col: 0 },
+        { row: 0, col: -1 },
+    ];
+    let cursor = 0;
+    while (cursor < queue.length) {
+        const point = queue[cursor];
+        cursor += 1;
+        for (const direction of directions) {
+            const next = {
+                row: point.row + direction.row,
+                col: point.col + direction.col,
+            };
+            if (!isPointInside(next, rows, cols) || regionGrid[next.row][next.col]) {
+                continue;
+            }
+            regionGrid[next.row][next.col] = point.regionId;
+            queue.push({ ...next, regionId: point.regionId });
+        }
+    }
+
+    return regionGrid.map((row, rowIndex) =>
+        row.map((regionId, colIndex) => regionId || `R${((rowIndex + colIndex) % Math.max(1, solution.length)) + 1}`),
+    );
+}
+
+function selectRuleSafePreset(
+    preset: Array<{ row: number; col: number }>,
+    solution: Array<{ row: number; col: number }>,
+    targetCount: number,
+    seed: number,
+): Array<{ row: number; col: number }> {
+    if (targetCount <= 0) {
+        return [];
+    }
+
+    const solutionKeys = new Set(solution.map(toPointKey));
+    const selected: Array<{ row: number; col: number }> = [];
+    const selectedKeys = new Set<string>();
+    for (const point of preset) {
+        const key = toPointKey(point);
+        if (solutionKeys.has(key) && !selectedKeys.has(key)) {
+            selected.push({ ...point });
+            selectedKeys.add(key);
+        }
+        if (selected.length >= targetCount) {
+            return selected;
+        }
+    }
+
+    const offset = solution.length > 0 ? seed % solution.length : 0;
+    for (let index = 0; index < solution.length && selected.length < targetCount; index += 1) {
+        const point = solution[(offset + index) % solution.length];
+        const key = toPointKey(point);
+        if (selectedKeys.has(key)) {
+            continue;
+        }
+        selected.push({ ...point });
+        selectedKeys.add(key);
+    }
+
+    return selected;
+}
+
+function getRegionId(regionGrid: string[][], point: { row: number; col: number }): string | null {
+    return regionGrid[point.row]?.[point.col] ?? null;
+}
+
+function isPointInside(point: { row: number; col: number }, rows: number, cols: number): boolean {
+    return point.row >= 0 && point.row < rows && point.col >= 0 && point.col < cols;
+}
+
+function arePointsAdjacent(left: { row: number; col: number }, right: { row: number; col: number }): boolean {
+    return Math.abs(left.row - right.row) <= 1 && Math.abs(left.col - right.col) <= 1;
+}
+
+function toPointKey(point: { row: number; col: number }): string {
+    return `${point.row},${point.col}`;
 }
 
 function buildMainlineLevelPlans(bucketEntries: MainlineCampaignBucketEntry[]): RoutedChapterPlan[] {
