@@ -1396,6 +1396,7 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
         codexTab: 'garden',
         levelIndex: Math.max(0, Number(progress.levelIndex) || 0),
         activeChallenge: normalizeActiveChallenge(progress.activeChallenge),
+        activeLevelSession: normalizeActiveLevelSession(progress.activeLevelSession),
         challengeMenuGroupId: progress.challengeMenuGroupId || CHALLENGE_GROUPS[0]?.id || '',
         unlockedLevelCount: Math.max(1, Number(progress.unlockedLevelCount) || 1),
         coins: Math.max(0, Number(progress.coins) || 0),
@@ -3231,6 +3232,59 @@ function normalizeActiveChallenge(state: ActiveChallengeState | null | undefined
         challengeLevelId: state.challengeLevelId,
         challengeOrderIndex: Math.max(0, Number(state.challengeOrderIndex) || 0),
         sourceLevelIndex: Math.max(0, Number(state.sourceLevelIndex) || 0),
+    };
+}
+
+function normalizeActiveLevelSession(state: ProgressionState['activeLevelSession'] | null | undefined): ProgressionState['activeLevelSession'] | null {
+    if (!state || !state.route || !state.levelId || !Array.isArray(state.cellStates)) {
+        return null;
+    }
+
+    const boardRows = Math.max(0, Math.floor(Number(state.boardRows) || 0));
+    const boardCols = Math.max(0, Math.floor(Number(state.boardCols) || 0));
+    if (boardRows <= 0 || boardCols <= 0 || state.cellStates.length !== boardRows) {
+        return null;
+    }
+
+    const cellStates = state.cellStates.map((row) =>
+        Array.from({ length: boardCols }, (_, col) => {
+            const cellState = Array.isArray(row) ? row[col] : null;
+            return cellState === 'flower' || cellState === 'blocked' ? cellState : 'empty';
+        }),
+    );
+    const normalizedRoute = state.route.source === 'challenge'
+        ? {
+              source: 'challenge' as const,
+              levelIndex: Math.max(0, Math.floor(Number(state.route.levelIndex) || 0)),
+              challengeGroupId: state.route.challengeGroupId || '',
+              challengeLevelId: state.route.challengeLevelId || '',
+              challengeOrderIndex: Math.max(0, Math.floor(Number(state.route.challengeOrderIndex) || 0)),
+          }
+        : state.route.source === 'main'
+          ? {
+                source: 'main' as const,
+                levelIndex: Math.max(0, Math.floor(Number(state.route.levelIndex) || 0)),
+            }
+          : null;
+    if (!normalizedRoute) {
+        return null;
+    }
+
+    return {
+        version: Math.max(1, Math.floor(Number(state.version) || 1)),
+        route: normalizedRoute,
+        levelId: String(state.levelId),
+        boardRows,
+        boardCols,
+        cellStates,
+        lives: Math.max(0, Math.floor(Number(state.lives) || 0)),
+        levelMistakes: Math.max(0, Math.floor(Number(state.levelMistakes) || 0)),
+        sunshine: Math.max(0, Math.floor(Number(state.sunshine) || 0)),
+        coordinatesEnabled: state.coordinatesEnabled !== false,
+        challengeElapsedMs: Math.max(0, Math.floor(Number(state.challengeElapsedMs) || 0)),
+        challengeUsedLamp: !!state.challengeUsedLamp,
+        challengeUsedReveal: !!state.challengeUsedReveal,
+        savedAt: Math.max(0, Math.floor(Number(state.savedAt) || 0)),
     };
 }
 

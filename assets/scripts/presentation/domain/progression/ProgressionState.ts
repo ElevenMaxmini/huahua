@@ -116,6 +116,23 @@ export interface ActiveChallengeState {
     sourceLevelIndex: number;
 }
 
+export interface ActiveLevelSessionState {
+    version: number;
+    route: ActiveLevelRoute;
+    levelId: string;
+    boardRows: number;
+    boardCols: number;
+    cellStates: string[][];
+    lives: number;
+    levelMistakes: number;
+    sunshine: number;
+    coordinatesEnabled: boolean;
+    challengeElapsedMs: number;
+    challengeUsedLamp: boolean;
+    challengeUsedReveal: boolean;
+    savedAt: number;
+}
+
 export interface FlowerInventoryState {
     slotId: string;
     entryPage: AppPage;
@@ -131,6 +148,7 @@ export interface ProgressionState {
     codexTab: CodexTabKey;
     levelIndex: number;
     activeChallenge: ActiveChallengeState | null;
+    activeLevelSession: ActiveLevelSessionState | null;
     challengeMenuGroupId: string;
     unlockedLevelCount: number;
     coins: number;
@@ -263,6 +281,7 @@ export function createDefaultProgressionState(): ProgressionState {
         codexTab: 'garden',
         levelIndex: 0,
         activeChallenge: null,
+        activeLevelSession: null,
         challengeMenuGroupId: CHALLENGE_GROUPS[0]?.id ?? '',
         unlockedLevelCount: 1,
         coins: 0,

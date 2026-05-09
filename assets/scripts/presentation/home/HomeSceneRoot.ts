@@ -15605,12 +15605,37 @@ export class HomeSceneRoot extends Component {
 
     private startLevel(): void {
         const progress = normalizeProgressionState(getProgressionState());
+        const levelDefinition = getMainLevelDefinition(progress.levelIndex);
+        const resumableSession =
+            progress.activeLevelSession?.route.source === 'main' &&
+            progress.activeLevelSession.route.levelIndex === progress.levelIndex &&
+            progress.activeLevelSession.levelId === levelDefinition.levelId &&
+            progress.activeLevelSession.boardRows === levelDefinition.board.rows &&
+            progress.activeLevelSession.boardCols === levelDefinition.board.cols
+            ? progress.activeLevelSession
+            : null;
         trackAnalyticsEvent('level_start_click', {
             source_page: this.runtime?.currentPage ?? progress.currentPage,
             level_index: progress.levelIndex,
             stamina: progress.stamina,
             stamina_cost: MAIN_LEVEL_STAMINA_COST,
+            resume_session: !!resumableSession,
         });
+        if (resumableSession) {
+            setProgressionState({
+                ...progress,
+                currentPage: 'level',
+                activeChallenge: null,
+            });
+            trackAnalyticsEvent('level_resume_success', {
+                source_page: this.runtime?.currentPage ?? progress.currentPage,
+                level_index: progress.levelIndex,
+                saved_at: resumableSession.savedAt,
+            });
+            flushAnalyticsPageView({ reason: 'resume_level' });
+            openLevelScene();
+            return;
+        }
         if (progress.stamina < MAIN_LEVEL_STAMINA_COST) {
             trackAnalyticsEvent('level_start_blocked', {
                 reason: 'stamina_insufficient',
@@ -15634,6 +15659,7 @@ export class HomeSceneRoot extends Component {
                 ...progress,
                 currentPage: 'level',
                 activeChallenge: null,
+                activeLevelSession: null,
             },
             MAIN_LEVEL_STAMINA_COST,
         );
@@ -15641,6 +15667,7 @@ export class HomeSceneRoot extends Component {
             ...spentProgress,
             currentPage: 'level',
             activeChallenge: null,
+            activeLevelSession: null,
         });
         trackAnalyticsEvent('level_start_success', {
             source_page: this.runtime?.currentPage ?? progress.currentPage,
@@ -15710,6 +15737,7 @@ export class HomeSceneRoot extends Component {
                 currentPage: 'level',
                 levelIndex: targetLevelIndex,
                 activeChallenge: null,
+                activeLevelSession: null,
                 unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(mainLevelCount, targetLevelIndex + 1)),
             },
             MAIN_LEVEL_STAMINA_COST,
@@ -15719,6 +15747,7 @@ export class HomeSceneRoot extends Component {
             currentPage: 'level',
             levelIndex: targetLevelIndex,
             activeChallenge: null,
+            activeLevelSession: null,
             unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(mainLevelCount, targetLevelIndex + 1)),
         });
         openLevelScene();
@@ -15833,6 +15862,7 @@ export class HomeSceneRoot extends Component {
                 challengeOrderIndex: route.challengeOrderIndex ?? 0,
                 sourceLevelIndex: route.levelIndex,
             },
+            activeLevelSession: null,
             challengeMenuGroupId: route.challengeGroupId ?? progress.challengeMenuGroupId,
         });
         flushAnalyticsPageView({ reason: 'open_challenge' });

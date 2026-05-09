@@ -98,6 +98,8 @@ const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
 const TUTORIAL_WIN_SETTLEMENT_DELAY_MS = FORMAL_WIN_SETTLEMENT_DELAY_MS;
 const NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT = 2;
 const NO_PRESET_REVEAL_GUIDE_COMPENSATION = 2;
+const ACTIVE_LEVEL_SESSION_VERSION = 1;
+const ACTIVE_LEVEL_SESSION_AUTOSAVE_MS = 5000;
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_ENTRY_PREWARM_LEVEL_INDEX = 3;
 const DEFERRED_STARTUP_TASK_DELAY_MS = 180;
@@ -271,6 +273,8 @@ export class LevelSceneRoot extends Component {
     private routeLoadVersion = 0;
     private lastStaminaRecoverAt = 0;
     private coordinatesEnabled = true;
+    private restoredActiveLevelSession = false;
+    private lastActiveLevelSessionAutoSaveAt = 0;
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
         hasBoard: () => this.boardModel !== null,
@@ -317,6 +321,9 @@ export class LevelSceneRoot extends Component {
     }
 
     onDestroy(): void {
+        if (getProgressionState().currentPage === 'level') {
+            this.saveActiveLevelSession();
+        }
         if (this.currentRoute?.source === 'main' && this.overlayState === 'none' && !this.formalWinPending) {
             completeMainlineTelemetryAttempt('abandon');
             this.trackLevelEnd('abandon', { reason: 'scene_destroy' });
@@ -333,6 +340,7 @@ export class LevelSceneRoot extends Component {
 
     update(): void {
         this.refreshNaturalStaminaIfNeeded();
+        this.autoSaveActiveLevelSessionIfNeeded();
         this.refreshAnimatedFormalHud();
 
         if (
@@ -343,6 +351,7 @@ export class LevelSceneRoot extends Component {
         ) {
             this.overlayState = 'fail';
             this.message = '\u8bd5\u70bc\u8d85\u65f6\u3002';
+            this.clearActiveLevelSession();
             this.trackLevelEnd('fail', { reason: 'challenge_timeout' });
             this.refreshHud();
             this.syncDebugState();
@@ -878,6 +887,12 @@ export class LevelSceneRoot extends Component {
         this.lives = progress.maxLives;
         this.sunshine = 0;
         this.levelMistakes = 0;
+        this.coordinatesEnabled = !!this.boardModel.showCoordinates;
+        this.restoredActiveLevelSession = false;
+        const restoredSession = this.tryRestoreActiveLevelSession(progress, route);
+        if (restoredSession) {
+            this.restoredActiveLevelSession = true;
+        }
         this.overlayState = 'none';
         this.overlayActions = [];
         this.clearPendingFormalWin();
@@ -886,19 +901,25 @@ export class LevelSceneRoot extends Component {
         this.challengeSettlement = null;
         this.pendingGardenGuide = false;
         this.applyRuntimeLayout();
-        this.message = this.buildInitialLevelMessage(route, progress);
+        this.message = restoredSession ? '\u5df2\u6062\u590d\u4e0a\u6b21\u672a\u5b8c\u6210\u7684\u5173\u5361\u8fdb\u5ea6\u3002' : this.buildInitialLevelMessage(route, progress);
         this.inputController.dispose();
 
         this.boardView?.bind(this.boardModel);
         this.boardView?.refresh();
         this.refreshBoardHitAreas();
 
-        if (route.source === 'main' || route.source === 'challenge') {
+        if ((route.source === 'main' || route.source === 'challenge') && !restoredSession) {
             this.playInitialSunReleases();
         }
 
         this.maybeOpenBoardTierMilestone(route, progress);
         this.refreshBoardAndHud();
+        if (route.source === 'main' || route.source === 'challenge') {
+            this.saveActiveLevelSession();
+        }
+        if (restoredSession) {
+            this.checkWin();
+        }
         this.scheduleDeferredStartupTasks(route, progress, currentRouteLoadVersion);
     }
 
@@ -924,6 +945,120 @@ export class LevelSceneRoot extends Component {
             this.trackLevelStart();
             this.maybePrewarmGardenEntry(route, progress);
         }, DEFERRED_STARTUP_TASK_DELAY_MS);
+    }
+
+    private tryRestoreActiveLevelSession(progress: ReturnType<typeof normalizeProgressionState>, route: ActiveLevelRoute): boolean {
+        if (!this.boardModel || !this.currentLevel || route.source === 'tutorial') {
+            return false;
+        }
+
+        const session = progress.activeLevelSession;
+        if (!session || !this.isActiveLevelSessionForRoute(session, route, this.currentLevel)) {
+            return false;
+        }
+
+        for (let row = 0; row < this.boardModel.rows; row += 1) {
+            for (let col = 0; col < this.boardModel.cols; col += 1) {
+                const cell = this.boardModel.getCell(row, col);
+                const savedState = session.cellStates[row]?.[col] ?? 'empty';
+                if (cell.isPreset) {
+                    this.boardModel.setCellState(row, col, 'flower');
+                } else {
+                    this.boardModel.setCellState(row, col, savedState === 'flower' || savedState === 'blocked' ? savedState : 'empty');
+                }
+            }
+        }
+
+        this.lives = Math.min(progress.maxLives, Math.max(0, session.lives));
+        this.levelMistakes = Math.max(0, session.levelMistakes);
+        this.sunshine = Math.max(0, session.sunshine);
+        this.coordinatesEnabled = session.coordinatesEnabled;
+        this.boardModel.showCoordinates = this.coordinatesEnabled;
+        if (route.source === 'challenge' && this.challengeState) {
+            const elapsedMs = Math.min(
+                Math.max(0, session.challengeElapsedMs),
+                Math.max(0, this.challengeState.summary.timeLimit * 1000),
+            );
+            this.challengeState.startedAt = Date.now() - elapsedMs;
+            this.challengeState.usedLamp = session.challengeUsedLamp;
+            this.challengeState.usedReveal = session.challengeUsedReveal;
+        }
+        return true;
+    }
+
+    private isActiveLevelSessionForRoute(
+        session: NonNullable<ReturnType<typeof normalizeProgressionState>['activeLevelSession']>,
+        route: ActiveLevelRoute,
+        level: LevelDefinition,
+    ): boolean {
+        if (session.version !== ACTIVE_LEVEL_SESSION_VERSION || session.levelId !== level.levelId) {
+            return false;
+        }
+        if (session.boardRows !== level.board.rows || session.boardCols !== level.board.cols) {
+            return false;
+        }
+        if (session.route.source !== route.source || session.route.levelIndex !== route.levelIndex) {
+            return false;
+        }
+        if (route.source === 'challenge') {
+            return (
+                session.route.challengeGroupId === route.challengeGroupId &&
+                session.route.challengeLevelId === route.challengeLevelId &&
+                session.route.challengeOrderIndex === route.challengeOrderIndex
+            );
+        }
+        return route.source === 'main';
+    }
+
+    private saveActiveLevelSession(): void {
+        if (!this.currentRoute || !this.currentLevel || !this.boardModel || this.currentRoute.source === 'tutorial') {
+            return;
+        }
+        if (this.overlayState === 'win' || this.overlayState === 'challenge-win' || this.overlayState === 'fail' || this.formalWinPending) {
+            return;
+        }
+
+        const cellStates = Array.from({ length: this.boardModel.rows }, (_, row) =>
+            Array.from({ length: this.boardModel?.cols ?? 0 }, (_, col) => this.boardModel?.getCell(row, col).state ?? 'empty'),
+        );
+        const challengeElapsedMs = this.challengeState ? Math.max(0, Date.now() - this.challengeState.startedAt) : 0;
+        patchProgressionState({
+            currentPage: 'level',
+            activeLevelSession: {
+                version: ACTIVE_LEVEL_SESSION_VERSION,
+                route: { ...this.currentRoute },
+                levelId: this.currentLevel.levelId,
+                boardRows: this.boardModel.rows,
+                boardCols: this.boardModel.cols,
+                cellStates,
+                lives: this.lives,
+                levelMistakes: this.levelMistakes,
+                sunshine: this.sunshine,
+                coordinatesEnabled: this.coordinatesEnabled,
+                challengeElapsedMs,
+                challengeUsedLamp: !!this.challengeState?.usedLamp,
+                challengeUsedReveal: !!this.challengeState?.usedReveal,
+                savedAt: Date.now(),
+            },
+        });
+        this.lastActiveLevelSessionAutoSaveAt = Date.now();
+    }
+
+    private clearActiveLevelSession(): void {
+        if (getProgressionState().activeLevelSession) {
+            patchProgressionState({ activeLevelSession: null });
+        }
+    }
+
+    private autoSaveActiveLevelSessionIfNeeded(): void {
+        if (!this.currentRoute || this.currentRoute.source === 'tutorial' || !this.boardModel || this.overlayState !== 'none' || this.formalWinPending) {
+            return;
+        }
+        const now = Date.now();
+        if (now - this.lastActiveLevelSessionAutoSaveAt < ACTIVE_LEVEL_SESSION_AUTOSAVE_MS) {
+            return;
+        }
+        this.saveActiveLevelSession();
     }
 
     private maybePrewarmGardenEntry(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): void {
@@ -1209,6 +1344,17 @@ export class LevelSceneRoot extends Component {
                 revealStock: progress.revealStock,
                 starterRevealStockGranted: progress.starterRevealStockGranted,
                 noPresetRevealGuideCompensationClaimed: progress.noPresetRevealGuideCompensationClaimed,
+                activeLevelSession: progress.activeLevelSession
+                    ? {
+                          source: progress.activeLevelSession.route.source,
+                          levelIndex: progress.activeLevelSession.route.levelIndex,
+                          levelId: progress.activeLevelSession.levelId,
+                          lives: progress.activeLevelSession.lives,
+                          levelMistakes: progress.activeLevelSession.levelMistakes,
+                          savedAt: progress.activeLevelSession.savedAt,
+                      }
+                    : null,
+                restoredActiveLevelSession: this.restoredActiveLevelSession,
                 levelMistakes: this.levelMistakes,
                 dailyTaskSummary: buildDailyTaskSummary(progress),
                 toolState: buildMainLevelToolState(progress, progress.levelIndex),
@@ -1409,6 +1555,7 @@ export class LevelSceneRoot extends Component {
             !this.formalWinPending &&
             this.isHomeNavHit(event)
         ) {
+            this.saveActiveLevelSession();
             patchProgressionState({
                 currentPage: 'home',
             });
@@ -1433,6 +1580,7 @@ export class LevelSceneRoot extends Component {
 
         const shortcutMode = this.getFormalBottleShortcutMode();
         if (shortcutMode === 'garden') {
+            this.saveActiveLevelSession();
             patchProgressionState({
                 currentPage: 'garden',
             });
@@ -1441,6 +1589,7 @@ export class LevelSceneRoot extends Component {
         }
 
         if (shortcutMode === 'home') {
+            this.saveActiveLevelSession();
             patchProgressionState({
                 currentPage: this.currentRoute?.source === 'challenge' ? 'challenge' : 'home',
             });
@@ -1697,6 +1846,7 @@ export class LevelSceneRoot extends Component {
             this.coordinatesEnabled = !this.coordinatesEnabled;
             this.boardModel.showCoordinates = this.coordinatesEnabled;
             this.message = this.coordinatesEnabled ? '\u5df2\u663e\u793a\u68cb\u76d8\u5750\u6807\u3002' : '\u5df2\u9690\u85cf\u68cb\u76d8\u5750\u6807\u3002';
+            this.saveActiveLevelSession();
             this.refreshBoardAndHud();
             return true;
         }
@@ -1813,6 +1963,7 @@ export class LevelSceneRoot extends Component {
             this.message = nextBlocked ? '\u5df2\u6807\u8bb0 X\u3002' : '\u5df2\u53d6\u6d88 X\u3002';
         }
         this.advanceTutorialFlow();
+        this.saveActiveLevelSession();
         this.refreshBoardAndHud();
     }
 
@@ -1837,7 +1988,10 @@ export class LevelSceneRoot extends Component {
             this.message = '\u8fd9\u91cc\u6ca1\u6709\u82b1\uff0c\u5df2\u6263 1 \u5fc3\u3002';
             if (this.lives === 0) {
                 this.overlayState = 'fail';
+                this.clearActiveLevelSession();
                 this.trackLevelEnd('fail', { reason: 'life_empty' });
+            } else {
+                this.saveActiveLevelSession();
             }
             this.refreshBoardAndHud();
             return;
@@ -1847,6 +2001,7 @@ export class LevelSceneRoot extends Component {
         this.guideLayer?.setGuideConfig(null);
         this.message = '\u627e\u5230\u4e00\u6735\u82b1\u3002';
         this.advanceTutorialFlow();
+        this.saveActiveLevelSession();
         this.refreshBoardAndHud();
         this.boardView?.triggerFlowerBloom(row, col);
 
@@ -1962,7 +2117,10 @@ export class LevelSceneRoot extends Component {
             chapterProgress: `${chapterName} \u00b7 \u7b2c ${levelIndexInChapter} \u5173`,
         };
         const nextProgress = applyMainLevelSettlement(progress, this.currentLevel, this.levelMistakes);
-        setProgressionState(nextProgress);
+        setProgressionState({
+            ...nextProgress,
+            activeLevelSession: null,
+        });
         this.trackLevelSettlement('clear', settlement, progress, nextProgress);
         this.trackResourceBalanceSnapshot(nextProgress, 'level', 'level_settlement_clear', {
             level_id: this.currentLevel.levelId,
@@ -2002,7 +2160,10 @@ export class LevelSceneRoot extends Component {
 
         this.overlayState = 'challenge-win';
         this.challengeSettlement = settlementResult.settlement;
-        setProgressionState(settlementResult.nextProgress);
+        setProgressionState({
+            ...settlementResult.nextProgress,
+            activeLevelSession: null,
+        });
         this.trackLevelEnd('clear', {
             challenge_stars: settlementResult.settlement.stars,
             challenge_best_stars: settlementResult.settlement.bestStars,
@@ -2043,6 +2204,7 @@ export class LevelSceneRoot extends Component {
 
         if (targetAction === 'tutorial-continue') {
             markTutorialCompleted();
+            this.clearActiveLevelSession();
             this.loadCurrentRoute();
             return;
         }
@@ -2072,6 +2234,7 @@ export class LevelSceneRoot extends Component {
                 target_page: 'challenge',
             });
             flushAnalyticsPageView({ reason: 'challenge_return' });
+            this.clearActiveLevelSession();
             patchProgressionState({
                 currentPage: 'challenge',
             });
@@ -2105,6 +2268,9 @@ export class LevelSceneRoot extends Component {
                 reason: 'fail_overlay',
                 mistakes: this.levelMistakes,
             });
+        }
+        if (targetAction === 'fail-retry') {
+            this.clearActiveLevelSession();
         }
         this.loadCurrentRoute();
     }
@@ -2197,6 +2363,7 @@ export class LevelSceneRoot extends Component {
                 currentPage: 'level',
                 levelIndex: nextLevelIndex,
                 unlockedLevelCount: nextUnlockedLevelCount,
+                activeLevelSession: null,
             },
             MAIN_LEVEL_STAMINA_COST,
         );
@@ -2205,6 +2372,7 @@ export class LevelSceneRoot extends Component {
             currentPage: 'level',
             levelIndex: nextLevelIndex,
             unlockedLevelCount: nextUnlockedLevelCount,
+            activeLevelSession: null,
         });
         trackAnalyticsEvent('level_next_start', {
             previous_level_index: progress.levelIndex,
@@ -2342,6 +2510,7 @@ export class LevelSceneRoot extends Component {
         this.lives = Math.min(maxLives, this.lives + getRewardedReviveLife());
         this.overlayState = 'none';
         this.message = rewardResult.message;
+        this.saveActiveLevelSession();
         this.refreshHud();
         this.syncDebugState();
     }
@@ -2422,6 +2591,7 @@ export class LevelSceneRoot extends Component {
 
         this.message = clearedCount > 0 ? `\u5df2\u6e05\u7a7a ${clearedCount} \u4e2a X \u6807\u8bb0\u3002` : '\u5f53\u524d\u6ca1\u6709 X \u6807\u8bb0\u53ef\u6e05\u7a7a\u3002';
         this.guideLayer?.setGuideConfig(null);
+        this.saveActiveLevelSession();
         this.refreshBoardAndHud();
     }
 
@@ -2491,6 +2661,7 @@ export class LevelSceneRoot extends Component {
         if (this.challengeState) {
             this.challengeState.usedLamp = true;
         }
+        this.saveActiveLevelSession();
         this.guideLayer?.setGuideConfig({
             focusCells: targets,
             pulseCells: targets,
@@ -2566,6 +2737,7 @@ export class LevelSceneRoot extends Component {
         }
 
         this.boardModel.setCellState(target.row, target.col, 'flower');
+        this.saveActiveLevelSession();
         this.boardView?.triggerFlowerBloom(target.row, target.col);
         this.guideLayer?.setGuideConfig({
             focusCells: [{ row: target.row, col: target.col }],
@@ -2586,12 +2758,14 @@ export class LevelSceneRoot extends Component {
         const endWorld = this.getBottleTargetWorld();
         if (!startWorld || !endWorld || !this.particleLayer) {
             this.sunshine += 1;
+            this.saveActiveLevelSession();
             this.refreshHud();
             return;
         }
 
         this.particleLayer.playSunFlight(startWorld, endWorld, () => {
             this.sunshine += 1;
+            this.saveActiveLevelSession();
             this.refreshHud();
         }, delayMs);
     }
