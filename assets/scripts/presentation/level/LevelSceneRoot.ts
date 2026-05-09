@@ -88,9 +88,7 @@ import {
     isTouchInsideCanvasRectAnyCandidate,
     isTouchInsideCanvasRect as isTouchInsideCanvasRectModel,
 } from '../shared/TouchHitTest';
-import { ensureDebugProgressionPanel } from '../shared/DebugProgressionPanel';
 import { OverlayState } from './LevelTypes';
-import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 import { getGardenThemeAssetBundle } from '../home/GardenThemeAssetRegistry';
 import { getThemeCardAssetPath } from '../home/ThemeCardAssetRegistry';
 
@@ -300,7 +298,6 @@ export class LevelSceneRoot extends Component {
 
     onLoad(): void {
         this.cacheSceneRefs();
-        ensureDebugProgressionPanel(this.node);
         this.applyRuntimeLayout();
         this.bindInput();
         this.bindDebugHooks();
@@ -1094,7 +1091,6 @@ export class LevelSceneRoot extends Component {
 
     private bindDebugHooks(): void {
         const debugGlobal = globalThis as LevelDebugGlobal;
-        ensureDebugProgressionTools();
         debugGlobal.render_game_to_text = this.renderGameToText;
         this.syncDebugState();
     }

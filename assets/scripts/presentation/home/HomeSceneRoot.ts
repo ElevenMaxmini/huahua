@@ -94,8 +94,6 @@ import {
 } from '../domain/progression/ProgressionSystems';
 import { drawSunflowerArt, drawSunflowerFaceArt } from '../board/SunflowerArt';
 import { findHitInNodeRects, isTouchInsideNodeRect, isTouchInsideNodeRectAnyCandidate, RectLike } from '../shared/TouchHitTest';
-import { ensureDebugProgressionPanel } from '../shared/DebugProgressionPanel';
-import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 import { getFlowerArtPresentationConfig } from './FlowerArtResourceRegistry';
 import {
     GardenThemeArtKey,
@@ -399,7 +397,6 @@ export class HomeSceneRoot extends Component {
 
     onLoad(): void {
         this.isTornDown = false;
-        ensureDebugProgressionTools();
         const progress = normalizeProgressionState(getProgressionState());
         if (shouldEnterTutorialFlow(progress)) {
             openLevelScene();
@@ -407,7 +404,6 @@ export class HomeSceneRoot extends Component {
         }
 
         this.cacheSceneRefs();
-        ensureDebugProgressionPanel(this.node);
         this.bindInput();
         this.refreshHome(true);
     }
@@ -16087,8 +16083,10 @@ export class HomeSceneRoot extends Component {
             }
             const missingSunshine = Math.max(0, nextNode.cost - progress.totalSunshine);
             const continueRewardSunshine = getRewardedFlowerhouseSunshineContinueSunshine();
+            const remainingNodeCount = gardenPage.nodeSummaries.filter((entry) => !entry.lit).length;
             if (
                 currentThemeCardId &&
+                remainingNodeCount === 1 &&
                 missingSunshine > 0 &&
                 missingSunshine <= continueRewardSunshine &&
                 isPlacementEnabled('flowerhouse-sunshine-continue') &&
