@@ -21,6 +21,7 @@ import {
     FlowerhouseThemeProgressState,
     getCurrentDateKey,
     ProgressionState,
+    PROTOTYPE_DEFAULT_REVEAL_STOCK,
     PROTOTYPE_INITIAL_STAMINA,
     PROTOTYPE_MAX_LIVES,
     PROTOTYPE_STAMINA_RULE_VERSION,
@@ -1384,6 +1385,11 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
             }
         });
     });
+    const rawRevealStock = Number(progress.revealStock);
+    const starterRevealStockGranted = !!progress.starterRevealStockGranted;
+    const revealStock = starterRevealStockGranted
+        ? Math.max(0, Number.isFinite(rawRevealStock) ? rawRevealStock : PROTOTYPE_DEFAULT_REVEAL_STOCK)
+        : Math.max(PROTOTYPE_DEFAULT_REVEAL_STOCK, Number.isFinite(rawRevealStock) ? rawRevealStock : 0);
     const normalized: ProgressionState = {
         ...progress,
         currentPage,
@@ -1403,7 +1409,9 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
         gardenLevel,
         maxLives: Math.max(1, Number(progress.maxLives) || PROTOTYPE_MAX_LIVES),
         hintStock: Math.max(0, Number(progress.hintStock) || 0),
-        revealStock: Math.max(0, Number(progress.revealStock) || 0),
+        revealStock,
+        starterRevealStockGranted: true,
+        noPresetRevealGuideCompensationClaimed: !!progress.noPresetRevealGuideCompensationClaimed,
         levelMistakes: Math.max(0, Number(progress.levelMistakes) || 0),
         dailyTasks: normalizeDailyTaskState(progress.dailyTasks, todayKey),
         flowerhouseState: normalizedFlowerhouseState,

@@ -95,6 +95,9 @@ import { getThemeCardAssetPath } from '../home/ThemeCardAssetRegistry';
 
 const { ccclass } = _decorator;
 const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
+const TUTORIAL_WIN_SETTLEMENT_DELAY_MS = FORMAL_WIN_SETTLEMENT_DELAY_MS;
+const NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT = 2;
+const NO_PRESET_REVEAL_GUIDE_COMPENSATION = 2;
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_ENTRY_PREWARM_LEVEL_INDEX = 3;
 const DEFERRED_STARTUP_TASK_DELAY_MS = 180;
@@ -260,6 +263,8 @@ export class LevelSceneRoot extends Component {
     private inputBound = false;
     private formalWinPending = false;
     private formalWinTimer: ReturnType<typeof setTimeout> | null = null;
+    private tutorialWinPending = false;
+    private tutorialWinTimer: ReturnType<typeof setTimeout> | null = null;
     private levelToastText = '';
     private levelToastTimer: ReturnType<typeof setTimeout> | null = null;
     private deferredStartupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -269,7 +274,7 @@ export class LevelSceneRoot extends Component {
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
         hasBoard: () => this.boardModel !== null,
-        isOverlayActive: () => this.overlayState !== 'none' || this.formalWinPending,
+        isOverlayActive: () => this.overlayState !== 'none' || this.formalWinPending || this.tutorialWinPending,
         handleOverlayTap: (event) => this.handleOverlayTap(event),
         handleHudTap: (event) => this.handleHudTap(event),
         isTutorialSkipHit: (event) => this.isTutorialSkipHit(event),
@@ -319,6 +324,7 @@ export class LevelSceneRoot extends Component {
         flushAnalyticsPageView({ reason: 'level_destroy' });
         this.inputController.dispose();
         this.clearPendingFormalWin();
+        this.clearPendingTutorialWin();
         this.clearLevelToast();
         this.clearDeferredStartupTasks();
         this.unbindInput();
@@ -875,6 +881,7 @@ export class LevelSceneRoot extends Component {
         this.overlayState = 'none';
         this.overlayActions = [];
         this.clearPendingFormalWin();
+        this.clearPendingTutorialWin();
         this.formalSettlement = null;
         this.challengeSettlement = null;
         this.pendingGardenGuide = false;
@@ -1176,6 +1183,7 @@ export class LevelSceneRoot extends Component {
             tutorialStep: this.tutorialFlow?.stepId ?? null,
             overlay: this.overlayState,
             formalWinPending: this.formalWinPending,
+            tutorialWinPending: this.tutorialWinPending,
             message: this.message,
             curve: {
                 routeId: getMainlineRouteId(mainlineChapter?.id ?? 'chapter-01'),
@@ -1199,6 +1207,8 @@ export class LevelSceneRoot extends Component {
                 bottleSunshine: progress.totalSunshine + this.sunshine,
                 hintStock: progress.hintStock,
                 revealStock: progress.revealStock,
+                starterRevealStockGranted: progress.starterRevealStockGranted,
+                noPresetRevealGuideCompensationClaimed: progress.noPresetRevealGuideCompensationClaimed,
                 levelMistakes: this.levelMistakes,
                 dailyTaskSummary: buildDailyTaskSummary(progress),
                 toolState: buildMainLevelToolState(progress, progress.levelIndex),
@@ -1486,7 +1496,7 @@ export class LevelSceneRoot extends Component {
         if (toolState.revealLocked || progress.revealStock <= 0) {
             return false;
         }
-        return this.getNoPresetMainLevelOrdinal(route.levelIndex) <= 3;
+        return this.getNoPresetMainLevelOrdinal(route.levelIndex) <= NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT;
     }
 
     private getNoPresetMainLevelOrdinal(levelIndex: number): number {
@@ -1861,25 +1871,52 @@ export class LevelSceneRoot extends Component {
         }
 
         if (this.currentRoute?.source === 'tutorial') {
-            if ((this.currentRoute.tutorialLevelIndex ?? 0) === 0) {
-                patchProgressionState({
-                    currentPage: 'level',
-                    tutorialProgress: {
-                        ...getProgressionState().tutorialProgress,
-                        level2Seen: true,
-                    },
-                });
-                this.message = '\u6559\u7a0b 1 \u5b8c\u6210\uff0c\u8fdb\u5165\u6559\u7a0b 2\u3002';
-                this.loadCurrentRoute();
-                return;
-            }
-
-            this.overlayState = 'tutorial-complete';
-            this.refreshHud();
+            this.scheduleTutorialWinSettlement();
             return;
         }
 
         this.scheduleFormalWinSettlement();
+    }
+
+    private scheduleTutorialWinSettlement(): void {
+        if (this.tutorialWinPending || this.overlayState === 'tutorial-complete') {
+            return;
+        }
+
+        this.tutorialWinPending = true;
+        this.syncDebugState();
+        this.tutorialWinTimer = setTimeout(() => {
+            this.tutorialWinTimer = null;
+            this.tutorialWinPending = false;
+            if (this.currentRoute?.source !== 'tutorial' || !this.boardModel || !BoardRules.isSolved(this.boardModel)) {
+                this.syncDebugState();
+                return;
+            }
+            this.completeTutorialWin();
+        }, TUTORIAL_WIN_SETTLEMENT_DELAY_MS);
+    }
+
+    private completeTutorialWin(): void {
+        if (this.currentRoute?.source !== 'tutorial') {
+            return;
+        }
+
+        if ((this.currentRoute.tutorialLevelIndex ?? 0) === 0) {
+            patchProgressionState({
+                currentPage: 'level',
+                tutorialProgress: {
+                    ...getProgressionState().tutorialProgress,
+                    level2Seen: true,
+                },
+            });
+            this.message = '\u6559\u7a0b 1 \u5b8c\u6210\uff0c\u8fdb\u5165\u6559\u7a0b 2\u3002';
+            this.loadCurrentRoute();
+            return;
+        }
+
+        this.overlayState = 'tutorial-complete';
+        this.refreshHud();
+        this.syncDebugState();
     }
 
     private scheduleFormalWinSettlement(): void {
@@ -1983,6 +2020,14 @@ export class LevelSceneRoot extends Component {
             this.formalWinTimer = null;
         }
         this.formalWinPending = false;
+    }
+
+    private clearPendingTutorialWin(): void {
+        if (this.tutorialWinTimer) {
+            clearTimeout(this.tutorialWinTimer);
+            this.tutorialWinTimer = null;
+        }
+        this.tutorialWinPending = false;
     }
 
     public handleOverlayTap(event?: EventTouch): void {
@@ -2479,8 +2524,19 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        const shouldGrantGuideCompensation =
+            this.currentRoute?.source === 'main' &&
+            this.shouldGuideRevealTool(this.currentRoute, progress) &&
+            this.getNoPresetMainLevelOrdinal(this.currentRoute.levelIndex) === NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT &&
+            !progress.noPresetRevealGuideCompensationClaimed;
+        const revealGuideCompensation = shouldGrantGuideCompensation ? NO_PRESET_REVEAL_GUIDE_COMPENSATION : 0;
+        const nextRevealStock = Math.max(0, progress.revealStock - 1) + revealGuideCompensation;
+
         patchProgressionState({
-            revealStock: Math.max(0, progress.revealStock - 1),
+            revealStock: nextRevealStock,
+            noPresetRevealGuideCompensationClaimed: shouldGrantGuideCompensation
+                ? true
+                : progress.noPresetRevealGuideCompensationClaimed,
         });
         markMainlineTelemetryRevealUsed();
         trackAnalyticsEvent('level_tool_use', {
@@ -2488,8 +2544,23 @@ export class LevelSceneRoot extends Component {
             route_source: this.currentRoute?.source,
             level_id: this.currentLevel.levelId,
             level_index: this.currentRoute?.levelIndex,
-            remaining_stock: Math.max(0, progress.revealStock - 1),
+            remaining_stock: nextRevealStock,
+            guide_compensation_reveal: revealGuideCompensation,
         });
+        if (revealGuideCompensation > 0) {
+            this.trackResourceBalanceSnapshot(
+                normalizeProgressionState(getProgressionState()),
+                'level',
+                'no_preset_reveal_guide_compensation',
+                {
+                    level_id: this.currentLevel.levelId,
+                    level_index: this.currentRoute?.levelIndex,
+                    reward_reveal: revealGuideCompensation,
+                    reveal_stock_before: progress.revealStock,
+                    reveal_stock_after: nextRevealStock,
+                },
+            );
+        }
         if (this.challengeState) {
             this.challengeState.usedReveal = true;
         }
@@ -2503,7 +2574,9 @@ export class LevelSceneRoot extends Component {
         if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
             this.playSunRelease(target.row, target.col);
         }
-        this.message = '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
+        this.message = revealGuideCompensation > 0
+            ? `\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002\u5f15\u5bfc\u8865\u7ed9\uff1a\u76f4\u663e +${revealGuideCompensation}\u3002`
+            : '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
         this.refreshBoardAndHud();
         this.checkWin();
     }

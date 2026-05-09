@@ -21,7 +21,7 @@ export type DailyTaskId = 'clear_levels' | 'collect_sun' | 'perfect_clear';
 export const PROTOTYPE_INITIAL_STAMINA = 60;
 export const PROTOTYPE_STAMINA_RULE_VERSION = 3;
 export const PROTOTYPE_DEFAULT_HINT_STOCK = 3;
-export const PROTOTYPE_DEFAULT_REVEAL_STOCK = 0;
+export const PROTOTYPE_DEFAULT_REVEAL_STOCK = 3;
 export const PROTOTYPE_MAX_LIVES = 3;
 export const FLOWERHOUSE_PROGRESS_VERSION = 7;
 export const FLOWERHOUSE_REWARD_BOOST_FREQUENCY_VERSION = 1;
@@ -145,6 +145,8 @@ export interface ProgressionState {
     maxLives: number;
     hintStock: number;
     revealStock: number;
+    starterRevealStockGranted: boolean;
+    noPresetRevealGuideCompensationClaimed: boolean;
     levelMistakes: number;
     dailyTasks: DailyTaskState;
     flowerhouseState: FlowerhouseState;
@@ -275,6 +277,8 @@ export function createDefaultProgressionState(): ProgressionState {
         maxLives: PROTOTYPE_MAX_LIVES,
         hintStock: PROTOTYPE_DEFAULT_HINT_STOCK,
         revealStock: PROTOTYPE_DEFAULT_REVEAL_STOCK,
+        starterRevealStockGranted: false,
+        noPresetRevealGuideCompensationClaimed: false,
         levelMistakes: 0,
         dailyTasks: createDailyTaskState(),
         flowerhouseState: createFlowerhouseState(),
