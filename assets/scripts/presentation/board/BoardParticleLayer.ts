@@ -13,10 +13,17 @@ interface SunFlightParticle {
     onComplete?: () => void;
 }
 
+interface FloatingLifeLossParticle {
+    world: Vec3;
+    startedAt: number;
+    durationMs: number;
+}
+
 @ccclass('BoardParticleLayer')
 export class BoardParticleLayer extends Component {
     private boardModel: BoardModel | null = null;
     private readonly flights: SunFlightParticle[] = [];
+    private readonly lifeLosses: FloatingLifeLossParticle[] = [];
 
     public bind(boardModel: BoardModel): void {
         this.boardModel = boardModel;
@@ -30,7 +37,7 @@ export class BoardParticleLayer extends Component {
         const graphics = this.getComponent(Graphics) ?? this.addComponent(Graphics);
         graphics.clear();
 
-        if (this.flights.length === 0) {
+        if (this.flights.length === 0 && this.lifeLosses.length === 0) {
             return;
         }
 
@@ -65,6 +72,17 @@ export class BoardParticleLayer extends Component {
             this.flights.splice(index, 1);
             flight.onComplete?.();
         }
+
+        for (let index = this.lifeLosses.length - 1; index >= 0; index -= 1) {
+            const particle = this.lifeLosses[index];
+            const rawT = (now - particle.startedAt) / particle.durationMs;
+            const t = Math.min(1, Math.max(0, rawT));
+            const localPoint = uiTransform.convertToNodeSpaceAR(particle.world);
+            this.drawLifeLoss(graphics, localPoint.x, localPoint.y + this.easeOutCubic(t) * 34, t);
+            if (t >= 1) {
+                this.lifeLosses.splice(index, 1);
+            }
+        }
     }
 
     public playSunFlight(startWorld: Vec3, endWorld: Vec3, onComplete?: () => void, delayMs = 0): void {
@@ -85,6 +103,50 @@ export class BoardParticleLayer extends Component {
             seed: this.flights.length * 0.67 + distance * 0.01,
             onComplete,
         });
+    }
+
+    public playLifeLoss(world: Vec3): void {
+        this.lifeLosses.push({
+            world: world.clone(),
+            startedAt: Date.now(),
+            durationMs: 720,
+        });
+        this.refresh();
+    }
+
+    private drawLifeLoss(graphics: Graphics, centerX: number, centerY: number, t: number): void {
+        const alpha = Math.round(255 * Math.max(0, 1 - Math.max(0, t - 0.68) / 0.32));
+        const scale = 1 + Math.sin(Math.min(1, t) * Math.PI) * 0.12;
+        const heartSize = 10.8 * scale;
+        graphics.fillColor = new Color(255, 116, 148, alpha);
+        this.drawHeart(graphics, centerX - 14 * scale, centerY + 1 * scale, heartSize);
+        graphics.fillColor = new Color(118, 70, 82, alpha);
+        this.drawMinusOne(graphics, centerX + 7 * scale, centerY, scale, alpha);
+    }
+
+    private drawHeart(graphics: Graphics, centerX: number, centerY: number, size: number): void {
+        graphics.moveTo(centerX, centerY - size * 0.7);
+        graphics.bezierCurveTo(centerX - size * 0.64, centerY - size * 0.18, centerX - size * 0.9, centerY + size * 0.34, centerX - size * 0.34, centerY + size * 0.5);
+        graphics.bezierCurveTo(centerX - size * 0.08, centerY + size * 0.58, centerX - size * 0.02, centerY + size * 0.26, centerX, centerY + size * 0.16);
+        graphics.bezierCurveTo(centerX + size * 0.02, centerY + size * 0.26, centerX + size * 0.08, centerY + size * 0.58, centerX + size * 0.34, centerY + size * 0.5);
+        graphics.bezierCurveTo(centerX + size * 0.9, centerY + size * 0.34, centerX + size * 0.64, centerY - size * 0.18, centerX, centerY - size * 0.7);
+        graphics.close();
+        graphics.fill();
+        graphics.fillColor = new Color(255, 228, 235, 150);
+        graphics.circle(centerX - size * 0.18, centerY + size * 0.16, size * 0.1);
+        graphics.fill();
+    }
+
+    private drawMinusOne(graphics: Graphics, centerX: number, centerY: number, scale: number, alpha: number): void {
+        graphics.lineWidth = Math.max(2, 2.8 * scale);
+        graphics.strokeColor = new Color(118, 70, 82, alpha);
+        graphics.moveTo(centerX - 6 * scale, centerY + 1 * scale);
+        graphics.lineTo(centerX + 1 * scale, centerY + 1 * scale);
+        graphics.stroke();
+        graphics.lineWidth = Math.max(2, 2.4 * scale);
+        graphics.moveTo(centerX + 8 * scale, centerY + 9 * scale);
+        graphics.lineTo(centerX + 8 * scale, centerY - 9 * scale);
+        graphics.stroke();
     }
 
     private drawSunTrail(graphics: Graphics, uiTransform: UITransform, flight: SunFlightParticle, t: number): void {
@@ -206,5 +268,10 @@ export class BoardParticleLayer extends Component {
 
     private clamp(value: number, min: number, max: number): number {
         return Math.max(min, Math.min(value, max));
+    }
+
+    private easeOutCubic(t: number): number {
+        const inv = 1 - this.clamp(t, 0, 1);
+        return 1 - inv * inv * inv;
     }
 }

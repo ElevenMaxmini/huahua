@@ -27,8 +27,9 @@ import {
 } from './ProgressionState';
 import { CHALLENGE_GROUPS } from './ChallengeConfig';
 
-export const LIFE_RECOVER_MS = 15 * 60 * 1000;
+export const STAMINA_RECOVER_MS = 5 * 60 * 1000;
 export const MAIN_LEVEL_STAMINA_COST = 3;
+export const STAMINA_NATURAL_RECOVER_CAP = PROTOTYPE_INITIAL_STAMINA;
 export const REVEAL_TOOL_UNLOCK_LEVEL = 4;
 export const STARTER_FLOWER_ID = 'daisy-morning';
 export const FLOWERHOUSE_LIGHTING_MILESTONE_STAMINA_REWARD = 1;
@@ -1395,12 +1396,12 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
         stamina: Number(progress.stamina),
         staminaDateKey: progress.staminaDateKey || todayKey,
         staminaRuleVersion: Number(progress.staminaRuleVersion) || PROTOTYPE_STAMINA_RULE_VERSION,
-        maxStamina: Math.max(1, Number(progress.maxStamina) || PROTOTYPE_INITIAL_STAMINA),
+        maxStamina: STAMINA_NATURAL_RECOVER_CAP,
+        nextStaminaRecoverAt: Math.max(0, Number(progress.nextStaminaRecoverAt) || 0),
         totalSunshine: Math.max(0, Number(progress.totalSunshine) || 0),
         lifetimeSunshine: Math.max(0, Number(progress.lifetimeSunshine) || 0),
         gardenLevel,
         maxLives: Math.max(1, Number(progress.maxLives) || PROTOTYPE_MAX_LIVES),
-        nextLifeRecoverAt: Math.max(0, Number(progress.nextLifeRecoverAt) || 0),
         hintStock: Math.max(0, Number(progress.hintStock) || 0),
         revealStock: Math.max(0, Number(progress.revealStock) || 0),
         levelMistakes: Math.max(0, Number(progress.levelMistakes) || 0),
@@ -1425,13 +1426,10 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
         boardTierIntroSeen: { ...(progress.boardTierIntroSeen ?? {}) },
     };
 
-    if (normalized.staminaRuleVersion !== PROTOTYPE_STAMINA_RULE_VERSION || normalized.staminaDateKey !== todayKey) {
-        normalized.staminaRuleVersion = PROTOTYPE_STAMINA_RULE_VERSION;
-        normalized.staminaDateKey = todayKey;
-        normalized.stamina = normalized.maxStamina;
-    } else if (!Number.isFinite(normalized.stamina)) {
-        normalized.stamina = normalized.maxStamina;
-    }
+    normalized.staminaRuleVersion = PROTOTYPE_STAMINA_RULE_VERSION;
+    normalized.staminaDateKey = todayKey;
+    normalized.stamina = recoverNaturalStamina(Number.isFinite(normalized.stamina) ? normalized.stamina : normalized.maxStamina, normalized.nextStaminaRecoverAt, Date.now());
+    normalized.nextStaminaRecoverAt = getNextStaminaRecoverAt(normalized.stamina, normalized.nextStaminaRecoverAt, Date.now());
 
     const shouldGrantStarterFlower =
         normalized.tutorialProgress.completed || normalized.tutorialProgress.skipped || normalized.unlockedLevelCount > 1;
@@ -1439,8 +1437,64 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
         normalized.collectionState.ownedFlowers[STARTER_FLOWER_ID] = 1;
     }
 
-    normalized.stamina = clamp(Math.floor(normalized.stamina), 0, normalized.maxStamina);
+    normalized.stamina = Math.max(0, Math.floor(normalized.stamina));
     return normalized;
+}
+
+function recoverNaturalStamina(stamina: number, nextRecoverAt: number, now: number): number {
+    let recovered = Math.max(0, Math.floor(stamina));
+    let recoverAt = Math.max(0, Math.floor(nextRecoverAt));
+    if (recovered >= STAMINA_NATURAL_RECOVER_CAP || recoverAt <= 0 || now < recoverAt) {
+        return recovered;
+    }
+
+    const elapsedRecoverCount = Math.floor((now - recoverAt) / STAMINA_RECOVER_MS) + 1;
+    recovered = Math.min(STAMINA_NATURAL_RECOVER_CAP, recovered + elapsedRecoverCount);
+    return recovered;
+}
+
+function getNextStaminaRecoverAt(stamina: number, nextRecoverAt: number, now: number): number {
+    const current = Math.max(0, Math.floor(stamina));
+    if (current >= STAMINA_NATURAL_RECOVER_CAP) {
+        return 0;
+    }
+    const recoverAt = Math.max(0, Math.floor(nextRecoverAt));
+    if (recoverAt > now) {
+        return recoverAt;
+    }
+    if (recoverAt > 0) {
+        return recoverAt + (Math.floor((now - recoverAt) / STAMINA_RECOVER_MS) + 1) * STAMINA_RECOVER_MS;
+    }
+    return now + STAMINA_RECOVER_MS;
+}
+
+export function applyStaminaSpend(progress: ProgressionState, cost: number, now = Date.now()): ProgressionState {
+    const normalized = normalizeProgressionState(progress);
+    const nextStamina = Math.max(0, normalized.stamina - Math.max(0, Math.floor(cost)));
+    return {
+        ...normalized,
+        stamina: nextStamina,
+        nextStaminaRecoverAt: getNextStaminaRecoverAt(nextStamina, normalized.nextStaminaRecoverAt, now),
+    };
+}
+
+export function applyStaminaReward(progress: ProgressionState, reward: number): ProgressionState {
+    const normalized = normalizeProgressionState(progress);
+    const nextStamina = Math.max(0, normalized.stamina + Math.max(0, Math.floor(reward)));
+    return {
+        ...normalized,
+        stamina: nextStamina,
+        nextStaminaRecoverAt: getNextStaminaRecoverAt(nextStamina, normalized.nextStaminaRecoverAt, Date.now()),
+    };
+}
+
+function withStaminaRewardState(progress: ProgressionState, stamina: number): ProgressionState {
+    const nextStamina = Math.max(0, Math.floor(stamina));
+    return {
+        ...progress,
+        stamina: nextStamina,
+        nextStaminaRecoverAt: getNextStaminaRecoverAt(nextStamina, progress.nextStaminaRecoverAt, Date.now()),
+    };
 }
 
 export function getGardenConfig(level: number): GardenLevelConfig {
@@ -1604,11 +1658,12 @@ export function claimDailyTaskRewards(progress: ProgressionState): ProgressionSt
             claimed[task.id] = true;
         }
     }
+    const nextStamina = Math.max(0, normalized.stamina + claimableReward.rewardStamina);
 
-    return {
+    return withStaminaRewardState({
         ...normalized,
         coins: normalized.coins + claimableReward.rewardCoin,
-        stamina: clamp(normalized.stamina + claimableReward.rewardStamina, 0, normalized.maxStamina),
+        stamina: nextStamina,
         totalSunshine: normalized.totalSunshine + claimableReward.rewardSun,
         lifetimeSunshine: normalized.lifetimeSunshine + claimableReward.rewardSun,
         hintStock: normalized.hintStock + claimableReward.rewardHint,
@@ -1617,7 +1672,7 @@ export function claimDailyTaskRewards(progress: ProgressionState): ProgressionSt
             ...normalized.dailyTasks,
             claimed,
         },
-    };
+    }, nextStamina);
 }
 
 export function buildGardenUpgradeSummary(progress: ProgressionState): GardenUpgradeSummary {
@@ -2640,10 +2695,11 @@ export function unlockNextFlowerhouseBatchWithReward(progress: ProgressionState)
     const nodeCoinReward = getFlowerhouseLightingCoinReward(card.id, nextBatch.id, currentProgress);
     const staminaReward = nodeStaminaReward + (completedCard ? FLOWERHOUSE_LIGHTING_COMPLETE_CARD_STAMINA_REWARD : 0);
     const coinReward = nodeCoinReward + (completedCard ? FLOWERHOUSE_LIGHTING_COMPLETE_CARD_COINS : 0);
+    const nextStamina = Math.max(0, normalized.stamina + staminaReward);
 
-    const nextProgress = normalizeProgressionState({
+    const nextProgress = normalizeProgressionState(withStaminaRewardState({
         ...normalized,
-        stamina: clamp(normalized.stamina + staminaReward, 0, normalized.maxStamina),
+        stamina: nextStamina,
         coins: Math.max(0, normalized.coins + coinReward),
         totalSunshine: Math.max(0, normalized.totalSunshine - nextBatch.costSunshine),
         flowerhouseState: {
@@ -2664,7 +2720,7 @@ export function unlockNextFlowerhouseBatchWithReward(progress: ProgressionState)
                 },
             },
         },
-    });
+    }, nextStamina));
 
     return {
         nextProgress,
@@ -3061,14 +3117,15 @@ export function claimThemeSeriesReward(
         challengeProgress: { ...normalized.collectionState.challengeProgress },
         seedPouches: { ...normalized.collectionState.seedPouches },
     };
+    const nextStamina = Math.max(0, normalized.stamina + CODEX_THEME_SERIES_REWARD_STAMINA);
 
     return {
-        nextProgress: normalizeProgressionState({
+        nextProgress: normalizeProgressionState(withStaminaRewardState({
             ...normalized,
-            stamina: clamp(normalized.stamina + CODEX_THEME_SERIES_REWARD_STAMINA, 0, normalized.maxStamina),
+            stamina: nextStamina,
             coins: normalized.coins + CODEX_THEME_SERIES_REWARD_COINS,
             collectionState: nextCollectionState,
-        }),
+        }, nextStamina)),
         seriesId,
         seriesName: series.seriesName,
         rewardStamina: CODEX_THEME_SERIES_REWARD_STAMINA,

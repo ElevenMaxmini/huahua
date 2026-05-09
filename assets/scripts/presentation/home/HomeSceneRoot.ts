@@ -60,6 +60,7 @@ import {
     MAIN_LEVEL_STAMINA_COST,
     activateSeedPouch,
     advanceCompletedFlowerhouseLightingCard,
+    applyStaminaSpend,
     assignFlowerToInventorySlot,
     buildChallengeHomeSummary,
     buildCodexPageSummary,
@@ -306,6 +307,7 @@ export class HomeSceneRoot extends Component {
     private overlayText = '';
     private overlayTimer: ReturnType<typeof setTimeout> | null = null;
     private runtime: HomeRuntimeData | null = null;
+    private lastStaminaRecoverAt = 0;
     private headerActionRects: HomeHeaderActionRect[] = [];
     private homeResourceActionRects: HomeHeaderActionRect[] = [];
     private homeStatActionRects: HomeStatActionRect[] = [];
@@ -430,6 +432,7 @@ export class HomeSceneRoot extends Component {
         }
 
         const now = Date.now();
+        this.refreshNaturalStaminaIfNeeded(now);
         if (this.shouldRefreshGardenHeroAnimationOnTick()) {
             if (now - this.lastDecorRenderAt < GARDEN_HERO_ANIMATION_TICK_MS) {
                 return;
@@ -481,6 +484,22 @@ export class HomeSceneRoot extends Component {
         if (this.runtime?.currentPage === 'garden' && this.gardenRewardCapsulePulseFx.length > 0) {
             this.drawStatsCard();
         }
+    }
+
+    private refreshNaturalStaminaIfNeeded(now: number): void {
+        const progress = getProgressionState();
+        const nextRecoverAt = Math.max(0, Number(progress.nextStaminaRecoverAt) || 0);
+        const shouldStartMissingTimer = nextRecoverAt <= 0 && Math.max(0, Math.floor(progress.stamina)) < Math.max(1, Math.floor(progress.maxStamina || 0));
+        if (!shouldStartMissingTimer && (nextRecoverAt <= 0 || now < nextRecoverAt || now - this.lastStaminaRecoverAt < 500)) {
+            return;
+        }
+        this.lastStaminaRecoverAt = now;
+        const normalized = normalizeProgressionState(progress);
+        if (normalized.stamina === progress.stamina && normalized.nextStaminaRecoverAt === nextRecoverAt) {
+            return;
+        }
+        setProgressionState(normalized);
+        this.refreshHome();
     }
 
     private cacheSceneRefs(): void {
@@ -727,6 +746,7 @@ export class HomeSceneRoot extends Component {
             totalLevelCount: getMainLevelCount(),
             currentStamina: progress.stamina,
             maxStamina: progress.maxStamina,
+            nextStaminaRecoverAt: progress.nextStaminaRecoverAt,
             coins: progress.coins,
             totalSunshine: progress.totalSunshine,
             maxLives: progress.maxLives,
@@ -10643,7 +10663,7 @@ export class HomeSceneRoot extends Component {
         const gardenPage = buildGardenPageSummary(progress);
         const intent = this.getActiveStaminaRecoverIntent();
         const rewardAmount = getRewardedStaminaRecover();
-        const previewStamina = Math.min(progress.maxStamina, progress.stamina + rewardAmount);
+        const previewStamina = Math.max(0, progress.stamina + rewardAmount);
         const levelCost = MAIN_LEVEL_STAMINA_COST;
         const usesLevelGoal = intent.source !== 'resource';
         const isFull = progress.stamina >= progress.maxStamina;
@@ -15526,11 +15546,12 @@ export class HomeSceneRoot extends Component {
 
         if (offer.kind === 'flowerhouseRewardDouble') {
             const latest = normalizeProgressionState(getProgressionState());
-            const nextStamina = Math.min(latest.maxStamina, latest.stamina + offer.rewardStamina);
+            const nextStamina = Math.max(0, latest.stamina + offer.rewardStamina);
             const grantedStamina = Math.max(0, nextStamina - latest.stamina);
             const nextProgress = {
                 ...latest,
                 stamina: nextStamina,
+                nextStaminaRecoverAt: nextStamina >= latest.maxStamina ? 0 : latest.nextStaminaRecoverAt,
                 coins: Math.max(0, latest.coins + offer.rewardCoins),
             };
             setProgressionState(nextProgress);
@@ -15552,11 +15573,12 @@ export class HomeSceneRoot extends Component {
         if (offer.kind === 'flowerhouseDailyFirst') {
             const latest = normalizeProgressionState(getProgressionState());
             const claimed = markFlowerhouseDailyFirstAdClaimed(latest);
-            const nextStamina = Math.min(claimed.maxStamina, claimed.stamina + offer.rewardStamina);
+            const nextStamina = Math.max(0, claimed.stamina + offer.rewardStamina);
             const grantedStamina = Math.max(0, nextStamina - claimed.stamina);
             const nextProgress = {
                 ...claimed,
                 stamina: nextStamina,
+                nextStaminaRecoverAt: nextStamina >= claimed.maxStamina ? 0 : claimed.nextStaminaRecoverAt,
                 totalSunshine: Math.max(0, claimed.totalSunshine + offer.rewardSunshine),
                 hintStock: Math.max(0, claimed.hintStock + offer.rewardHint),
                 revealStock: Math.max(0, claimed.revealStock + offer.rewardReveal),
@@ -15607,11 +15629,18 @@ export class HomeSceneRoot extends Component {
             );
             return;
         }
+        const spentProgress = applyStaminaSpend(
+            {
+                ...progress,
+                currentPage: 'level',
+                activeChallenge: null,
+            },
+            MAIN_LEVEL_STAMINA_COST,
+        );
         setProgressionState({
-            ...progress,
+            ...spentProgress,
             currentPage: 'level',
             activeChallenge: null,
-            stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         trackAnalyticsEvent('level_start_success', {
             source_page: this.runtime?.currentPage ?? progress.currentPage,
@@ -15675,13 +15704,22 @@ export class HomeSceneRoot extends Component {
             intent.resumeLevelIndex !== null && mainLevelCount > 0
                 ? Math.max(0, Math.min(mainLevelCount - 1, intent.resumeLevelIndex))
                 : progress.levelIndex;
+        const spentProgress = applyStaminaSpend(
+            {
+                ...progress,
+                currentPage: 'level',
+                levelIndex: targetLevelIndex,
+                activeChallenge: null,
+                unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(mainLevelCount, targetLevelIndex + 1)),
+            },
+            MAIN_LEVEL_STAMINA_COST,
+        );
         setProgressionState({
-            ...progress,
+            ...spentProgress,
             currentPage: 'level',
             levelIndex: targetLevelIndex,
             activeChallenge: null,
             unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(mainLevelCount, targetLevelIndex + 1)),
-            stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         openLevelScene();
     }
@@ -15733,11 +15771,12 @@ export class HomeSceneRoot extends Component {
         }
 
         const latest = normalizeProgressionState(getProgressionState());
-        const nextStamina = Math.min(latest.maxStamina, latest.stamina + rewardAmount);
+        const nextStamina = Math.max(0, latest.stamina + rewardAmount);
         const recovered = Math.max(0, nextStamina - latest.stamina);
         const recoveredProgress = {
             ...latest,
             stamina: nextStamina,
+            nextStaminaRecoverAt: nextStamina >= latest.maxStamina ? 0 : latest.nextStaminaRecoverAt,
         };
         setProgressionState(recoveredProgress);
         this.trackResourceBalanceSnapshot(recoveredProgress, this.runtime?.currentPage ?? 'home', 'stamina_recover_claim', {

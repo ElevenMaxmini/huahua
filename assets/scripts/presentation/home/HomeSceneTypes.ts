@@ -190,6 +190,7 @@ export interface HomeRuntimeData {
     totalLevelCount: number;
     currentStamina: number;
     maxStamina: number;
+    nextStaminaRecoverAt: number;
     coins: number;
     totalSunshine: number;
     maxLives: number;

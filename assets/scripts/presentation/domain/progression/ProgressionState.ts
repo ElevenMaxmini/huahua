@@ -19,7 +19,7 @@ export type CodexTabKey = 'flower' | 'garden';
 export type DailyTaskId = 'clear_levels' | 'collect_sun' | 'perfect_clear';
 
 export const PROTOTYPE_INITIAL_STAMINA = 60;
-export const PROTOTYPE_STAMINA_RULE_VERSION = 2;
+export const PROTOTYPE_STAMINA_RULE_VERSION = 3;
 export const PROTOTYPE_DEFAULT_HINT_STOCK = 3;
 export const PROTOTYPE_DEFAULT_REVEAL_STOCK = 0;
 export const PROTOTYPE_MAX_LIVES = 3;
@@ -138,11 +138,11 @@ export interface ProgressionState {
     staminaDateKey: string;
     staminaRuleVersion: number;
     maxStamina: number;
+    nextStaminaRecoverAt: number;
     totalSunshine: number;
     lifetimeSunshine: number;
     gardenLevel: number;
     maxLives: number;
-    nextLifeRecoverAt: number;
     hintStock: number;
     revealStock: number;
     levelMistakes: number;
@@ -268,11 +268,11 @@ export function createDefaultProgressionState(): ProgressionState {
         staminaDateKey: getCurrentDateKey(),
         staminaRuleVersion: PROTOTYPE_STAMINA_RULE_VERSION,
         maxStamina: PROTOTYPE_INITIAL_STAMINA,
+        nextStaminaRecoverAt: 0,
         totalSunshine: 0,
         lifetimeSunshine: 0,
         gardenLevel: 1,
         maxLives: PROTOTYPE_MAX_LIVES,
-        nextLifeRecoverAt: 0,
         hintStock: PROTOTYPE_DEFAULT_HINT_STOCK,
         revealStock: PROTOTYPE_DEFAULT_REVEAL_STOCK,
         levelMistakes: 0,

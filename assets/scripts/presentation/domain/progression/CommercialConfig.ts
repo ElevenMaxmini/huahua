@@ -7,7 +7,6 @@ export interface FeatureFlags {
 }
 
 export interface RemoteConfigDefaults {
-    lifeRecoverMinutes: number;
     rewardedCoinMultiplier: number;
     rewardedReviveLife: number;
     rewardedStaminaRecover: number;
@@ -49,7 +48,6 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
     rewardedVideoAdUnitId: 'adunit-d84ecd191d6ed2b4',
     fallbackToMockReward: true,
     remoteConfigDefaults: {
-        lifeRecoverMinutes: 15,
         rewardedCoinMultiplier: 3,
         rewardedReviveLife: 1,
         rewardedStaminaRecover: 6,

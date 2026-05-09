@@ -45,6 +45,7 @@ import {
     applyChallengeSettlement,
     applyMainLevelRuntimeInventory,
     applyMainLevelSettlement,
+    applyStaminaSpend,
     buildChallengeRuntimeSummary,
     buildDailyTaskSummary,
     buildGardenPageSummary,
@@ -263,6 +264,7 @@ export class LevelSceneRoot extends Component {
     private levelToastTimer: ReturnType<typeof setTimeout> | null = null;
     private deferredStartupTimer: ReturnType<typeof setTimeout> | null = null;
     private routeLoadVersion = 0;
+    private lastStaminaRecoverAt = 0;
     private coordinatesEnabled = true;
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
@@ -324,6 +326,7 @@ export class LevelSceneRoot extends Component {
     }
 
     update(): void {
+        this.refreshNaturalStaminaIfNeeded();
         this.refreshAnimatedFormalHud();
 
         if (
@@ -362,6 +365,23 @@ export class LevelSceneRoot extends Component {
 
         this.lastTutorialOverlayAnimationAt = now;
         this.refreshOverlay();
+    }
+
+    private refreshNaturalStaminaIfNeeded(): void {
+        const now = Date.now();
+        const progress = getProgressionState();
+        const nextRecoverAt = Math.max(0, Number(progress.nextStaminaRecoverAt) || 0);
+        const shouldStartMissingTimer = nextRecoverAt <= 0 && Math.max(0, Math.floor(progress.stamina)) < Math.max(1, Math.floor(progress.maxStamina || 0));
+        if (!shouldStartMissingTimer && (nextRecoverAt <= 0 || now < nextRecoverAt || now - this.lastStaminaRecoverAt < 500)) {
+            return;
+        }
+        this.lastStaminaRecoverAt = now;
+        const normalized = normalizeProgressionState(progress);
+        if (normalized.stamina === progress.stamina && normalized.nextStaminaRecoverAt === nextRecoverAt) {
+            return;
+        }
+        setProgressionState(normalized);
+        this.refreshHud();
     }
 
     private refreshAnimatedFormalHud(): void {
@@ -1803,6 +1823,7 @@ export class LevelSceneRoot extends Component {
             patchProgressionState({
                 levelMistakes: this.levelMistakes,
             });
+            this.playLifeLossFeedback(row, col);
             this.message = '\u8fd9\u91cc\u6ca1\u6709\u82b1\uff0c\u5df2\u6263 1 \u5fc3\u3002';
             if (this.lives === 0) {
                 this.overlayState = 'fail';
@@ -1824,6 +1845,14 @@ export class LevelSceneRoot extends Component {
         }
 
         this.checkWin();
+    }
+
+    private playLifeLossFeedback(row: number, col: number): void {
+        const cellWorld = this.getCellCenterWorld(row, col);
+        if (!cellWorld || !this.particleLayer) {
+            return;
+        }
+        this.particleLayer.playLifeLoss(cellWorld);
     }
 
     private checkWin(): void {
@@ -2117,11 +2146,20 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
-        patchProgressionState({
+        const spentProgress = applyStaminaSpend(
+            {
+                ...normalized,
+                currentPage: 'level',
+                levelIndex: nextLevelIndex,
+                unlockedLevelCount: nextUnlockedLevelCount,
+            },
+            MAIN_LEVEL_STAMINA_COST,
+        );
+        setProgressionState({
+            ...spentProgress,
             currentPage: 'level',
             levelIndex: nextLevelIndex,
             unlockedLevelCount: nextUnlockedLevelCount,
-            stamina: Math.max(0, normalized.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         trackAnalyticsEvent('level_next_start', {
             previous_level_index: progress.levelIndex,
