@@ -181,7 +181,6 @@ import type {
     OverlayKind,
     RuntimeInteractiveNode,
     ShowcaseActionKey,
-    ShowcaseReplayTargetMode,
     ShowcaseViewMode,
 } from './HomeSceneTypes';
 import { CARD_TEXT_ACCENT, CARD_TEXT_MUTED, COLORS, HOME_UI, PRODUCT_UI_LAYOUT, RectLayout, TextAlign } from './HomeUiTheme';
@@ -197,6 +196,8 @@ const FLOWERHOUSE_REWARD_BOOST_OFFER_DELAY_MS = 1200;
 const FLOWERHOUSE_REWARD_BOOST_UTILITY_SUPPRESS_MS = 2 * 60 * 1000;
 const FLOWERHOUSE_REWARD_BOOST_MIN_STAMINA = 2;
 const FLOWERHOUSE_REWARD_BOOST_MIN_COINS = 10;
+const GARDEN_HERO_ANIMATION_TICK_MS = 96;
+const GARDEN_TRANSIENT_FX_TICK_MS = 33;
 const HOME_SUNFLOWER_ACCESSORIES = [
     { key: 'glasses', title: '眼镜', unlockLevel: 30 },
     { key: 'hat', title: '帽子', unlockLevel: 40 },
@@ -324,8 +325,6 @@ export class HomeSceneRoot extends Component {
     private inventoryClearRect: RectLayout | null = null;
     private showcaseReturnPage: HomePageMode = 'garden';
     private showcaseViewMode: ShowcaseViewMode = 'complete';
-    private showcaseReplayTarget: ShowcaseReplayTargetMode = 'complete';
-    private showcaseReplayStartedAt = 0;
     private inventorySelectionIndex = 0;
     private leaderboardRefreshCount = 0;
     private leaderboardLastRefreshAt = Date.now();
@@ -424,20 +423,18 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        this.syncShowcaseReplayState();
-        this.syncShowcaseReplayLabels();
         const now = Date.now();
-        if (this.shouldRefreshFullDecorationsOnTick()) {
-            if (now - this.lastDecorRenderAt < 48) {
+        if (this.shouldRefreshGardenHeroAnimationOnTick()) {
+            if (now - this.lastDecorRenderAt < GARDEN_HERO_ANIMATION_TICK_MS) {
                 return;
             }
             this.lastDecorRenderAt = now;
             this.lastTransientFxRenderAt = now;
-            this.renderDecorations();
+            this.renderGardenHeroAnimationFrame();
             return;
         }
         if (this.shouldRefreshTransientFxOnTick()) {
-            if (now - this.lastTransientFxRenderAt < 16) {
+            if (now - this.lastTransientFxRenderAt < GARDEN_TRANSIENT_FX_TICK_MS) {
                 return;
             }
             this.lastTransientFxRenderAt = now;
@@ -445,14 +442,18 @@ export class HomeSceneRoot extends Component {
         }
     }
 
-    private shouldRefreshFullDecorationsOnTick(): boolean {
+    private shouldRefreshGardenHeroAnimationOnTick(): boolean {
         if (!this.runtime) {
             return false;
         }
         if (this.gardenHeroAnimation) {
-            return true;
+            const elapsed = Date.now() - this.gardenHeroAnimation.startedAt;
+            if (elapsed <= this.gardenHeroAnimation.durationMs + GARDEN_HERO_ANIMATION_TICK_MS) {
+                return true;
+            }
+            this.gardenHeroAnimation = null;
         }
-        return this.runtime.currentPage === 'showcase' && this.showcaseViewMode === 'replay';
+        return false;
     }
 
     private shouldRefreshTransientFxOnTick(): boolean {
@@ -473,18 +474,6 @@ export class HomeSceneRoot extends Component {
         this.drawGardenSunReleaseFx();
         if (this.runtime?.currentPage === 'garden' && this.gardenRewardCapsulePulseFx.length > 0) {
             this.drawStatsCard();
-        }
-    }
-
-    private syncShowcaseReplayLabels(): void {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return;
-        }
-        if (this.gardenDescLabel) {
-            this.gardenDescLabel.string = this.getShowcasePanelTitle(this.runtime.gardenPage);
-        }
-        if (this.gardenProgressLabel) {
-            this.gardenProgressLabel.string = `\u63d2\u753b\u5143\u7d20 ${this.getShowcaseLitCount(this.runtime.gardenPage)}/${this.runtime.gardenPage.totalNodeCount}`;
         }
     }
 
@@ -817,56 +806,14 @@ export class HomeSceneRoot extends Component {
     private getShowcasePlaybackState(gardenPage: GardenPageSummary) {
         const total = Math.max(1, gardenPage.totalNodeCount);
         const segmentDurationMs = this.getShowcaseSegmentDurationMs(gardenPage);
-        const targetNodeCount = this.showcaseReplayTarget === 'complete' ? gardenPage.totalNodeCount : gardenPage.litNodeCount;
+        const targetNodeCount = this.showcaseViewMode === 'complete' ? gardenPage.totalNodeCount : gardenPage.litNodeCount;
         const targetHead = Math.max(0, Math.min(total, targetNodeCount));
-        if (this.showcaseViewMode !== 'replay') {
-            return {
-                targetHead,
-                currentHead: targetHead,
-                progress: targetHead / total,
-                activeIndex: -1,
-                duration: targetHead * segmentDurationMs,
-            };
-        }
-
-        let elapsed = Math.max(0, Date.now() - this.showcaseReplayStartedAt);
-        let remaining = targetHead;
-        let currentHead = 0;
-        let duration = 0;
-
-        for (let index = 0; index < targetHead; index += 1) {
-            duration += segmentDurationMs;
-        }
-
-        for (let index = 0; index < total && remaining > 0.0001; index += 1) {
-            const segmentDuration = segmentDurationMs;
-            if (elapsed >= segmentDuration) {
-                currentHead += 1;
-                elapsed -= segmentDuration;
-                remaining -= 1;
-                continue;
-            }
-            const holdDuration = segmentDuration * 0.28;
-            const growProgress =
-                elapsed <= holdDuration
-                    ? 0
-                    : this.clamp01(this.easeOutBack(this.clamp01((elapsed - holdDuration) / Math.max(1, segmentDuration - holdDuration))));
-            currentHead += growProgress;
-            return {
-                targetHead,
-                currentHead,
-                progress: currentHead / total,
-                activeIndex: index,
-                duration,
-            };
-        }
-
         return {
             targetHead,
             currentHead: targetHead,
             progress: targetHead / total,
             activeIndex: -1,
-            duration,
+            duration: targetHead * segmentDurationMs,
         };
     }
 
@@ -874,18 +821,12 @@ export class HomeSceneRoot extends Component {
         if (this.showcaseViewMode === 'complete') {
             return 1;
         }
-        if (this.showcaseViewMode === 'replay') {
-            return this.getShowcasePlaybackState(gardenPage).progress;
-        }
         return gardenPage.litProgress;
     }
 
     private getShowcaseLitCount(gardenPage: GardenPageSummary): number {
         if (this.showcaseViewMode === 'complete') {
             return gardenPage.totalNodeCount;
-        }
-        if (this.showcaseViewMode === 'replay') {
-            return Math.min(gardenPage.totalNodeCount, Math.floor(this.getShowcasePlaybackState(gardenPage).currentHead + 0.0001));
         }
         return gardenPage.litNodeCount;
     }
@@ -904,22 +845,11 @@ export class HomeSceneRoot extends Component {
         if (this.showcaseViewMode === 'complete') {
             return null;
         }
-        if (this.showcaseViewMode === 'replay') {
-            const playback = this.getShowcasePlaybackState(gardenPage);
-            if (playback.activeIndex >= 0 && playback.activeIndex < gardenPage.nodeSummaries.length) {
-                return mapNodeCopy(playback.activeIndex);
-            }
-            const litCount = Math.min(gardenPage.nodeSummaries.length, Math.floor(playback.currentHead + 0.0001));
-            return mapNodeCopy(litCount);
-        }
         return mapNodeCopy(gardenPage.litNodeCount);
     }
 
     private getShowcasePanelTitle(gardenPage: GardenPageSummary): string {
         const focusNode = this.getShowcaseFocusNode(gardenPage);
-        if (this.showcaseViewMode === 'replay') {
-            return focusNode ? `\u6b63\u5728\u751f\u957f\u00b7${focusNode.title}` : '\u82b1\u56ed\u6210\u957f\u5b8c\u6210';
-        }
         if (this.showcaseViewMode === 'complete') {
             return '\u5b8c\u6210\u540e\u7684\u82b1\u56ed\u6548\u679c';
         }
@@ -927,9 +857,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private getShowcaseBadgeLabel(): string {
-        if (this.showcaseViewMode === 'replay') {
-            return '\u56de\u653e\u4e2d';
-        }
         if (this.showcaseViewMode === 'complete') {
             return '\u89c2\u8d4f\u6001';
         }
@@ -937,9 +864,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private getShowcaseStageChipLabel(): string {
-        if (this.showcaseViewMode === 'replay') {
-            return '\u751f\u957f\u56de\u653e';
-        }
         if (this.showcaseViewMode === 'complete') {
             return '\u5b8c\u6574\u89c2\u8d4f';
         }
@@ -950,22 +874,7 @@ export class HomeSceneRoot extends Component {
         if (key === 'complete') {
             return this.showcaseViewMode === 'current' ? '\u770b\u5b8c\u6210' : '\u770b\u5f53\u524d';
         }
-        if (key === 'replay') {
-            return '\u751f\u957f\u56de\u653e';
-        }
         return '\u56de\u82b1\u623f';
-    }
-
-    private syncShowcaseReplayState(): void {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return;
-        }
-        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
-        if (Date.now() - this.showcaseReplayStartedAt < playback.duration) {
-            return;
-        }
-        this.showcaseViewMode = this.showcaseReplayTarget === 'complete' ? 'complete' : 'current';
-        this.showcaseReplayStartedAt = 0;
     }
 
     private applyLayout(): void {
@@ -1705,6 +1614,14 @@ export class HomeSceneRoot extends Component {
             const equipped = !!this.runtime.homeSunflowerAccessories[entry.key];
             label.string = equipped ? '\u6458\u4e0b' : entry.unlocked ? '\u6234\u4e0a' : `${entry.unlockLevel}\u5173\u89e3\u9501`;
         });
+    }
+
+    private renderGardenHeroAnimationFrame(): void {
+        if (!this.isComponentAlive() || !this.runtime) {
+            return;
+        }
+        this.drawHeroCard();
+        this.drawGardenSunReleaseFx();
     }
 
     private renderDecorations(): void {
@@ -3964,15 +3881,6 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        if (this.shouldUseGardenPuzzleShowcaseReplay()) {
-            if (!uploadedCardId) {
-                this.applyDawnYardShowcaseAlignedLayerStyle('portraitLine', portraitRect, 0.14, false);
-            }
-            this.syncGardenPuzzleArtwork(portraitRect, revealProgress, 'showcaseReplay');
-            this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, -1, includeSlots);
-            return;
-        }
-
         if (this.showcaseViewMode === 'current' && uploadedCardId) {
             this.syncGardenPuzzleArtwork(portraitRect, revealProgress, 'garden');
             this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, -1, includeSlots);
@@ -4640,19 +4548,12 @@ export class HomeSceneRoot extends Component {
         );
     }
 
-    private shouldUseGardenPuzzleShowcaseReplay(): boolean {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return false;
-        }
-        return this.runtime.gardenPage.totalNodeCount > 0 && this.isDawnYardTheme(this.runtime.gardenPage.themeId);
-    }
-
     private shouldRenderGardenPuzzlePrototype(): boolean {
-        return this.shouldUseGardenPuzzlePrototype() || this.shouldUseGardenPuzzleShowcaseReplay();
+        return this.shouldUseGardenPuzzlePrototype();
     }
 
     private getGardenPuzzleRenderMode(): GardenPuzzleRenderMode {
-        return this.shouldUseGardenPuzzleShowcaseReplay() ? 'showcaseReplay' : 'garden';
+        return 'garden';
     }
 
     private getGardenPuzzlePieces(mode: GardenPuzzleRenderMode = 'garden'): readonly GardenPuzzlePieceDefinition[] {
@@ -4672,10 +4573,6 @@ export class HomeSceneRoot extends Component {
         const totalNodeCount = this.runtime?.gardenPage.totalNodeCount ?? 0;
         if (totalNodeCount <= 0) {
             return 0;
-        }
-        if (mode === 'showcaseReplay' && this.runtime?.currentPage === 'showcase') {
-            const targetProgress = this.clamp01(this.getShowcasePlaybackState(this.runtime.gardenPage).targetHead / totalNodeCount) * pieces.length;
-            return targetProgress * this.getGardenPuzzleReplayTimeline();
         }
         return this.clamp01(revealProgress / totalNodeCount) * pieces.length;
     }
@@ -4775,11 +4672,7 @@ export class HomeSceneRoot extends Component {
     }
 
     private getGardenPuzzleReplayTimeline(): number {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return 0;
-        }
-        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
-        return this.clamp01((Date.now() - this.showcaseReplayStartedAt) / Math.max(1, playback.duration));
+        return 0;
     }
 
     private getGardenPuzzleReplayTargetCoverage(): number {
@@ -7797,9 +7690,6 @@ export class HomeSceneRoot extends Component {
             if (this.showcaseViewMode === 'complete') {
                 return this.runtime.gardenPage.totalNodeCount;
             }
-            if (this.showcaseViewMode === 'replay') {
-                return this.getShowcasePlaybackState(this.runtime.gardenPage).currentHead;
-            }
             return this.runtime.gardenPage.litNodeCount;
         }
 
@@ -9097,7 +8987,7 @@ export class HomeSceneRoot extends Component {
             const actionGap = 10 * unit;
             const actionHeight = 30 * unit;
             const actionTop = size.height - 14 * unit - actionHeight;
-            const buttonWidth = (size.width - innerInset * 2 - actionGap * 2) / 3;
+            const buttonWidth = (size.width - innerInset * 2 - actionGap) / 2;
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28, new Color(255, 251, 246, 255), COLORS.border);
             this.fillRoundRect(
                 graphics,
@@ -9124,7 +9014,6 @@ export class HomeSceneRoot extends Component {
                     fill: this.showcaseViewMode === 'current' ? new Color(255, 231, 176, 255) : new Color(255, 240, 207, 255),
                     stroke: new Color(236, 205, 135, 228),
                 },
-                { key: 'replay', fill: new Color(233, 251, 226, 255), stroke: new Color(189, 221, 160, 220) },
                 { key: 'return', fill: new Color(244, 240, 232, 255), stroke: COLORS.border },
             ];
             this.showcaseActionRects = [];
@@ -13172,8 +13061,7 @@ export class HomeSceneRoot extends Component {
                 0,
                 COLORS.subText,
             );
-            progressLabel.string =
-                this.showcaseViewMode === 'replay' ? '\u56de\u653e\u8fdb\u5ea6' : this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
+            progressLabel.string = this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
             const value = this.ensureRuntimeLabel(this.levelRailRoot, 'ShowcaseValueLabel');
             this.placeSimpleLabel(
                 value,
@@ -14714,7 +14602,7 @@ export class HomeSceneRoot extends Component {
             return;
         }
         this.clearPendingGardenSunBottleGuide();
-        this.openShowcasePage('garden', 'replay');
+        this.openShowcasePage('garden', 'complete');
     }
 
     private handleHeaderAction(actionKey: HeaderActionKey): void {
@@ -14884,10 +14772,6 @@ export class HomeSceneRoot extends Component {
         if (this.runtime?.currentPage === 'showcase') {
             if (event && this.levelRailRoot && this.showcaseActionRects.length > 0) {
                 const target = this.findNodeRectHit(this.levelRailRoot, event, this.showcaseActionRects);
-                if (target?.key === 'replay') {
-                    this.startShowcaseReplay();
-                    return;
-                }
                 if (target?.key === 'return') {
                     this.openPage('garden');
                     return;
@@ -15098,10 +14982,6 @@ export class HomeSceneRoot extends Component {
                 if (target?.key === 'complete') {
                     this.showcaseViewMode = this.showcaseViewMode === 'current' ? 'complete' : 'current';
                     this.refreshHome();
-                    return;
-                }
-                if (target?.key === 'replay') {
-                    this.startShowcaseReplay();
                     return;
                 }
                 if (target?.key === 'return') {
@@ -16008,31 +15888,6 @@ export class HomeSceneRoot extends Component {
         this.showOverlay('codexGardenExpanded', '');
     }
 
-    private replayGardenHeroAnimation(): void {
-        if (!this.runtime) {
-            return;
-        }
-        this.gardenHeroAnimation = {
-            key: `manual:garden:${this.runtime.gardenPage.themeId}:${this.runtime.gardenPage.litNodeCount}:${Date.now()}`,
-            mode: 'garden',
-            fromNodeCount: 0,
-            toNodeCount: this.runtime.gardenPage.litNodeCount,
-            startedAt: Date.now(),
-            durationMs: 1680,
-        };
-        this.renderDecorations();
-    }
-
-    private startShowcaseReplay(): void {
-        if (!this.runtime) {
-            return;
-        }
-        this.showcaseReplayTarget = this.showcaseViewMode === 'complete' ? 'complete' : 'current';
-        this.showcaseViewMode = 'replay';
-        this.showcaseReplayStartedAt = Date.now();
-        this.refreshHome();
-    }
-
     private handleGardenSunBottleTap(suppressCommercialOffer = false): void {
         this.clearPendingGardenSunBottleGuide();
         const progress = normalizeProgressionState(getProgressionState());
@@ -16366,8 +16221,6 @@ export class HomeSceneRoot extends Component {
     private openShowcasePage(returnPage: HomePageMode, mode: ShowcaseViewMode = 'complete'): void {
         this.showcaseReturnPage = returnPage;
         this.showcaseViewMode = mode;
-        this.showcaseReplayTarget = mode === 'complete' ? 'complete' : 'current';
-        this.showcaseReplayStartedAt = mode === 'replay' ? Date.now() : 0;
         this.openPage('showcase');
     }
 
