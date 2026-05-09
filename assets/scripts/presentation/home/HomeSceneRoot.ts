@@ -20,6 +20,8 @@ import { openLevelScene } from '../../app/SceneFlow';
 import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
 import { getMainLevelCount, getMainLevelDefinition } from '../domain/level/LevelDefinition';
 import {
+    getRewardedFlowerhouseDailyFirstHint,
+    getRewardedFlowerhouseDailyFirstReveal,
     getRewardedFlowerhouseDailyFirstStamina,
     getRewardedFlowerhouseSunshineContinueSunshine,
     getRewardedStaminaRecover,
@@ -220,6 +222,8 @@ interface CommercialOfferState {
     rewardSunshine: number;
     rewardStamina: number;
     rewardCoins: number;
+    rewardHint: number;
+    rewardReveal: number;
     cardId: string | null;
     batchId: string | null;
     hideIconChip?: boolean;
@@ -230,6 +234,8 @@ interface DailyTaskRewardOverlayState {
     rewardSun: number;
     rewardCoin: number;
     rewardStamina: number;
+    rewardHint: number;
+    rewardReveal: number;
     tasks: Array<{
         id: DailyTaskDefinition['id'];
         title: string;
@@ -10023,6 +10029,8 @@ export class HomeSceneRoot extends Component {
             reward_sunshine: offer.rewardSunshine,
             reward_stamina: offer.rewardStamina,
             reward_coins: offer.rewardCoins,
+            reward_hint: offer.rewardHint,
+            reward_reveal: offer.rewardReveal,
             card_id: offer.cardId,
             batch_id: offer.batchId,
         });
@@ -10167,6 +10175,8 @@ export class HomeSceneRoot extends Component {
                 rewardSunshine: 0,
                 rewardStamina: pending.rewardStamina,
                 rewardCoins: pending.rewardCoins,
+                rewardHint: 0,
+                rewardReveal: 0,
                 cardId: pending.cardId,
                 batchId: pending.batchId,
             }),
@@ -10176,6 +10186,8 @@ export class HomeSceneRoot extends Component {
             rewardSunshine: 0,
             rewardStamina: pending.rewardStamina,
             rewardCoins: pending.rewardCoins,
+            rewardHint: 0,
+            rewardReveal: 0,
             cardId: pending.cardId,
             batchId: pending.batchId,
         });
@@ -10200,6 +10212,8 @@ export class HomeSceneRoot extends Component {
             offer.rewardSunshine > 0 ? `阳光 +${offer.rewardSunshine}` : '',
             offer.rewardStamina > 0 ? `体力 +${offer.rewardStamina}` : '',
             offer.rewardCoins > 0 ? `金币 +${offer.rewardCoins}` : '',
+            offer.rewardHint > 0 ? `灯泡 +${offer.rewardHint}` : '',
+            offer.rewardReveal > 0 ? `直显 +${offer.rewardReveal}` : '',
         ].filter((entry) => entry.length > 0);
         return rewardParts.length > 0 ? rewardParts.join('  ') : '立即领取';
     }
@@ -10532,12 +10546,20 @@ export class HomeSceneRoot extends Component {
             { kind: 'sunshine' as const, label: '阳光', value: state.rewardSun },
             { kind: 'coins' as const, label: '金币', value: state.rewardCoin },
             { kind: 'stamina' as const, label: '体力', value: state.rewardStamina },
+            { kind: 'hint' as const, label: '灯泡', value: state.rewardHint },
+            { kind: 'reveal' as const, label: '直显', value: state.rewardReveal },
         ].filter((item) => item.value > 0);
         const itemWidth = (cardWidth - 64 * unit) / Math.max(1, rewardItems.length);
         rewardItems.forEach((item, index) => {
             const centerX = summaryRect.x - size.width / 2 + itemWidth * index + itemWidth / 2 + 10 * unit;
             const centerY = size.height / 2 - summaryRect.y - 42 * unit;
-            drawResourceIcon(graphics, item.kind, centerX - 24 * unit, centerY, 7.8 * unit);
+            if (item.kind === 'hint') {
+                this.drawToolRewardIcon(graphics, 'hint', centerX - 24 * unit, centerY, 7.8 * unit);
+            } else if (item.kind === 'reveal') {
+                this.drawToolRewardIcon(graphics, 'reveal', centerX - 24 * unit, centerY, 7.8 * unit);
+            } else {
+                drawResourceIcon(graphics, item.kind, centerX - 24 * unit, centerY, 7.8 * unit);
+            }
         });
 
         const listTop = cardRect.y + 188 * unit;
@@ -10571,6 +10593,28 @@ export class HomeSceneRoot extends Component {
             graphics.lineTo(checkCenterX + 3.5 * unit, checkCenterY - 3 * unit);
             graphics.stroke();
         });
+    }
+
+    private drawToolRewardIcon(graphics: Graphics, kind: 'hint' | 'reveal', centerX: number, centerY: number, size: number): void {
+        graphics.fillColor = kind === 'hint' ? new Color(255, 225, 112, 255) : new Color(255, 171, 183, 255);
+        graphics.circle(centerX, centerY, size * 0.72);
+        graphics.fill();
+        graphics.strokeColor = kind === 'hint' ? new Color(213, 151, 44, 255) : new Color(213, 93, 120, 255);
+        graphics.lineWidth = Math.max(1, size * 0.12);
+        graphics.circle(centerX, centerY, size * 0.7);
+        graphics.stroke();
+        graphics.fillColor = new Color(255, 255, 255, 220);
+        if (kind === 'hint') {
+            graphics.circle(centerX, centerY + size * 0.12, size * 0.28);
+            graphics.fill();
+            graphics.roundRect(centerX - size * 0.18, centerY - size * 0.42, size * 0.36, size * 0.2, size * 0.06);
+            graphics.fill();
+            return;
+        }
+        graphics.moveTo(centerX, centerY + size * 0.42);
+        graphics.bezierCurveTo(centerX - size * 0.46, centerY + size * 0.28, centerX - size * 0.36, centerY - size * 0.3, centerX, centerY - size * 0.42);
+        graphics.bezierCurveTo(centerX + size * 0.36, centerY - size * 0.3, centerX + size * 0.46, centerY + size * 0.28, centerX, centerY + size * 0.42);
+        graphics.fill();
     }
 
     private getStaminaRecoverOverlaySnapshot(): {
@@ -15117,12 +15161,20 @@ export class HomeSceneRoot extends Component {
             }));
             const next = claimDailyTaskRewards(progress);
             setProgressionState(next);
-            this.trackResourceBalanceSnapshot(next, this.runtime?.currentPage ?? 'home', 'daily_task_claim');
             const reward = summary.claimableReward;
+            this.trackResourceBalanceSnapshot(next, this.runtime?.currentPage ?? 'home', 'daily_task_claim', {
+                reward_sunshine: reward.rewardSun,
+                reward_coins: reward.rewardCoin,
+                reward_stamina: reward.rewardStamina,
+                reward_hint: reward.rewardHint,
+                reward_reveal: reward.rewardReveal,
+            });
             this.dailyTaskRewardOverlay = {
                 rewardSun: reward.rewardSun,
                 rewardCoin: reward.rewardCoin,
                 rewardStamina: reward.rewardStamina,
+                rewardHint: reward.rewardHint,
+                rewardReveal: reward.rewardReveal,
                 tasks: claimedTasks,
             };
             this.refreshHome();
@@ -15436,6 +15488,8 @@ export class HomeSceneRoot extends Component {
             reward_sunshine: adResult.success ? offer.rewardSunshine : 0,
             reward_stamina: adResult.success ? offer.rewardStamina : 0,
             reward_coins: adResult.success ? offer.rewardCoins : 0,
+            reward_hint: adResult.success ? offer.rewardHint : 0,
+            reward_reveal: adResult.success ? offer.rewardReveal : 0,
             card_id: offer.cardId,
             batch_id: offer.batchId,
         });
@@ -15452,7 +15506,9 @@ export class HomeSceneRoot extends Component {
                 totalSunshine: Math.max(0, latest.totalSunshine + offer.rewardSunshine),
             };
             setProgressionState(nextProgress);
-            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_sunshine_continue_claim');
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_sunshine_continue_claim', {
+                reward_sunshine: offer.rewardSunshine,
+            });
             trackPlatformEvent('flowerhouse_sunshine_continue_claim', {
                 source: adResult.source,
                 rewardSunshine: offer.rewardSunshine,
@@ -15478,7 +15534,10 @@ export class HomeSceneRoot extends Component {
                 coins: Math.max(0, latest.coins + offer.rewardCoins),
             };
             setProgressionState(nextProgress);
-            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_reward_double_claim');
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_reward_double_claim', {
+                reward_stamina: grantedStamina,
+                reward_coins: offer.rewardCoins,
+            });
             trackPlatformEvent('flowerhouse_reward_double_claim', {
                 source: adResult.source,
                 rewardStamina: grantedStamina,
@@ -15499,13 +15558,22 @@ export class HomeSceneRoot extends Component {
                 ...claimed,
                 stamina: nextStamina,
                 totalSunshine: Math.max(0, claimed.totalSunshine + offer.rewardSunshine),
+                hintStock: Math.max(0, claimed.hintStock + offer.rewardHint),
+                revealStock: Math.max(0, claimed.revealStock + offer.rewardReveal),
             };
             setProgressionState(nextProgress);
-            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_daily_first_claim');
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_daily_first_claim', {
+                reward_sunshine: offer.rewardSunshine,
+                reward_stamina: grantedStamina,
+                reward_hint: offer.rewardHint,
+                reward_reveal: offer.rewardReveal,
+            });
             trackPlatformEvent('flowerhouse_daily_first_claim', {
                 source: adResult.source,
                 rewardStamina: grantedStamina,
                 rewardSunshine: offer.rewardSunshine,
+                rewardHint: offer.rewardHint,
+                rewardReveal: offer.rewardReveal,
             });
             this.suppressRewardOverlayUntil = Date.now() + 1200;
             this.dismissOverlay();
@@ -15968,6 +16036,8 @@ export class HomeSceneRoot extends Component {
                         rewardSunshine: continueRewardSunshine,
                         rewardStamina: 0,
                         rewardCoins: 0,
+                        rewardHint: 0,
+                        rewardReveal: 0,
                         cardId: currentThemeCardId,
                         batchId: nextNode.nodeId,
                     }),
@@ -15977,6 +16047,8 @@ export class HomeSceneRoot extends Component {
                     rewardSunshine: continueRewardSunshine,
                     rewardStamina: 0,
                     rewardCoins: 0,
+                    rewardHint: 0,
+                    rewardReveal: 0,
                     cardId: currentThemeCardId,
                     batchId: nextNode.nodeId,
                 });
@@ -16287,10 +16359,29 @@ export class HomeSceneRoot extends Component {
                 rewardSunshine: 0,
                 rewardStamina: getRewardedFlowerhouseDailyFirstStamina(),
                 rewardCoins: 0,
+                rewardHint: getRewardedFlowerhouseDailyFirstHint(),
+                rewardReveal: getRewardedFlowerhouseDailyFirstReveal(),
                 cardId: null,
                 batchId: null,
                 hideIconChip: true,
-                inlineValueText: `\u4f53\u529b+${getRewardedFlowerhouseDailyFirstStamina()}`,
+                inlineValueText: this.buildCommercialOfferRewardText({
+                    kind: 'flowerhouseDailyFirst',
+                    placementId: 'flowerhouse-daily-first',
+                    chipText: '',
+                    titleText: '',
+                    subtitleText: '',
+                    valueText: '',
+                    hintText: '',
+                    buttonText: '',
+                    actionEnabled: true,
+                    rewardSunshine: 0,
+                    rewardStamina: getRewardedFlowerhouseDailyFirstStamina(),
+                    rewardCoins: 0,
+                    rewardHint: getRewardedFlowerhouseDailyFirstHint(),
+                    rewardReveal: getRewardedFlowerhouseDailyFirstReveal(),
+                    cardId: null,
+                    batchId: null,
+                }),
             });
         }
     }
@@ -16633,8 +16724,11 @@ export class HomeSceneRoot extends Component {
                 { key: 'Sun', kind: 'sunshine' as const, label: '阳光', value: state.rewardSun },
                 { key: 'Coin', kind: 'coins' as const, label: '金币', value: state.rewardCoin },
                 { key: 'Stamina', kind: 'stamina' as const, label: '体力', value: state.rewardStamina },
+                { key: 'Hint', kind: 'hint' as const, label: '灯泡', value: state.rewardHint },
+                { key: 'Reveal', kind: 'reveal' as const, label: '直显', value: state.rewardReveal },
             ].filter((item) => item.value > 0);
             const itemWidth = (cardWidth - 64 * unit) / Math.max(1, rewardItems.length);
+            const rewardFontSize = rewardItems.length > 3 ? 10.8 * unit : 13.2 * unit;
             rewardItems.forEach((item, index) => {
                 const label = this.ensureRuntimeLabel(this.overlayRoot!, `OverlayDailyReward${item.key}`);
                 label.node.active = true;
@@ -16643,15 +16737,15 @@ export class HomeSceneRoot extends Component {
                     canvasWidth,
                     canvasHeight,
                     {
-                        x: cardX + 32 * unit + itemWidth * index + 34 * unit,
+                        x: cardX + 32 * unit + itemWidth * index,
                         y: summaryY + 21 * unit,
-                        width: itemWidth - 34 * unit,
+                        width: itemWidth,
                         height: 28 * unit,
                     },
-                    13.2 * unit,
+                    rewardFontSize,
                     17 * unit,
                     true,
-                    0,
+                    1,
                     new Color(120, 92, 56, 255),
                 );
                 label.string = `${item.label} +${item.value}`;
@@ -16986,6 +17080,8 @@ export class HomeSceneRoot extends Component {
             max_stamina: progress.maxStamina,
             coins: progress.coins,
             sunshine: progress.totalSunshine,
+            hint_stock: progress.hintStock,
+            reveal_stock: progress.revealStock,
             level_index: progress.levelIndex,
             ...extra,
         });

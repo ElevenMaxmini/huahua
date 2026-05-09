@@ -169,7 +169,14 @@ export function buildCodexGardenCtaText(
 
 export function buildHomeDailyTaskOverlayText(summary: DailyTaskSummary): string {
     if (summary.claimableReward.count > 0) {
-        return `\u4eca\u65e5\u4efb\u52a1\n${summary.headline}\n${summary.detail}\n\u53ef\u9886\u53d6 +\u9633\u5149 ${summary.claimableReward.rewardSun}  +\u91d1\u5e01 ${summary.claimableReward.rewardCoin}  +\u4f53\u529b ${summary.claimableReward.rewardStamina}`;
+        const rewardParts = [
+            summary.claimableReward.rewardSun > 0 ? `+\u9633\u5149 ${summary.claimableReward.rewardSun}` : '',
+            summary.claimableReward.rewardCoin > 0 ? `+\u91d1\u5e01 ${summary.claimableReward.rewardCoin}` : '',
+            summary.claimableReward.rewardStamina > 0 ? `+\u4f53\u529b ${summary.claimableReward.rewardStamina}` : '',
+            summary.claimableReward.rewardHint > 0 ? `+\u706f\u6ce1 ${summary.claimableReward.rewardHint}` : '',
+            summary.claimableReward.rewardReveal > 0 ? `+\u76f4\u663e ${summary.claimableReward.rewardReveal}` : '',
+        ].filter((entry) => entry.length > 0);
+        return `\u4eca\u65e5\u4efb\u52a1\n${summary.headline}\n${summary.detail}\n\u53ef\u9886\u53d6 ${rewardParts.join('  ')}`;
     }
     return `\u4eca\u65e5\u4efb\u52a1\n${summary.headline}\n${summary.detail}\n\u5b8c\u6210\u540e\u53ef\u9886\u53d6\u5956\u52b1`;
 }

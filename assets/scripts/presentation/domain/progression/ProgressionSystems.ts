@@ -21,8 +21,6 @@ import {
     FlowerhouseThemeProgressState,
     getCurrentDateKey,
     ProgressionState,
-    PROTOTYPE_DEFAULT_HINT_STOCK,
-    PROTOTYPE_DEFAULT_REVEAL_STOCK,
     PROTOTYPE_INITIAL_STAMINA,
     PROTOTYPE_MAX_LIVES,
     PROTOTYPE_STAMINA_RULE_VERSION,
@@ -68,12 +66,16 @@ export interface DailyTaskDefinition {
     rewardSun: number;
     rewardCoin: number;
     rewardStamina: number;
+    rewardHint: number;
+    rewardReveal: number;
 }
 
 export interface ClaimableDailyReward {
     rewardSun: number;
     rewardCoin: number;
     rewardStamina: number;
+    rewardHint: number;
+    rewardReveal: number;
     count: number;
 }
 
@@ -1338,6 +1340,8 @@ export const DAILY_TASK_DEFINITIONS: DailyTaskDefinition[] = [
         rewardSun: 4,
         rewardCoin: 12,
         rewardStamina: 3,
+        rewardHint: 1,
+        rewardReveal: 0,
     },
     {
         id: 'collect_sun',
@@ -1346,6 +1350,8 @@ export const DAILY_TASK_DEFINITIONS: DailyTaskDefinition[] = [
         rewardSun: 5,
         rewardCoin: 0,
         rewardStamina: 3,
+        rewardHint: 0,
+        rewardReveal: 0,
     },
     {
         id: 'perfect_clear',
@@ -1354,6 +1360,8 @@ export const DAILY_TASK_DEFINITIONS: DailyTaskDefinition[] = [
         rewardSun: 3,
         rewardCoin: 18,
         rewardStamina: 2,
+        rewardHint: 0,
+        rewardReveal: 1,
     },
 ];
 
@@ -1464,14 +1472,10 @@ export function buildMainLevelToolState(progress: ProgressionState, levelIndex: 
     };
 }
 
-export function applyMainLevelRuntimeInventory(progress: ProgressionState, levelIndex: number): ProgressionState {
+export function applyMainLevelRuntimeInventory(progress: ProgressionState, _levelIndex: number): ProgressionState {
     const next = normalizeProgressionState(progress);
-    const bonuses = getGardenBonuses(next.gardenLevel);
-    const revealLocked = !isRevealUnlockedForLevel(levelIndex);
     return {
         ...next,
-        hintStock: PROTOTYPE_DEFAULT_HINT_STOCK + bonuses.hintBonus,
-        revealStock: (revealLocked ? PROTOTYPE_DEFAULT_REVEAL_STOCK : 1) + bonuses.revealBonus,
         levelMistakes: 0,
     };
 }
@@ -1537,6 +1541,8 @@ export function getClaimableDailyReward(progress: ProgressionState): ClaimableDa
             reward.rewardSun += task.rewardSun + bonuses.taskSunBonus;
             reward.rewardCoin += task.rewardCoin;
             reward.rewardStamina += task.rewardStamina;
+            reward.rewardHint += task.rewardHint;
+            reward.rewardReveal += task.rewardReveal;
             reward.count += 1;
             return reward;
         },
@@ -1544,6 +1550,8 @@ export function getClaimableDailyReward(progress: ProgressionState): ClaimableDa
             rewardSun: 0,
             rewardCoin: 0,
             rewardStamina: 0,
+            rewardHint: 0,
+            rewardReveal: 0,
             count: 0,
         },
     );
@@ -1603,6 +1611,8 @@ export function claimDailyTaskRewards(progress: ProgressionState): ProgressionSt
         stamina: clamp(normalized.stamina + claimableReward.rewardStamina, 0, normalized.maxStamina),
         totalSunshine: normalized.totalSunshine + claimableReward.rewardSun,
         lifetimeSunshine: normalized.lifetimeSunshine + claimableReward.rewardSun,
+        hintStock: normalized.hintStock + claimableReward.rewardHint,
+        revealStock: normalized.revealStock + claimableReward.rewardReveal,
         dailyTasks: {
             ...normalized.dailyTasks,
             claimed,

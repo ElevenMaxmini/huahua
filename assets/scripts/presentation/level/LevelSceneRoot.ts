@@ -1000,6 +1000,8 @@ export class LevelSceneRoot extends Component {
             max_stamina: progress.maxStamina,
             coins: progress.coins,
             sunshine: progress.totalSunshine,
+            hint_stock: progress.hintStock,
+            reveal_stock: progress.revealStock,
             level_index: progress.levelIndex,
             ...extra,
         });
@@ -2298,11 +2300,15 @@ export class LevelSceneRoot extends Component {
             reward_sunshine: reward.rewardSun,
             reward_coins: reward.rewardCoin,
             reward_stamina: reward.rewardStamina,
+            reward_hint: reward.rewardHint,
+            reward_reveal: reward.rewardReveal,
         });
         this.message =
             `领取今日奖励：阳光 +${reward.rewardSun}` +
             (reward.rewardCoin ? `，金币 +${reward.rewardCoin}` : '') +
-            (reward.rewardStamina ? `，体力 +${reward.rewardStamina}` : '');
+            (reward.rewardStamina ? `，体力 +${reward.rewardStamina}` : '') +
+            (reward.rewardHint ? `，灯泡 +${reward.rewardHint}` : '') +
+            (reward.rewardReveal ? `，直显 +${reward.rewardReveal}` : '');
         this.overlayState = 'none';
         this.refreshHud();
         this.syncDebugState();
@@ -3227,7 +3233,9 @@ export class LevelSceneRoot extends Component {
             const rewardText =
                 `\u5956\u52b1\uff1a\u9633\u5149 +${task.rewardSun + bonuses.taskSunBonus}` +
                 (task.rewardCoin ? `\uff0c\u91d1\u5e01 +${task.rewardCoin}` : '') +
-                (task.rewardStamina ? `\uff0c\u4f53\u529b +${task.rewardStamina}` : '');
+                (task.rewardStamina ? `\uff0c\u4f53\u529b +${task.rewardStamina}` : '') +
+                (task.rewardHint ? `\uff0c\u706f\u6ce1 +${task.rewardHint}` : '') +
+                (task.rewardReveal ? `\uff0c\u76f4\u663e +${task.rewardReveal}` : '');
             this.setOverlayLabel(`DailyTaskReward${index}`, rewardText, listX + 72, rowY + 16, listWidth - 96, 18, 13, 18, false, new Color(117, 98, 77, 255));
         });
 

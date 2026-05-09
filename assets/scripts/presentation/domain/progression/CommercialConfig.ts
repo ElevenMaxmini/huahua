@@ -14,6 +14,8 @@ export interface RemoteConfigDefaults {
     rewardedFlowerhouseSunshineContinueSunshine: number;
     rewardedFlowerhouseDailyFirstSunshine: number;
     rewardedFlowerhouseDailyFirstStamina: number;
+    rewardedFlowerhouseDailyFirstHint: number;
+    rewardedFlowerhouseDailyFirstReveal: number;
     shareRewardCoins: number;
     shareRewardSunshine: number;
     featureFlags: FeatureFlags;
@@ -54,6 +56,8 @@ export const LIVEOPS_CONFIG: LiveOpsConfig = {
         rewardedFlowerhouseSunshineContinueSunshine: 4,
         rewardedFlowerhouseDailyFirstSunshine: 4,
         rewardedFlowerhouseDailyFirstStamina: 6,
+        rewardedFlowerhouseDailyFirstHint: 1,
+        rewardedFlowerhouseDailyFirstReveal: 0,
         shareRewardCoins: 0,
         shareRewardSunshine: 0,
         featureFlags: {
@@ -138,6 +142,14 @@ export function getRewardedFlowerhouseDailyFirstSunshine(): number {
 
 export function getRewardedFlowerhouseDailyFirstStamina(): number {
     return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedFlowerhouseDailyFirstStamina || 0));
+}
+
+export function getRewardedFlowerhouseDailyFirstHint(): number {
+    return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedFlowerhouseDailyFirstHint || 0));
+}
+
+export function getRewardedFlowerhouseDailyFirstReveal(): number {
+    return Math.max(0, Math.floor(LIVEOPS_CONFIG.remoteConfigDefaults.rewardedFlowerhouseDailyFirstReveal || 0));
 }
 
 export function getShareRewardCoins(): number {
