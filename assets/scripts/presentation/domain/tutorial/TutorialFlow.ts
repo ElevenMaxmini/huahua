@@ -135,7 +135,7 @@ export function getTutorialStepConfig(flow: TutorialFlowState | null): TutorialS
                 focusCells: getTutorialTargetSet(0, 'first'),
                 pulseCells: getTutorialTargetSet(0, 'first'),
                 bubbles: [
-                    { text: '\u53cc\u51fb\u9ad8\u4eae\u683c\u5b50\uff0c\u5148\u627e\u5230\u7b2c1\u6735\u82b1\u3002', anchor: 'top' },
+                    { text: '\u53cc\u51fb\u9ad8\u4eae\u683c\u5b50\uff0c\u627e\u5230\u7b2c\u4e00\u6735\u82b1\u82b1', anchor: 'top' },
                 ],
             };
         }

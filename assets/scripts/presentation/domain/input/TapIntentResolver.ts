@@ -23,8 +23,8 @@ export class TapIntentResolver {
     public static readonly NON_SOLUTION_SINGLE_TAP_DELAY_MS = 60;
     public static readonly WECHAT_NORMAL_DOUBLE_TAP_MS = 360;
     public static readonly WECHAT_NORMAL_SINGLE_TAP_DELAY_MS = 96;
-    public static readonly WECHAT_TUTORIAL_DOUBLE_TAP_MS = 420;
-    public static readonly WECHAT_TUTORIAL_SINGLE_TAP_DELAY_MS = 128;
+    public static readonly WECHAT_TUTORIAL_DOUBLE_TAP_MS = 650;
+    public static readonly WECHAT_TUTORIAL_SINGLE_TAP_DELAY_MS = 220;
     public static readonly WECHAT_NON_SOLUTION_SINGLE_TAP_DELAY_MS = 32;
 
     public static getDoubleTapWindowMs(context: TapResolverContext): number {

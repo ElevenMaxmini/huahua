@@ -88,7 +88,7 @@ import {
     isTouchInsideCanvasRectAnyCandidate,
     isTouchInsideCanvasRect as isTouchInsideCanvasRectModel,
 } from '../shared/TouchHitTest';
-import { ensureDebugProgressionPanel, shouldBlockDebugProgressionPanelGlobalInput } from '../shared/DebugProgressionPanel';
+import { ensureDebugProgressionPanel } from '../shared/DebugProgressionPanel';
 import { OverlayState } from './LevelTypes';
 import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 import { getGardenThemeAssetBundle } from '../home/GardenThemeAssetRegistry';
@@ -98,6 +98,7 @@ const { ccclass } = _decorator;
 const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_ENTRY_PREWARM_LEVEL_INDEX = 3;
+const DEFERRED_STARTUP_TASK_DELAY_MS = 180;
 const HOME_NAV_HIT_PADDING_LEFT = 52;
 const HOME_NAV_HIT_PADDING_RIGHT = 16;
 const HOME_NAV_HIT_PADDING_Y = 18;
@@ -243,6 +244,7 @@ export class LevelSceneRoot extends Component {
     private challengeState: ChallengeState | null = null;
     private overlayActions: OverlayActionTarget[] = [];
     private formalToolActions: FormalToolActionTarget[] = [];
+    private formalToolHitNodes: Partial<Record<FormalToolActionKey, Node>> = {};
     private dailyTaskCardTarget: DailyTaskCardTarget | null = null;
     private gardenEntryPrewarmPromise: Promise<void> | null = null;
     private homeNavTarget: RectLayout | null = null;
@@ -255,10 +257,14 @@ export class LevelSceneRoot extends Component {
     private lastBoardTouchDebug: Record<string, unknown> | null = null;
     private inputHistoryDebug: Array<Record<string, unknown>> = [];
     private inputDebugSequence = 0;
+    private lastInputDispatch: { phase: string; x: number; y: number; at: number } | null = null;
+    private inputBound = false;
     private formalWinPending = false;
     private formalWinTimer: ReturnType<typeof setTimeout> | null = null;
     private levelToastText = '';
     private levelToastTimer: ReturnType<typeof setTimeout> | null = null;
+    private deferredStartupTimer: ReturnType<typeof setTimeout> | null = null;
+    private routeLoadVersion = 0;
     private coordinatesEnabled = true;
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
@@ -315,6 +321,7 @@ export class LevelSceneRoot extends Component {
         this.inputController.dispose();
         this.clearPendingFormalWin();
         this.clearLevelToast();
+        this.clearDeferredStartupTasks();
         this.unbindInput();
         this.unbindDebugHooks();
     }
@@ -385,13 +392,17 @@ export class LevelSceneRoot extends Component {
         this.bgRoot = this.canvasNode?.getChildByName('BgRoot') ?? null;
         const uiRoot = this.canvasNode?.getChildByName('UIRoot') ?? this.findDescendant(this.node, 'UIRoot');
         this.headerRoot = uiRoot?.getChildByName('HeaderRoot') ?? null;
-        this.boardRoot = uiRoot?.getChildByName('BoardRoot') ?? null;
+        this.boardRoot =
+            this.canvasNode?.getChildByName('BoardRoot') ??
+            uiRoot?.getChildByName('BoardRoot') ??
+            this.findDescendant(this.node, 'BoardRoot');
         this.sunBottleRoot = uiRoot?.getChildByName('SunBottleRoot') ?? null;
         this.toolBarRoot = uiRoot?.getChildByName('ToolBarRoot') ?? null;
         this.messageRoot = uiRoot?.getChildByName('MessageRoot') ?? null;
 
-        this.boardView = this.boardRoot?.getComponent(BoardView) ?? null;
-        this.boardLayerTransform = this.boardRoot?.getChildByName('GridBaseLayer')?.getComponent(UITransform) ?? null;
+        this.boardView = this.boardRoot ? this.boardRoot.getComponent(BoardView) ?? this.boardRoot.addComponent(BoardView) : null;
+        const gridBaseLayer = this.boardRoot?.getChildByName('GridBaseLayer') ?? this.findDescendant(this.boardRoot, 'GridBaseLayer');
+        this.boardLayerTransform = gridBaseLayer ? gridBaseLayer.getComponent(UITransform) ?? gridBaseLayer.addComponent(UITransform) : null;
         this.uiCamera = this.canvasNode?.getChildByName('Camera2D')?.getComponent(Camera) ?? null;
         this.boardHitRoot = this.ensureBoardHitRoot();
         this.particleLayer = this.boardRoot?.getChildByName('ParticleLayer')?.getComponent(BoardParticleLayer) ?? null;
@@ -433,6 +444,7 @@ export class LevelSceneRoot extends Component {
             this.headerRoot
                 ?.getChildByName('HeaderLabel')
                 ?.setPosition(0, tutorialLayout.headerHeight / 2 - 22 * tutorialLayout.scale, 0);
+            this.headerRoot?.getChildByName('HeaderLabel')?.getComponent(UITransform)?.setContentSize(220 * tutorialLayout.scale, 42 * tutorialLayout.scale);
             this.headerRoot
                 ?.getChildByName('ChapterStrip')
                 ?.setPosition(
@@ -441,6 +453,10 @@ export class LevelSceneRoot extends Component {
                     0,
                 );
             this.headerRoot
+                ?.getChildByName('ChapterStrip')
+                ?.getComponent(UITransform)
+                ?.setContentSize(tutorialLayout.skip.width, tutorialLayout.skip.height);
+            this.headerRoot
                 ?.getChildByName('RuleStrip')
                 ?.setPosition(
                     tutorialLayout.bubble.x + tutorialLayout.bubble.width / 2 - canvasWidth / 2,
@@ -448,6 +464,10 @@ export class LevelSceneRoot extends Component {
                         (tutorialLayout.bubble.y - tutorialLayout.headerTop + tutorialLayout.bubble.height / 2),
                     0,
                 );
+            this.headerRoot
+                ?.getChildByName('RuleStrip')
+                ?.getComponent(UITransform)
+                ?.setContentSize(tutorialLayout.bubble.width, tutorialLayout.bubble.height);
             this.headerRoot
                 ?.getChildByName('RemainStrip')
                 ?.setPosition(
@@ -521,7 +541,7 @@ export class LevelSceneRoot extends Component {
 
         this.styleLabel(this.headerLabel, 30, 38, true);
         this.styleLabel(this.chapterLabel, isTutorial ? 18 : 20, isTutorial ? 24 : 28, false);
-        this.styleLabel(this.ruleLabel, 18, 26, true);
+        this.styleLabel(this.ruleLabel, isTutorial ? 22 : 18, isTutorial ? 30 : 26, true);
         this.styleLabel(this.remainLabel, isTutorial ? 18 : 16, isTutorial ? 28 : 24, true);
         this.styleLabel(this.messageLabel, 18, 24, true);
         this.styleLabel(this.bottleLabel, 22, 30, true);
@@ -607,6 +627,7 @@ export class LevelSceneRoot extends Component {
 
     private drawHudPanels(): void {
         this.formalToolActions = [];
+        this.setFormalToolHitNodesActive(false);
         this.dailyTaskCardTarget = null;
         this.homeNavTarget = null;
         if (this.currentRoute?.source === 'tutorial') {
@@ -708,20 +729,73 @@ export class LevelSceneRoot extends Component {
     }
 
     private bindInput(): void {
-        input.on(Input.EventType.TOUCH_START, this.handleInputTouchStart, this);
-        input.on(Input.EventType.TOUCH_MOVE, this.handleInputTouchMove, this);
-        input.on(Input.EventType.TOUCH_END, this.handleInputTouchEnd, this);
-        input.on(Input.EventType.TOUCH_CANCEL, this.handleInputTouchCancel, this);
+        if (this.inputBound) {
+            return;
+        }
+        this.safeInputOn(Input.EventType.TOUCH_START, this.handleInputTouchStart);
+        this.safeInputOn(Input.EventType.TOUCH_MOVE, this.handleInputTouchMove);
+        this.safeInputOn(Input.EventType.TOUCH_END, this.handleInputTouchEnd);
+        this.safeInputOn(Input.EventType.TOUCH_CANCEL, this.handleInputTouchCancel);
+        this.safeNodeOn(this.canvasNode, Node.EventType.TOUCH_START, this.handleInputTouchStart);
+        this.safeNodeOn(this.canvasNode, Node.EventType.TOUCH_MOVE, this.handleInputTouchMove);
+        this.safeNodeOn(this.canvasNode, Node.EventType.TOUCH_END, this.handleInputTouchEnd);
+        this.safeNodeOn(this.canvasNode, Node.EventType.TOUCH_CANCEL, this.handleInputTouchCancel);
+        this.inputBound = true;
     }
 
     private unbindInput(): void {
-        input.off(Input.EventType.TOUCH_START, this.handleInputTouchStart, this);
-        input.off(Input.EventType.TOUCH_MOVE, this.handleInputTouchMove, this);
-        input.off(Input.EventType.TOUCH_END, this.handleInputTouchEnd, this);
-        input.off(Input.EventType.TOUCH_CANCEL, this.handleInputTouchCancel, this);
+        this.safeInputOff(Input.EventType.TOUCH_START, this.handleInputTouchStart);
+        this.safeInputOff(Input.EventType.TOUCH_MOVE, this.handleInputTouchMove);
+        this.safeInputOff(Input.EventType.TOUCH_END, this.handleInputTouchEnd);
+        this.safeInputOff(Input.EventType.TOUCH_CANCEL, this.handleInputTouchCancel);
+        this.safeNodeOff(this.canvasNode, Node.EventType.TOUCH_START, this.handleInputTouchStart);
+        this.safeNodeOff(this.canvasNode, Node.EventType.TOUCH_MOVE, this.handleInputTouchMove);
+        this.safeNodeOff(this.canvasNode, Node.EventType.TOUCH_END, this.handleInputTouchEnd);
+        this.safeNodeOff(this.canvasNode, Node.EventType.TOUCH_CANCEL, this.handleInputTouchCancel);
+        this.inputBound = false;
+    }
+
+    private safeInputOn(eventType: string, handler: (event: EventTouch) => void): void {
+        try {
+            input?.on?.(eventType, handler, this);
+        } catch {
+            // The WeChat runtime can tear down the engine input target before scene destroy finishes.
+        }
+    }
+
+    private safeInputOff(eventType: string, handler: (event: EventTouch) => void): void {
+        try {
+            input?.off?.(eventType, handler, this);
+        } catch {
+            // Keep destroy cleanup best-effort so one failed off() does not leave other listeners alive.
+        }
+    }
+
+    private safeNodeOn(node: Node | null, eventType: string, handler: (event: EventTouch) => void): void {
+        if (!node) {
+            return;
+        }
+        try {
+            node.on(eventType, handler, this);
+        } catch {
+            // Node may already be in pre-destroy on WeChat devtools reload.
+        }
+    }
+
+    private safeNodeOff(node: Node | null, eventType: string, handler: (event: EventTouch) => void): void {
+        if (!node) {
+            return;
+        }
+        try {
+            node.off(eventType, handler, this);
+        } catch {
+            // Node may already be in pre-destroy on WeChat devtools reload.
+        }
     }
 
     private loadCurrentRoute(): void {
+        this.routeLoadVersion += 1;
+        const currentRouteLoadVersion = this.routeLoadVersion;
         let progress = normalizeProgressionState(getProgressionState());
         const route = getEntryLevelRoute(progress);
         progress =
@@ -800,9 +874,32 @@ export class LevelSceneRoot extends Component {
         }
 
         this.maybeOpenBoardTierMilestone(route, progress);
-        this.maybePrewarmGardenEntry(route, progress);
         this.refreshBoardAndHud();
-        this.trackLevelStart();
+        this.scheduleDeferredStartupTasks(route, progress, currentRouteLoadVersion);
+    }
+
+    private clearDeferredStartupTasks(): void {
+        if (!this.deferredStartupTimer) {
+            return;
+        }
+        clearTimeout(this.deferredStartupTimer);
+        this.deferredStartupTimer = null;
+    }
+
+    private scheduleDeferredStartupTasks(
+        route: ActiveLevelRoute,
+        progress: ReturnType<typeof normalizeProgressionState>,
+        routeLoadVersion: number,
+    ): void {
+        this.clearDeferredStartupTasks();
+        this.deferredStartupTimer = setTimeout(() => {
+            this.deferredStartupTimer = null;
+            if (routeLoadVersion !== this.routeLoadVersion) {
+                return;
+            }
+            this.trackLevelStart();
+            this.maybePrewarmGardenEntry(route, progress);
+        }, DEFERRED_STARTUP_TASK_DELAY_MS);
     }
 
     private maybePrewarmGardenEntry(route: ActiveLevelRoute, progress: ReturnType<typeof normalizeProgressionState>): void {
@@ -942,7 +1039,7 @@ export class LevelSceneRoot extends Component {
     }
 
     private handleInputTouchStart(event: EventTouch): void {
-        if (shouldBlockDebugProgressionPanelGlobalInput(this.node, event)) {
+        if (this.shouldSkipDuplicateInput('start', event)) {
             return;
         }
         this.recordInputDebug('start', event);
@@ -950,14 +1047,14 @@ export class LevelSceneRoot extends Component {
     }
 
     private handleInputTouchMove(event: EventTouch): void {
-        if (shouldBlockDebugProgressionPanelGlobalInput(this.node, event)) {
+        if (this.shouldSkipDuplicateInput('move', event)) {
             return;
         }
         this.inputController.onTouchMove(event);
     }
 
     private handleInputTouchEnd(event: EventTouch): void {
-        if (shouldBlockDebugProgressionPanelGlobalInput(this.node, event)) {
+        if (this.shouldSkipDuplicateInput('end', event)) {
             return;
         }
         this.recordInputDebug('end-before', event);
@@ -965,8 +1062,34 @@ export class LevelSceneRoot extends Component {
         this.recordInputDebug('end-after', event);
     }
 
-    private handleInputTouchCancel(): void {
+    private handleInputTouchCancel(event?: EventTouch): void {
+        if (event && this.shouldSkipDuplicateInput('cancel', event)) {
+            return;
+        }
         this.inputController.onTouchCancel();
+    }
+
+    private shouldSkipDuplicateInput(phase: string, event: EventTouch): boolean {
+        const location = event.getUILocation();
+        const now = Date.now();
+        const last = this.lastInputDispatch;
+        if (
+            last &&
+            last.phase === phase &&
+            Math.abs(last.x - location.x) < 0.5 &&
+            Math.abs(last.y - location.y) < 0.5 &&
+            now - last.at < 20
+        ) {
+            return true;
+        }
+
+        this.lastInputDispatch = {
+            phase,
+            x: location.x,
+            y: location.y,
+            at: now,
+        };
+        return false;
     }
 
     private bindDebugHooks(): void {
@@ -1165,6 +1288,20 @@ export class LevelSceneRoot extends Component {
                       height: Math.round(homeNavHitRect?.height ?? 0),
                   }
                 : null,
+            formalTools: this.formalToolActions.map((target) => ({
+                key: target.key,
+                rect: {
+                    x: Math.round(target.rect.x),
+                    y: Math.round(target.rect.y),
+                    width: Math.round(target.rect.width),
+                    height: Math.round(target.rect.height),
+                },
+                center: {
+                    x: Math.round(target.rect.x + target.rect.width / 2),
+                    y: Math.round(target.rect.y + target.rect.height / 2),
+                },
+                nodeActive: !!this.formalToolHitNodes[target.key]?.active,
+            })),
             bottleShortcut: this.getFormalBottlePrimaryRect(),
             bottleShortcutMode: this.getFormalBottleShortcutMode(),
             boardRect,
@@ -1210,14 +1347,34 @@ export class LevelSceneRoot extends Component {
         };
     }
 
+    private stopEventBubble(event: EventTouch): void {
+        const mutableEvent = event as EventTouch & {
+            propagationImmediateStopped?: boolean;
+            propagationStopped?: boolean;
+        };
+        mutableEvent.propagationStopped = true;
+        mutableEvent.propagationImmediateStopped = true;
+    }
+
     private isHomeNavHit(event: EventTouch): boolean {
         if (!this.homeNavTarget) {
             return false;
         }
-        return this.isTouchInsideAnyCanvasRectCandidate(event, this.expandHomeNavHitRect(this.homeNavTarget));
+        return this.isTouchInsideCanvasRect(event, this.expandHomeNavHitRect(this.homeNavTarget));
     }
 
     private handleHudTap(event: EventTouch): boolean {
+        const toolNodeTarget = this.findFormalToolNodeHit(event);
+        if (toolNodeTarget) {
+            this.stopEventBubble(event);
+            return this.handleFormalToolTap(toolNodeTarget.key, !!toolNodeTarget.disabled);
+        }
+
+        const toolTarget = this.findFormalToolHit(event);
+        if (toolTarget) {
+            return this.handleFormalToolTap(toolTarget.key, !!toolTarget.disabled);
+        }
+
         if (
             this.homeNavTarget &&
             this.overlayState === 'none' &&
@@ -1229,11 +1386,6 @@ export class LevelSceneRoot extends Component {
             });
             openHomeScene();
             return true;
-        }
-
-        const toolTarget = this.findFormalToolHit(event);
-        if (toolTarget) {
-            return this.handleFormalToolTap(toolTarget.key, !!toolTarget.disabled);
         }
 
         if (
@@ -1346,43 +1498,150 @@ export class LevelSceneRoot extends Component {
         this.formalToolActions = [
             {
                 key: 'clear',
-                rect: {
+                rect: this.expandFormalToolHitRect(
+                    {
                     x: Math.round(startX),
                     y: Math.round(utilityTop),
                     width: Math.round(utilitySize),
                     height: Math.round(utilitySize + 32 * layout.scale),
-                },
+                    },
+                    layout,
+                    true,
+                ),
             },
             {
                 key: 'reveal',
-                rect: {
+                rect: this.expandFormalToolHitRect(
+                    {
                     x: Math.round(revealX),
                     y: Math.round(topY),
                     width: Math.round(buttonWidth),
                     height: Math.round(100 * layout.scale),
-                },
+                    },
+                    layout,
+                    false,
+                ),
                 disabled: revealLocked || progress.revealStock <= 0,
             },
             {
                 key: 'hint',
-                rect: {
+                rect: this.expandFormalToolHitRect(
+                    {
                     x: Math.round(hintX),
                     y: Math.round(topY),
                     width: Math.round(buttonWidth),
                     height: Math.round(100 * layout.scale),
-                },
+                    },
+                    layout,
+                    false,
+                ),
                 disabled: progress.hintStock <= 0,
             },
             {
                 key: 'coordinate',
-                rect: {
+                rect: this.expandFormalToolHitRect(
+                    {
                     x: Math.round(coordX),
                     y: Math.round(utilityTop),
                     width: Math.round(utilitySize),
                     height: Math.round(utilitySize + 32 * layout.scale),
-                },
+                    },
+                    layout,
+                    true,
+                ),
             },
         ];
+        this.syncFormalToolHitNodes();
+    }
+
+    private expandFormalToolHitRect(rect: RectLayout, layout: FormalRuntimeLayout, utility: boolean): RectLayout {
+        const paddingX = (utility ? 18 : 8) * layout.scale;
+        const paddingY = (utility ? 6 : 4) * layout.scale;
+        return {
+            x: Math.round(rect.x - paddingX),
+            y: Math.round(rect.y - paddingY),
+            width: Math.round(rect.width + paddingX * 2),
+            height: Math.round(rect.height + paddingY * 2),
+        };
+    }
+
+    private syncFormalToolHitNodes(): void {
+        if (!this.toolBarRoot || !this.canvasNode) {
+            return;
+        }
+
+        const canvasTransform = this.canvasNode.getComponent(UITransform);
+        if (!canvasTransform) {
+            return;
+        }
+
+        const canvasWidth = canvasTransform.contentSize.width;
+        const canvasHeight = canvasTransform.contentSize.height;
+        this.formalToolActions.forEach((target) => {
+            const node = this.ensureFormalToolHitNode(target.key);
+            if (!node) {
+                return;
+            }
+            node.active = true;
+            node.layer = this.toolBarRoot!.layer;
+            node.setPosition(
+                target.rect.x + target.rect.width / 2 - canvasWidth / 2,
+                canvasHeight / 2 - target.rect.y - target.rect.height / 2,
+                0,
+            );
+            const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
+            transform.setContentSize(target.rect.width, target.rect.height);
+        });
+
+        (Object.keys(this.formalToolHitNodes) as FormalToolActionKey[]).forEach((key) => {
+            const stillActive = this.formalToolActions.some((target) => target.key === key);
+            const node = this.formalToolHitNodes[key];
+            if (node) {
+                node.active = stillActive;
+            }
+        });
+    }
+
+    private setFormalToolHitNodesActive(active: boolean): void {
+        (Object.keys(this.formalToolHitNodes) as FormalToolActionKey[]).forEach((key) => {
+            const node = this.formalToolHitNodes[key];
+            if (node) {
+                node.active = active;
+            }
+        });
+    }
+
+    private ensureFormalToolHitNode(key: FormalToolActionKey): Node | null {
+        if (!this.toolBarRoot) {
+            return null;
+        }
+        const nodeName = `FormalToolHit-${key}`;
+        let node = this.formalToolHitNodes[key] ?? this.toolBarRoot.getChildByName(nodeName) ?? null;
+        if (!node) {
+            node = new Node(nodeName);
+            node.layer = this.toolBarRoot.layer;
+            node.addComponent(UITransform);
+            this.toolBarRoot.addChild(node);
+            this.formalToolHitNodes[key] = node;
+        }
+        return node;
+    }
+
+    private findFormalToolNodeHit(event: EventTouch): FormalToolActionTarget | null {
+        if (this.formalToolActions.length === 0) {
+            return null;
+        }
+
+        const screenPoint = this.getHitTestScreenPoint(event);
+        const windowId = (event as EventTouch & { windowId?: number }).windowId ?? 0;
+        for (const target of this.formalToolActions) {
+            const node = this.formalToolHitNodes[target.key];
+            const transform = node?.getComponent(UITransform) as EngineHitTestTransform | null;
+            if (node?.active && transform?.hitTest?.(screenPoint, windowId)) {
+                return target;
+            }
+        }
+        return null;
     }
 
     private findFormalToolHit(event: EventTouch): FormalToolActionTarget | null {
@@ -1450,7 +1709,7 @@ export class LevelSceneRoot extends Component {
         const layout = this.currentLevel
             ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
             : null;
-        return layout ? this.isTouchInsideCanvasRect(event, layout.skip) : false;
+        return layout ? this.isTouchInsideAnyCanvasRectCandidate(event, layout.skip) : false;
     }
 
     private isTutorialPrimaryButtonHit(event: EventTouch): boolean {
@@ -1469,7 +1728,7 @@ export class LevelSceneRoot extends Component {
         const layout = this.currentLevel
             ? this.buildTutorialRuntimeLayout(canvasWidth, canvasHeight, this.currentLevel.board.rows, this.currentLevel.board.cols)
             : null;
-        return layout ? this.isTouchInsideCanvasRect(event, layout.primaryButton) : false;
+        return layout ? this.isTouchInsideAnyCanvasRectCandidate(event, layout.primaryButton) : false;
     }
 
     private getFormalBottleHintText(): string {
@@ -2064,25 +2323,21 @@ export class LevelSceneRoot extends Component {
     }
 
     private clearCurrentBoard(): void {
-        if (!this.currentLevel) {
+        if (!this.boardModel) {
             return;
         }
 
-        this.clearPendingFormalWin();
-        this.formalWinPending = false;
-        this.overlayState = 'none';
-        this.sunshine = 0;
-        this.message = '\u5df2\u6e05\u7a7a\u68cb\u76d8\u3002';
-        this.boardModel = BoardModel.fromDefinition(toBoardDefinition(this.currentLevel));
-        this.boardModel.showCoordinates = this.coordinatesEnabled;
-        this.boardView?.bind(this.boardModel);
-        this.guideLayer?.bind(this.boardModel);
+        let clearedCount = 0;
+        this.boardModel.forEachCell((cell) => {
+            if (cell.state === 'blocked') {
+                this.boardModel?.setCellState(cell.row, cell.col, 'empty');
+                clearedCount += 1;
+            }
+        });
+
+        this.message = clearedCount > 0 ? `\u5df2\u6e05\u7a7a ${clearedCount} \u4e2a X \u6807\u8bb0\u3002` : '\u5f53\u524d\u6ca1\u6709 X \u6807\u8bb0\u53ef\u6e05\u7a7a\u3002';
         this.guideLayer?.setGuideConfig(null);
-        this.refreshBoardHitAreas();
         this.refreshBoardAndHud();
-        if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
-            this.playInitialSunReleases();
-        }
     }
 
     private useHintLamp(): void {

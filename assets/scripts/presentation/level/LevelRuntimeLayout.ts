@@ -82,8 +82,8 @@ export function buildTutorialRuntimeLayout(
     const verticalBlockHeight = (headerHeight + 48 + boardCardHeight + footerSpace) * scale;
     const headerTop = Math.max(104 * scale, Math.floor((canvasHeight - verticalBlockHeight) / 2));
     const boardTop = headerTop + (headerHeight + 48) * scale;
-    const bubbleWidth = 250 * scale;
-    const bubbleHeight = 52 * scale;
+    const bubbleWidth = 292 * scale;
+    const bubbleHeight = 38 * scale;
     const primaryButtonWidth = 126 * scale;
     const primaryButtonHeight = 40 * scale;
     const primaryButtonY = Math.min(

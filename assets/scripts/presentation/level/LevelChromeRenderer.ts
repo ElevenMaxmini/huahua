@@ -76,13 +76,61 @@ export class LevelChromeRenderer {
             return;
         }
 
+        this.setTutorialRuntimeLabelsActive(headerRoot, true);
+        const legacyTrail = headerRoot.getChildByName('TutorialWelcomeTrailRuntimeLabel');
+        if (legacyTrail) {
+            legacyTrail.active = false;
+        }
         const graphics = headerRoot.getComponent(Graphics) ?? headerRoot.addComponent(Graphics);
         graphics.clear();
 
         const skipX = layout.skip.x + layout.skip.width / 2 - canvasWidth / 2;
         const skipY = layout.headerHeight / 2 - (layout.skip.y - layout.headerTop + layout.skip.height / 2);
+        const welcomeY = layout.headerHeight / 2 + 24 * layout.scale;
+        const welcomeIconX = -118 * layout.scale;
         const primaryButtonX = layout.primaryButton.x + layout.primaryButton.width / 2 - canvasWidth / 2;
         const primaryButtonY = layout.headerHeight / 2 - (layout.primaryButton.y - layout.headerTop + layout.primaryButton.height / 2);
+
+        this.setLocalLabel(
+            headerRoot,
+            'TutorialWelcomeRuntimeLabel',
+            '\u6b22\u8fce',
+            -66 * layout.scale,
+            welcomeY + 1 * layout.scale,
+            84 * layout.scale,
+            24 * layout.scale,
+            18 * layout.scale,
+            24 * layout.scale,
+            true,
+            PROTOTYPE_COLORS.text,
+            0,
+        );
+        this.setLocalLabel(
+            headerRoot,
+            'TutorialWelcomeHeartRuntimeLabel',
+            '\u2665',
+            welcomeIconX,
+            welcomeY + 1 * layout.scale,
+            24 * layout.scale,
+            24 * layout.scale,
+            22 * layout.scale,
+            24 * layout.scale,
+            true,
+            new Color(232, 111, 139, 255),
+        );
+        this.setLocalLabel(
+            headerRoot,
+            'TutorialWelcomeHeartSmallRuntimeLabel',
+            '\u2665',
+            welcomeIconX + 12 * layout.scale,
+            welcomeY + 7 * layout.scale,
+            14 * layout.scale,
+            14 * layout.scale,
+            12 * layout.scale,
+            14 * layout.scale,
+            true,
+            new Color(242, 164, 186, 235),
+        );
 
         graphics.fillColor = PROTOTYPE_COLORS.ghost;
         graphics.roundRect(skipX - layout.skip.width / 2, skipY - layout.skip.height / 2, layout.skip.width, layout.skip.height, 15);
@@ -164,6 +212,7 @@ export class LevelChromeRenderer {
         if (!headerRoot) {
             return;
         }
+        this.setTutorialRuntimeLabelsActive(headerRoot, false);
 
         const graphics = headerRoot.getComponent(Graphics) ?? headerRoot.addComponent(Graphics);
         graphics.clear();
@@ -194,6 +243,7 @@ export class LevelChromeRenderer {
         if (!headerRoot) {
             return;
         }
+        this.setTutorialRuntimeLabelsActive(headerRoot, false);
 
         const graphics = headerRoot.getComponent(Graphics) ?? headerRoot.addComponent(Graphics);
         graphics.clear();
@@ -940,6 +990,49 @@ export class LevelChromeRenderer {
     private ensureLabelNode(parent: Node, name: string): Label {
         const node = this.ensureChildNode(parent, name);
         return node.getComponent(Label) ?? node.addComponent(Label);
+    }
+
+    private setLocalLabel(
+        parent: Node,
+        name: string,
+        text: string,
+        centerX: number,
+        centerY: number,
+        width: number,
+        height: number,
+        fontSize: number,
+        lineHeight: number,
+        bold: boolean,
+        color: Color,
+        horizontalAlign = 1,
+        fontFamily?: string,
+    ): Label {
+        const label = this.ensureLabelNode(parent, name);
+        label.string = text;
+        label.fontSize = Math.max(8, fontSize);
+        label.lineHeight = Math.max(10, lineHeight);
+        label.isBold = bold;
+        label.color = color;
+        if (fontFamily && fontFamily.length > 0) {
+            (label as Label & { useSystemFont?: boolean; fontFamily?: string }).useSystemFont = true;
+            (label as Label & { useSystemFont?: boolean; fontFamily?: string }).fontFamily = fontFamily;
+        }
+        (label as Label & { _horizontalAlign?: number; _verticalAlign?: number })._horizontalAlign = horizontalAlign;
+        (label as Label & { _horizontalAlign?: number; _verticalAlign?: number })._verticalAlign = 1;
+        label.node.active = true;
+        label.node.setPosition(centerX, centerY, 0);
+        label.node.getComponent(UITransform)?.setContentSize(width, height);
+        return label;
+    }
+
+    private setTutorialRuntimeLabelsActive(parent: Node, active: boolean): void {
+        const names = ['TutorialWelcomeRuntimeLabel', 'TutorialWelcomeHeartRuntimeLabel', 'TutorialWelcomeHeartSmallRuntimeLabel'];
+        for (let index = 0; index < names.length; index += 1) {
+            const node = parent.getChildByName(names[index]);
+            if (node) {
+                node.active = active;
+            }
+        }
     }
 
     private drawNodePanel(

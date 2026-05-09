@@ -178,6 +178,7 @@ export interface RuntimeInteractiveNode extends Node {
     __huahuaHomeTabKey?: HomeTabKey;
     __huahuaHomeTabLocked?: boolean;
     __huahuaCodexTabKey?: CodexHeroTabKey;
+    __huahuaLeaderboardActionKey?: LeaderboardActionKey;
 }
 
 export interface HomeRuntimeData {
