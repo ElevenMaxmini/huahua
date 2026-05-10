@@ -92,7 +92,7 @@ export function buildTutorialRuntimeLayout(
             boardTop + boardHeight * scale + 68 * scale,
             Math.max(headerTop + 54 * scale, boardTop - bubbleHeight - 34 * scale) + bubbleHeight + 16 * scale,
         ),
-    );
+    ) - 10 * scale;
 
     return {
         scale,

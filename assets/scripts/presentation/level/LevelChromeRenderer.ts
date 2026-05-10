@@ -969,6 +969,9 @@ export class LevelChromeRenderer {
         label.lineHeight = Math.max(10, height);
         label.isBold = bold;
         label.color = color;
+        (label as Label & { _horizontalAlign?: number; _verticalAlign?: number })._horizontalAlign =
+            align === 'center' ? 1 : align === 'right' ? 2 : 0;
+        (label as Label & { _horizontalAlign?: number; _verticalAlign?: number })._verticalAlign = 1;
         label.node.active = true;
         label.node.setPosition(x + width / 2 - layout.canvasWidth / 2, layout.canvasHeight / 2 - y - height / 2, 0);
         label.node.getComponent(UITransform)?.setContentSize(width, height);

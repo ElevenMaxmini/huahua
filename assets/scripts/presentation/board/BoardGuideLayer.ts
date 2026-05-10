@@ -27,6 +27,7 @@ export class BoardGuideLayer extends Component {
     public setGuideConfig(config: BoardGuideConfig | null): void {
         this.config = config;
         this.syncPulseTimer();
+        this.refresh();
     }
 
     public refresh(): void {

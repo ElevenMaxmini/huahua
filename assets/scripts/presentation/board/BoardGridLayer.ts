@@ -128,11 +128,7 @@ export class BoardGridLayer extends Component {
     }
 
     private refreshCoordinateLabels(layout: ReturnType<typeof measureBoardLayout>): void {
-        const maxLabels = 5;
-        for (let index = 0; index < maxLabels; index += 1) {
-            this.setCoordinateLabelActive(`RowCoordinateLabel${index}`, false);
-            this.setCoordinateLabelActive(`ColCoordinateLabel${index}`, false);
-        }
+        this.deactivateCoordinateLabels();
 
         if (!this.boardModel?.showCoordinates) {
             return;
@@ -193,11 +189,12 @@ export class BoardGridLayer extends Component {
         label.node.getComponent(UITransform)?.setContentSize(width, height);
     }
 
-    private setCoordinateLabelActive(name: string, active: boolean): void {
-        const node = this.node.getChildByName(name);
-        if (node) {
-            node.active = active;
-        }
+    private deactivateCoordinateLabels(): void {
+        this.node.children.forEach((node) => {
+            if (node.name.startsWith('RowCoordinateLabel') || node.name.startsWith('ColCoordinateLabel')) {
+                node.active = false;
+            }
+        });
     }
 
     private ensureLabelNode(name: string): Label {

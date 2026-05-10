@@ -20,8 +20,6 @@ import { openLevelScene } from '../../app/SceneFlow';
 import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
 import { getMainLevelCount, getMainLevelDefinition } from '../domain/level/LevelDefinition';
 import {
-    getRewardedFlowerhouseDailyFirstHint,
-    getRewardedFlowerhouseDailyFirstReveal,
     getRewardedFlowerhouseDailyFirstStamina,
     getRewardedFlowerhouseSunshineContinueSunshine,
     getRewardedStaminaRecover,
@@ -60,7 +58,6 @@ import {
     MAIN_LEVEL_STAMINA_COST,
     activateSeedPouch,
     advanceCompletedFlowerhouseLightingCard,
-    applyStaminaSpend,
     assignFlowerToInventorySlot,
     buildChallengeHomeSummary,
     buildCodexPageSummary,
@@ -97,6 +94,8 @@ import {
 } from '../domain/progression/ProgressionSystems';
 import { drawSunflowerArt, drawSunflowerFaceArt } from '../board/SunflowerArt';
 import { findHitInNodeRects, isTouchInsideNodeRect, isTouchInsideNodeRectAnyCandidate, RectLike } from '../shared/TouchHitTest';
+import { ensureDebugProgressionPanel } from '../shared/DebugProgressionPanel';
+import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
 import { getFlowerArtPresentationConfig } from './FlowerArtResourceRegistry';
 import {
     GardenThemeArtKey,
@@ -184,6 +183,7 @@ import type {
     OverlayKind,
     RuntimeInteractiveNode,
     ShowcaseActionKey,
+    ShowcaseReplayTargetMode,
     ShowcaseViewMode,
 } from './HomeSceneTypes';
 import { CARD_TEXT_ACCENT, CARD_TEXT_MUTED, COLORS, HOME_UI, PRODUCT_UI_LAYOUT, RectLayout, TextAlign } from './HomeUiTheme';
@@ -195,12 +195,13 @@ const SHOWCASE_GROW_MS = 1360;
 const DEFAULT_GARDEN_THEME_ID = 'dawn-yard';
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_SUN_BOTTLE_GUIDE_TEXT = '点击瓶子释放阳光';
+const GARDEN_SUN_RELEASE_DURATION_MS = 620;
+const GARDEN_SUN_RELEASE_STAGGER_MS = 56;
+const GARDEN_SUN_RELEASE_SETTLE_DELAY_MS = 360;
 const FLOWERHOUSE_REWARD_BOOST_OFFER_DELAY_MS = 1200;
 const FLOWERHOUSE_REWARD_BOOST_UTILITY_SUPPRESS_MS = 2 * 60 * 1000;
 const FLOWERHOUSE_REWARD_BOOST_MIN_STAMINA = 2;
 const FLOWERHOUSE_REWARD_BOOST_MIN_COINS = 10;
-const GARDEN_HERO_ANIMATION_TICK_MS = 96;
-const GARDEN_TRANSIENT_FX_TICK_MS = 33;
 const HOME_SUNFLOWER_ACCESSORIES = [
     { key: 'glasses', title: '眼镜', unlockLevel: 30 },
     { key: 'hat', title: '帽子', unlockLevel: 40 },
@@ -223,8 +224,6 @@ interface CommercialOfferState {
     rewardSunshine: number;
     rewardStamina: number;
     rewardCoins: number;
-    rewardHint: number;
-    rewardReveal: number;
     cardId: string | null;
     batchId: string | null;
     hideIconChip?: boolean;
@@ -235,8 +234,6 @@ interface DailyTaskRewardOverlayState {
     rewardSun: number;
     rewardCoin: number;
     rewardStamina: number;
-    rewardHint: number;
-    rewardReveal: number;
     tasks: Array<{
         id: DailyTaskDefinition['id'];
         title: string;
@@ -307,7 +304,6 @@ export class HomeSceneRoot extends Component {
     private overlayText = '';
     private overlayTimer: ReturnType<typeof setTimeout> | null = null;
     private runtime: HomeRuntimeData | null = null;
-    private lastStaminaRecoverAt = 0;
     private headerActionRects: HomeHeaderActionRect[] = [];
     private homeResourceActionRects: HomeHeaderActionRect[] = [];
     private homeStatActionRects: HomeStatActionRect[] = [];
@@ -333,6 +329,8 @@ export class HomeSceneRoot extends Component {
     private inventoryClearRect: RectLayout | null = null;
     private showcaseReturnPage: HomePageMode = 'garden';
     private showcaseViewMode: ShowcaseViewMode = 'complete';
+    private showcaseReplayTarget: ShowcaseReplayTargetMode = 'complete';
+    private showcaseReplayStartedAt = 0;
     private inventorySelectionIndex = 0;
     private leaderboardRefreshCount = 0;
     private leaderboardLastRefreshAt = Date.now();
@@ -352,6 +350,7 @@ export class HomeSceneRoot extends Component {
     private gardenSunReleaseValue = 0;
     private gardenSunReleaseStartedAt = 0;
     private gardenSunReleaseDurationMs = 0;
+    private gardenSunReleaseSettled = false;
     private gardenLightingRewardFx: Array<{
         kind: 'stamina' | 'coins';
         amount: number;
@@ -404,6 +403,7 @@ export class HomeSceneRoot extends Component {
 
     onLoad(): void {
         this.isTornDown = false;
+        ensureDebugProgressionTools();
         const progress = normalizeProgressionState(getProgressionState());
         if (shouldEnterTutorialFlow(progress)) {
             openLevelScene();
@@ -411,6 +411,7 @@ export class HomeSceneRoot extends Component {
         }
 
         this.cacheSceneRefs();
+        ensureDebugProgressionPanel(this.node);
         this.bindInput();
         this.refreshHome(true);
     }
@@ -431,19 +432,20 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
+        this.syncShowcaseReplayState();
+        this.syncShowcaseReplayLabels();
         const now = Date.now();
-        this.refreshNaturalStaminaIfNeeded(now);
-        if (this.shouldRefreshGardenHeroAnimationOnTick()) {
-            if (now - this.lastDecorRenderAt < GARDEN_HERO_ANIMATION_TICK_MS) {
+        if (this.shouldRefreshFullDecorationsOnTick()) {
+            if (now - this.lastDecorRenderAt < 48) {
                 return;
             }
             this.lastDecorRenderAt = now;
             this.lastTransientFxRenderAt = now;
-            this.renderGardenHeroAnimationFrame();
+            this.renderDecorations();
             return;
         }
         if (this.shouldRefreshTransientFxOnTick()) {
-            if (now - this.lastTransientFxRenderAt < GARDEN_TRANSIENT_FX_TICK_MS) {
+            if (now - this.lastTransientFxRenderAt < 16) {
                 return;
             }
             this.lastTransientFxRenderAt = now;
@@ -451,18 +453,14 @@ export class HomeSceneRoot extends Component {
         }
     }
 
-    private shouldRefreshGardenHeroAnimationOnTick(): boolean {
+    private shouldRefreshFullDecorationsOnTick(): boolean {
         if (!this.runtime) {
             return false;
         }
         if (this.gardenHeroAnimation) {
-            const elapsed = Date.now() - this.gardenHeroAnimation.startedAt;
-            if (elapsed <= this.gardenHeroAnimation.durationMs + GARDEN_HERO_ANIMATION_TICK_MS) {
-                return true;
-            }
-            this.gardenHeroAnimation = null;
+            return true;
         }
-        return false;
+        return this.runtime.currentPage === 'showcase' && this.showcaseViewMode === 'replay';
     }
 
     private shouldRefreshTransientFxOnTick(): boolean {
@@ -486,20 +484,16 @@ export class HomeSceneRoot extends Component {
         }
     }
 
-    private refreshNaturalStaminaIfNeeded(now: number): void {
-        const progress = getProgressionState();
-        const nextRecoverAt = Math.max(0, Number(progress.nextStaminaRecoverAt) || 0);
-        const shouldStartMissingTimer = nextRecoverAt <= 0 && Math.max(0, Math.floor(progress.stamina)) < Math.max(1, Math.floor(progress.maxStamina || 0));
-        if (!shouldStartMissingTimer && (nextRecoverAt <= 0 || now < nextRecoverAt || now - this.lastStaminaRecoverAt < 500)) {
+    private syncShowcaseReplayLabels(): void {
+        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
             return;
         }
-        this.lastStaminaRecoverAt = now;
-        const normalized = normalizeProgressionState(progress);
-        if (normalized.stamina === progress.stamina && normalized.nextStaminaRecoverAt === nextRecoverAt) {
-            return;
+        if (this.gardenDescLabel) {
+            this.gardenDescLabel.string = this.getShowcasePanelTitle(this.runtime.gardenPage);
         }
-        setProgressionState(normalized);
-        this.refreshHome();
+        if (this.gardenProgressLabel) {
+            this.gardenProgressLabel.string = `\u63d2\u753b\u5143\u7d20 ${this.getShowcaseLitCount(this.runtime.gardenPage)}/${this.runtime.gardenPage.totalNodeCount}`;
+        }
     }
 
     private cacheSceneRefs(): void {
@@ -746,7 +740,6 @@ export class HomeSceneRoot extends Component {
             totalLevelCount: getMainLevelCount(),
             currentStamina: progress.stamina,
             maxStamina: progress.maxStamina,
-            nextStaminaRecoverAt: progress.nextStaminaRecoverAt,
             coins: progress.coins,
             totalSunshine: progress.totalSunshine,
             maxLives: progress.maxLives,
@@ -832,14 +825,56 @@ export class HomeSceneRoot extends Component {
     private getShowcasePlaybackState(gardenPage: GardenPageSummary) {
         const total = Math.max(1, gardenPage.totalNodeCount);
         const segmentDurationMs = this.getShowcaseSegmentDurationMs(gardenPage);
-        const targetNodeCount = this.showcaseViewMode === 'complete' ? gardenPage.totalNodeCount : gardenPage.litNodeCount;
+        const targetNodeCount = this.showcaseReplayTarget === 'complete' ? gardenPage.totalNodeCount : gardenPage.litNodeCount;
         const targetHead = Math.max(0, Math.min(total, targetNodeCount));
+        if (this.showcaseViewMode !== 'replay') {
+            return {
+                targetHead,
+                currentHead: targetHead,
+                progress: targetHead / total,
+                activeIndex: -1,
+                duration: targetHead * segmentDurationMs,
+            };
+        }
+
+        let elapsed = Math.max(0, Date.now() - this.showcaseReplayStartedAt);
+        let remaining = targetHead;
+        let currentHead = 0;
+        let duration = 0;
+
+        for (let index = 0; index < targetHead; index += 1) {
+            duration += segmentDurationMs;
+        }
+
+        for (let index = 0; index < total && remaining > 0.0001; index += 1) {
+            const segmentDuration = segmentDurationMs;
+            if (elapsed >= segmentDuration) {
+                currentHead += 1;
+                elapsed -= segmentDuration;
+                remaining -= 1;
+                continue;
+            }
+            const holdDuration = segmentDuration * 0.28;
+            const growProgress =
+                elapsed <= holdDuration
+                    ? 0
+                    : this.clamp01(this.easeOutBack(this.clamp01((elapsed - holdDuration) / Math.max(1, segmentDuration - holdDuration))));
+            currentHead += growProgress;
+            return {
+                targetHead,
+                currentHead,
+                progress: currentHead / total,
+                activeIndex: index,
+                duration,
+            };
+        }
+
         return {
             targetHead,
             currentHead: targetHead,
             progress: targetHead / total,
             activeIndex: -1,
-            duration: targetHead * segmentDurationMs,
+            duration,
         };
     }
 
@@ -847,12 +882,18 @@ export class HomeSceneRoot extends Component {
         if (this.showcaseViewMode === 'complete') {
             return 1;
         }
+        if (this.showcaseViewMode === 'replay') {
+            return this.getShowcasePlaybackState(gardenPage).progress;
+        }
         return gardenPage.litProgress;
     }
 
     private getShowcaseLitCount(gardenPage: GardenPageSummary): number {
         if (this.showcaseViewMode === 'complete') {
             return gardenPage.totalNodeCount;
+        }
+        if (this.showcaseViewMode === 'replay') {
+            return Math.min(gardenPage.totalNodeCount, Math.floor(this.getShowcasePlaybackState(gardenPage).currentHead + 0.0001));
         }
         return gardenPage.litNodeCount;
     }
@@ -871,11 +912,22 @@ export class HomeSceneRoot extends Component {
         if (this.showcaseViewMode === 'complete') {
             return null;
         }
+        if (this.showcaseViewMode === 'replay') {
+            const playback = this.getShowcasePlaybackState(gardenPage);
+            if (playback.activeIndex >= 0 && playback.activeIndex < gardenPage.nodeSummaries.length) {
+                return mapNodeCopy(playback.activeIndex);
+            }
+            const litCount = Math.min(gardenPage.nodeSummaries.length, Math.floor(playback.currentHead + 0.0001));
+            return mapNodeCopy(litCount);
+        }
         return mapNodeCopy(gardenPage.litNodeCount);
     }
 
     private getShowcasePanelTitle(gardenPage: GardenPageSummary): string {
         const focusNode = this.getShowcaseFocusNode(gardenPage);
+        if (this.showcaseViewMode === 'replay') {
+            return focusNode ? `\u6b63\u5728\u751f\u957f\u00b7${focusNode.title}` : '\u82b1\u56ed\u6210\u957f\u5b8c\u6210';
+        }
         if (this.showcaseViewMode === 'complete') {
             return '\u5b8c\u6210\u540e\u7684\u82b1\u56ed\u6548\u679c';
         }
@@ -883,6 +935,9 @@ export class HomeSceneRoot extends Component {
     }
 
     private getShowcaseBadgeLabel(): string {
+        if (this.showcaseViewMode === 'replay') {
+            return '\u56de\u653e\u4e2d';
+        }
         if (this.showcaseViewMode === 'complete') {
             return '\u89c2\u8d4f\u6001';
         }
@@ -890,6 +945,9 @@ export class HomeSceneRoot extends Component {
     }
 
     private getShowcaseStageChipLabel(): string {
+        if (this.showcaseViewMode === 'replay') {
+            return '\u751f\u957f\u56de\u653e';
+        }
         if (this.showcaseViewMode === 'complete') {
             return '\u5b8c\u6574\u89c2\u8d4f';
         }
@@ -900,7 +958,22 @@ export class HomeSceneRoot extends Component {
         if (key === 'complete') {
             return this.showcaseViewMode === 'current' ? '\u770b\u5b8c\u6210' : '\u770b\u5f53\u524d';
         }
+        if (key === 'replay') {
+            return '\u751f\u957f\u56de\u653e';
+        }
         return '\u56de\u82b1\u623f';
+    }
+
+    private syncShowcaseReplayState(): void {
+        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
+            return;
+        }
+        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
+        if (Date.now() - this.showcaseReplayStartedAt < playback.duration) {
+            return;
+        }
+        this.showcaseViewMode = this.showcaseReplayTarget === 'complete' ? 'complete' : 'current';
+        this.showcaseReplayStartedAt = 0;
     }
 
     private applyLayout(): void {
@@ -1640,14 +1713,6 @@ export class HomeSceneRoot extends Component {
             const equipped = !!this.runtime.homeSunflowerAccessories[entry.key];
             label.string = equipped ? '\u6458\u4e0b' : entry.unlocked ? '\u6234\u4e0a' : `${entry.unlockLevel}\u5173\u89e3\u9501`;
         });
-    }
-
-    private renderGardenHeroAnimationFrame(): void {
-        if (!this.isComponentAlive() || !this.runtime) {
-            return;
-        }
-        this.drawHeroCard();
-        this.drawGardenSunReleaseFx();
     }
 
     private renderDecorations(): void {
@@ -3907,6 +3972,15 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
+        if (this.shouldUseGardenPuzzleShowcaseReplay()) {
+            if (!uploadedCardId) {
+                this.applyDawnYardShowcaseAlignedLayerStyle('portraitLine', portraitRect, 0.14, false);
+            }
+            this.syncGardenPuzzleArtwork(portraitRect, revealProgress, 'showcaseReplay');
+            this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, -1, includeSlots);
+            return;
+        }
+
         if (this.showcaseViewMode === 'current' && uploadedCardId) {
             this.syncGardenPuzzleArtwork(portraitRect, revealProgress, 'garden');
             this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, -1, includeSlots);
@@ -4574,12 +4648,19 @@ export class HomeSceneRoot extends Component {
         );
     }
 
+    private shouldUseGardenPuzzleShowcaseReplay(): boolean {
+        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
+            return false;
+        }
+        return this.runtime.gardenPage.totalNodeCount > 0 && this.isDawnYardTheme(this.runtime.gardenPage.themeId);
+    }
+
     private shouldRenderGardenPuzzlePrototype(): boolean {
-        return this.shouldUseGardenPuzzlePrototype();
+        return this.shouldUseGardenPuzzlePrototype() || this.shouldUseGardenPuzzleShowcaseReplay();
     }
 
     private getGardenPuzzleRenderMode(): GardenPuzzleRenderMode {
-        return 'garden';
+        return this.shouldUseGardenPuzzleShowcaseReplay() ? 'showcaseReplay' : 'garden';
     }
 
     private getGardenPuzzlePieces(mode: GardenPuzzleRenderMode = 'garden'): readonly GardenPuzzlePieceDefinition[] {
@@ -4599,6 +4680,10 @@ export class HomeSceneRoot extends Component {
         const totalNodeCount = this.runtime?.gardenPage.totalNodeCount ?? 0;
         if (totalNodeCount <= 0) {
             return 0;
+        }
+        if (mode === 'showcaseReplay' && this.runtime?.currentPage === 'showcase') {
+            const targetProgress = this.clamp01(this.getShowcasePlaybackState(this.runtime.gardenPage).targetHead / totalNodeCount) * pieces.length;
+            return targetProgress * this.getGardenPuzzleReplayTimeline();
         }
         return this.clamp01(revealProgress / totalNodeCount) * pieces.length;
     }
@@ -4698,7 +4783,11 @@ export class HomeSceneRoot extends Component {
     }
 
     private getGardenPuzzleReplayTimeline(): number {
-        return 0;
+        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
+            return 0;
+        }
+        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
+        return this.clamp01((Date.now() - this.showcaseReplayStartedAt) / Math.max(1, playback.duration));
     }
 
     private getGardenPuzzleReplayTargetCoverage(): number {
@@ -7670,7 +7759,7 @@ export class HomeSceneRoot extends Component {
                 previousMode === 'garden' && sameTheme
                     ? Math.min(toNodeCount, previousRuntime?.gardenPage.litNodeCount ?? toNodeCount)
                     : Math.max(0, toNodeCount - 1);
-            durationMs = fromNodeCount < toNodeCount ? 760 : 0;
+            durationMs = fromNodeCount < toNodeCount ? 620 : 0;
         }
 
         const key = `${mode}:${nextRuntime.currentPage}:${nextRuntime.codex.activeTab}:${nextRuntime.gardenPage.themeId}:${fromNodeCount}:${toNodeCount}:${nextRuntime.gardenPage.placedSlotCount}`;
@@ -7715,6 +7804,9 @@ export class HomeSceneRoot extends Component {
         if (mode === 'showcase') {
             if (this.showcaseViewMode === 'complete') {
                 return this.runtime.gardenPage.totalNodeCount;
+            }
+            if (this.showcaseViewMode === 'replay') {
+                return this.getShowcasePlaybackState(this.runtime.gardenPage).currentHead;
             }
             return this.runtime.gardenPage.litNodeCount;
         }
@@ -7924,7 +8016,7 @@ export class HomeSceneRoot extends Component {
         if (!this.runtime) {
             return 0;
         }
-        const releaseCost = this.isGardenSunReleaseActive() ? this.gardenSunReleaseValue : 0;
+        const releaseCost = this.isGardenSunReleaseActive() && !this.gardenSunReleaseSettled ? this.gardenSunReleaseValue : 0;
         return Math.max(0, Math.min(6, this.runtime.totalSunshine - releaseCost));
     }
 
@@ -7977,7 +8069,7 @@ export class HomeSceneRoot extends Component {
         const mouthX = bottleCardX + bottleWidthInner * 0.5;
         const mouthY = bottleCardY + bottleHeightInner * 0.84;
         const releaseCount = Math.max(1, Math.min(3, cost));
-        const durationMs = 720;
+        const durationMs = GARDEN_SUN_RELEASE_DURATION_MS;
         const particles: GardenSunReleaseParticle[] = [];
         const now = Date.now();
         for (let index = 0; index < releaseCount; index += 1) {
@@ -7993,7 +8085,7 @@ export class HomeSceneRoot extends Component {
                 controlY: Math.max(targetRect.y - 18 * layout.unit, startY - 40 * layout.unit - Math.abs(spread) * 10 * layout.unit),
                 endX,
                 endY,
-                startedAt: now + index * 70,
+                startedAt: now + index * GARDEN_SUN_RELEASE_STAGGER_MS,
                 durationMs: durationMs - index * 40,
                 size: Math.max(4.8 * layout.unit, 6.8 * layout.unit - index * 0.5 * layout.unit),
                 seed: index * 0.91 + cost * 0.27,
@@ -8003,7 +8095,8 @@ export class HomeSceneRoot extends Component {
         this.gardenSunReleaseValue = cost;
         this.gardenSunReleaseStartedAt = now;
         this.gardenSunReleaseDurationMs = durationMs;
-        return durationMs + Math.max(0, releaseCount - 1) * 70 + 80;
+        this.gardenSunReleaseSettled = false;
+        return durationMs + Math.max(0, releaseCount - 1) * GARDEN_SUN_RELEASE_STAGGER_MS + 80;
     }
 
     private drawGardenSunReleaseFx(): void {
@@ -8062,6 +8155,7 @@ export class HomeSceneRoot extends Component {
             this.gardenSunReleaseParticles = [];
             this.gardenSunReleaseValue = 0;
             this.gardenSunReleaseDurationMs = 0;
+            this.gardenSunReleaseSettled = false;
             graphics.clear();
         }
         this.drawGardenLightingRewardFx(graphics);
@@ -9013,7 +9107,7 @@ export class HomeSceneRoot extends Component {
             const actionGap = 10 * unit;
             const actionHeight = 30 * unit;
             const actionTop = size.height - 14 * unit - actionHeight;
-            const buttonWidth = (size.width - innerInset * 2 - actionGap) / 2;
+            const buttonWidth = (size.width - innerInset * 2 - actionGap * 2) / 3;
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28, new Color(255, 251, 246, 255), COLORS.border);
             this.fillRoundRect(
                 graphics,
@@ -9040,6 +9134,7 @@ export class HomeSceneRoot extends Component {
                     fill: this.showcaseViewMode === 'current' ? new Color(255, 231, 176, 255) : new Color(255, 240, 207, 255),
                     stroke: new Color(236, 205, 135, 228),
                 },
+                { key: 'replay', fill: new Color(233, 251, 226, 255), stroke: new Color(189, 221, 160, 220) },
                 { key: 'return', fill: new Color(244, 240, 232, 255), stroke: COLORS.border },
             ];
             this.showcaseActionRects = [];
@@ -10049,8 +10144,6 @@ export class HomeSceneRoot extends Component {
             reward_sunshine: offer.rewardSunshine,
             reward_stamina: offer.rewardStamina,
             reward_coins: offer.rewardCoins,
-            reward_hint: offer.rewardHint,
-            reward_reveal: offer.rewardReveal,
             card_id: offer.cardId,
             batch_id: offer.batchId,
         });
@@ -10195,8 +10288,6 @@ export class HomeSceneRoot extends Component {
                 rewardSunshine: 0,
                 rewardStamina: pending.rewardStamina,
                 rewardCoins: pending.rewardCoins,
-                rewardHint: 0,
-                rewardReveal: 0,
                 cardId: pending.cardId,
                 batchId: pending.batchId,
             }),
@@ -10206,8 +10297,6 @@ export class HomeSceneRoot extends Component {
             rewardSunshine: 0,
             rewardStamina: pending.rewardStamina,
             rewardCoins: pending.rewardCoins,
-            rewardHint: 0,
-            rewardReveal: 0,
             cardId: pending.cardId,
             batchId: pending.batchId,
         });
@@ -10232,8 +10321,6 @@ export class HomeSceneRoot extends Component {
             offer.rewardSunshine > 0 ? `阳光 +${offer.rewardSunshine}` : '',
             offer.rewardStamina > 0 ? `体力 +${offer.rewardStamina}` : '',
             offer.rewardCoins > 0 ? `金币 +${offer.rewardCoins}` : '',
-            offer.rewardHint > 0 ? `灯泡 +${offer.rewardHint}` : '',
-            offer.rewardReveal > 0 ? `直显 +${offer.rewardReveal}` : '',
         ].filter((entry) => entry.length > 0);
         return rewardParts.length > 0 ? rewardParts.join('  ') : '立即领取';
     }
@@ -10566,20 +10653,12 @@ export class HomeSceneRoot extends Component {
             { kind: 'sunshine' as const, label: '阳光', value: state.rewardSun },
             { kind: 'coins' as const, label: '金币', value: state.rewardCoin },
             { kind: 'stamina' as const, label: '体力', value: state.rewardStamina },
-            { kind: 'hint' as const, label: '灯泡', value: state.rewardHint },
-            { kind: 'reveal' as const, label: '直显', value: state.rewardReveal },
         ].filter((item) => item.value > 0);
         const itemWidth = (cardWidth - 64 * unit) / Math.max(1, rewardItems.length);
         rewardItems.forEach((item, index) => {
             const centerX = summaryRect.x - size.width / 2 + itemWidth * index + itemWidth / 2 + 10 * unit;
             const centerY = size.height / 2 - summaryRect.y - 42 * unit;
-            if (item.kind === 'hint') {
-                this.drawToolRewardIcon(graphics, 'hint', centerX - 24 * unit, centerY, 7.8 * unit);
-            } else if (item.kind === 'reveal') {
-                this.drawToolRewardIcon(graphics, 'reveal', centerX - 24 * unit, centerY, 7.8 * unit);
-            } else {
-                drawResourceIcon(graphics, item.kind, centerX - 24 * unit, centerY, 7.8 * unit);
-            }
+            drawResourceIcon(graphics, item.kind, centerX - 24 * unit, centerY, 7.8 * unit);
         });
 
         const listTop = cardRect.y + 188 * unit;
@@ -10615,28 +10694,6 @@ export class HomeSceneRoot extends Component {
         });
     }
 
-    private drawToolRewardIcon(graphics: Graphics, kind: 'hint' | 'reveal', centerX: number, centerY: number, size: number): void {
-        graphics.fillColor = kind === 'hint' ? new Color(255, 225, 112, 255) : new Color(255, 171, 183, 255);
-        graphics.circle(centerX, centerY, size * 0.72);
-        graphics.fill();
-        graphics.strokeColor = kind === 'hint' ? new Color(213, 151, 44, 255) : new Color(213, 93, 120, 255);
-        graphics.lineWidth = Math.max(1, size * 0.12);
-        graphics.circle(centerX, centerY, size * 0.7);
-        graphics.stroke();
-        graphics.fillColor = new Color(255, 255, 255, 220);
-        if (kind === 'hint') {
-            graphics.circle(centerX, centerY + size * 0.12, size * 0.28);
-            graphics.fill();
-            graphics.roundRect(centerX - size * 0.18, centerY - size * 0.42, size * 0.36, size * 0.2, size * 0.06);
-            graphics.fill();
-            return;
-        }
-        graphics.moveTo(centerX, centerY + size * 0.42);
-        graphics.bezierCurveTo(centerX - size * 0.46, centerY + size * 0.28, centerX - size * 0.36, centerY - size * 0.3, centerX, centerY - size * 0.42);
-        graphics.bezierCurveTo(centerX + size * 0.36, centerY - size * 0.3, centerX + size * 0.46, centerY + size * 0.28, centerX, centerY + size * 0.42);
-        graphics.fill();
-    }
-
     private getStaminaRecoverOverlaySnapshot(): {
         titleText: string;
         hintText: string;
@@ -10663,7 +10720,7 @@ export class HomeSceneRoot extends Component {
         const gardenPage = buildGardenPageSummary(progress);
         const intent = this.getActiveStaminaRecoverIntent();
         const rewardAmount = getRewardedStaminaRecover();
-        const previewStamina = Math.max(0, progress.stamina + rewardAmount);
+        const previewStamina = Math.min(progress.maxStamina, progress.stamina + rewardAmount);
         const levelCost = MAIN_LEVEL_STAMINA_COST;
         const usesLevelGoal = intent.source !== 'resource';
         const isFull = progress.stamina >= progress.maxStamina;
@@ -13125,7 +13182,8 @@ export class HomeSceneRoot extends Component {
                 0,
                 COLORS.subText,
             );
-            progressLabel.string = this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
+            progressLabel.string =
+                this.showcaseViewMode === 'replay' ? '\u56de\u653e\u8fdb\u5ea6' : this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
             const value = this.ensureRuntimeLabel(this.levelRailRoot, 'ShowcaseValueLabel');
             this.placeSimpleLabel(
                 value,
@@ -14666,7 +14724,7 @@ export class HomeSceneRoot extends Component {
             return;
         }
         this.clearPendingGardenSunBottleGuide();
-        this.openShowcasePage('garden', 'complete');
+        this.openShowcasePage('garden', 'replay');
     }
 
     private handleHeaderAction(actionKey: HeaderActionKey): void {
@@ -14836,6 +14894,10 @@ export class HomeSceneRoot extends Component {
         if (this.runtime?.currentPage === 'showcase') {
             if (event && this.levelRailRoot && this.showcaseActionRects.length > 0) {
                 const target = this.findNodeRectHit(this.levelRailRoot, event, this.showcaseActionRects);
+                if (target?.key === 'replay') {
+                    this.startShowcaseReplay();
+                    return;
+                }
                 if (target?.key === 'return') {
                     this.openPage('garden');
                     return;
@@ -15048,6 +15110,10 @@ export class HomeSceneRoot extends Component {
                     this.refreshHome();
                     return;
                 }
+                if (target?.key === 'replay') {
+                    this.startShowcaseReplay();
+                    return;
+                }
                 if (target?.key === 'return') {
                     this.openPage(this.showcaseReturnPage);
                     return;
@@ -15181,20 +15247,12 @@ export class HomeSceneRoot extends Component {
             }));
             const next = claimDailyTaskRewards(progress);
             setProgressionState(next);
+            this.trackResourceBalanceSnapshot(next, this.runtime?.currentPage ?? 'home', 'daily_task_claim');
             const reward = summary.claimableReward;
-            this.trackResourceBalanceSnapshot(next, this.runtime?.currentPage ?? 'home', 'daily_task_claim', {
-                reward_sunshine: reward.rewardSun,
-                reward_coins: reward.rewardCoin,
-                reward_stamina: reward.rewardStamina,
-                reward_hint: reward.rewardHint,
-                reward_reveal: reward.rewardReveal,
-            });
             this.dailyTaskRewardOverlay = {
                 rewardSun: reward.rewardSun,
                 rewardCoin: reward.rewardCoin,
                 rewardStamina: reward.rewardStamina,
-                rewardHint: reward.rewardHint,
-                rewardReveal: reward.rewardReveal,
                 tasks: claimedTasks,
             };
             this.refreshHome();
@@ -15508,8 +15566,6 @@ export class HomeSceneRoot extends Component {
             reward_sunshine: adResult.success ? offer.rewardSunshine : 0,
             reward_stamina: adResult.success ? offer.rewardStamina : 0,
             reward_coins: adResult.success ? offer.rewardCoins : 0,
-            reward_hint: adResult.success ? offer.rewardHint : 0,
-            reward_reveal: adResult.success ? offer.rewardReveal : 0,
             card_id: offer.cardId,
             batch_id: offer.batchId,
         });
@@ -15526,9 +15582,7 @@ export class HomeSceneRoot extends Component {
                 totalSunshine: Math.max(0, latest.totalSunshine + offer.rewardSunshine),
             };
             setProgressionState(nextProgress);
-            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_sunshine_continue_claim', {
-                reward_sunshine: offer.rewardSunshine,
-            });
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_sunshine_continue_claim');
             trackPlatformEvent('flowerhouse_sunshine_continue_claim', {
                 source: adResult.source,
                 rewardSunshine: offer.rewardSunshine,
@@ -15546,19 +15600,15 @@ export class HomeSceneRoot extends Component {
 
         if (offer.kind === 'flowerhouseRewardDouble') {
             const latest = normalizeProgressionState(getProgressionState());
-            const nextStamina = Math.max(0, latest.stamina + offer.rewardStamina);
+            const nextStamina = Math.min(latest.maxStamina, latest.stamina + offer.rewardStamina);
             const grantedStamina = Math.max(0, nextStamina - latest.stamina);
             const nextProgress = {
                 ...latest,
                 stamina: nextStamina,
-                nextStaminaRecoverAt: nextStamina >= latest.maxStamina ? 0 : latest.nextStaminaRecoverAt,
                 coins: Math.max(0, latest.coins + offer.rewardCoins),
             };
             setProgressionState(nextProgress);
-            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_reward_double_claim', {
-                reward_stamina: grantedStamina,
-                reward_coins: offer.rewardCoins,
-            });
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_reward_double_claim');
             trackPlatformEvent('flowerhouse_reward_double_claim', {
                 source: adResult.source,
                 rewardStamina: grantedStamina,
@@ -15573,29 +15623,19 @@ export class HomeSceneRoot extends Component {
         if (offer.kind === 'flowerhouseDailyFirst') {
             const latest = normalizeProgressionState(getProgressionState());
             const claimed = markFlowerhouseDailyFirstAdClaimed(latest);
-            const nextStamina = Math.max(0, claimed.stamina + offer.rewardStamina);
+            const nextStamina = Math.min(claimed.maxStamina, claimed.stamina + offer.rewardStamina);
             const grantedStamina = Math.max(0, nextStamina - claimed.stamina);
             const nextProgress = {
                 ...claimed,
                 stamina: nextStamina,
-                nextStaminaRecoverAt: nextStamina >= claimed.maxStamina ? 0 : claimed.nextStaminaRecoverAt,
                 totalSunshine: Math.max(0, claimed.totalSunshine + offer.rewardSunshine),
-                hintStock: Math.max(0, claimed.hintStock + offer.rewardHint),
-                revealStock: Math.max(0, claimed.revealStock + offer.rewardReveal),
             };
             setProgressionState(nextProgress);
-            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_daily_first_claim', {
-                reward_sunshine: offer.rewardSunshine,
-                reward_stamina: grantedStamina,
-                reward_hint: offer.rewardHint,
-                reward_reveal: offer.rewardReveal,
-            });
+            this.trackResourceBalanceSnapshot(nextProgress, 'garden', 'flowerhouse_daily_first_claim');
             trackPlatformEvent('flowerhouse_daily_first_claim', {
                 source: adResult.source,
                 rewardStamina: grantedStamina,
                 rewardSunshine: offer.rewardSunshine,
-                rewardHint: offer.rewardHint,
-                rewardReveal: offer.rewardReveal,
             });
             this.suppressRewardOverlayUntil = Date.now() + 1200;
             this.dismissOverlay();
@@ -15605,37 +15645,12 @@ export class HomeSceneRoot extends Component {
 
     private startLevel(): void {
         const progress = normalizeProgressionState(getProgressionState());
-        const levelDefinition = getMainLevelDefinition(progress.levelIndex);
-        const resumableSession =
-            progress.activeLevelSession?.route.source === 'main' &&
-            progress.activeLevelSession.route.levelIndex === progress.levelIndex &&
-            progress.activeLevelSession.levelId === levelDefinition.levelId &&
-            progress.activeLevelSession.boardRows === levelDefinition.board.rows &&
-            progress.activeLevelSession.boardCols === levelDefinition.board.cols
-            ? progress.activeLevelSession
-            : null;
         trackAnalyticsEvent('level_start_click', {
             source_page: this.runtime?.currentPage ?? progress.currentPage,
             level_index: progress.levelIndex,
             stamina: progress.stamina,
             stamina_cost: MAIN_LEVEL_STAMINA_COST,
-            resume_session: !!resumableSession,
         });
-        if (resumableSession) {
-            setProgressionState({
-                ...progress,
-                currentPage: 'level',
-                activeChallenge: null,
-            });
-            trackAnalyticsEvent('level_resume_success', {
-                source_page: this.runtime?.currentPage ?? progress.currentPage,
-                level_index: progress.levelIndex,
-                saved_at: resumableSession.savedAt,
-            });
-            flushAnalyticsPageView({ reason: 'resume_level' });
-            openLevelScene();
-            return;
-        }
         if (progress.stamina < MAIN_LEVEL_STAMINA_COST) {
             trackAnalyticsEvent('level_start_blocked', {
                 reason: 'stamina_insufficient',
@@ -15654,20 +15669,11 @@ export class HomeSceneRoot extends Component {
             );
             return;
         }
-        const spentProgress = applyStaminaSpend(
-            {
-                ...progress,
-                currentPage: 'level',
-                activeChallenge: null,
-                activeLevelSession: null,
-            },
-            MAIN_LEVEL_STAMINA_COST,
-        );
         setProgressionState({
-            ...spentProgress,
+            ...progress,
             currentPage: 'level',
             activeChallenge: null,
-            activeLevelSession: null,
+            stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         trackAnalyticsEvent('level_start_success', {
             source_page: this.runtime?.currentPage ?? progress.currentPage,
@@ -15731,24 +15737,13 @@ export class HomeSceneRoot extends Component {
             intent.resumeLevelIndex !== null && mainLevelCount > 0
                 ? Math.max(0, Math.min(mainLevelCount - 1, intent.resumeLevelIndex))
                 : progress.levelIndex;
-        const spentProgress = applyStaminaSpend(
-            {
-                ...progress,
-                currentPage: 'level',
-                levelIndex: targetLevelIndex,
-                activeChallenge: null,
-                activeLevelSession: null,
-                unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(mainLevelCount, targetLevelIndex + 1)),
-            },
-            MAIN_LEVEL_STAMINA_COST,
-        );
         setProgressionState({
-            ...spentProgress,
+            ...progress,
             currentPage: 'level',
             levelIndex: targetLevelIndex,
             activeChallenge: null,
-            activeLevelSession: null,
             unlockedLevelCount: Math.max(progress.unlockedLevelCount, Math.min(mainLevelCount, targetLevelIndex + 1)),
+            stamina: Math.max(0, progress.stamina - MAIN_LEVEL_STAMINA_COST),
         });
         openLevelScene();
     }
@@ -15800,12 +15795,11 @@ export class HomeSceneRoot extends Component {
         }
 
         const latest = normalizeProgressionState(getProgressionState());
-        const nextStamina = Math.max(0, latest.stamina + rewardAmount);
+        const nextStamina = Math.min(latest.maxStamina, latest.stamina + rewardAmount);
         const recovered = Math.max(0, nextStamina - latest.stamina);
         const recoveredProgress = {
             ...latest,
             stamina: nextStamina,
-            nextStaminaRecoverAt: nextStamina >= latest.maxStamina ? 0 : latest.nextStaminaRecoverAt,
         };
         setProgressionState(recoveredProgress);
         this.trackResourceBalanceSnapshot(recoveredProgress, this.runtime?.currentPage ?? 'home', 'stamina_recover_claim', {
@@ -15862,7 +15856,6 @@ export class HomeSceneRoot extends Component {
                 challengeOrderIndex: route.challengeOrderIndex ?? 0,
                 sourceLevelIndex: route.levelIndex,
             },
-            activeLevelSession: null,
             challengeMenuGroupId: route.challengeGroupId ?? progress.challengeMenuGroupId,
         });
         flushAnalyticsPageView({ reason: 'open_challenge' });
@@ -16025,6 +16018,31 @@ export class HomeSceneRoot extends Component {
         this.showOverlay('codexGardenExpanded', '');
     }
 
+    private replayGardenHeroAnimation(): void {
+        if (!this.runtime) {
+            return;
+        }
+        this.gardenHeroAnimation = {
+            key: `manual:garden:${this.runtime.gardenPage.themeId}:${this.runtime.gardenPage.litNodeCount}:${Date.now()}`,
+            mode: 'garden',
+            fromNodeCount: 0,
+            toNodeCount: this.runtime.gardenPage.litNodeCount,
+            startedAt: Date.now(),
+            durationMs: 1680,
+        };
+        this.renderDecorations();
+    }
+
+    private startShowcaseReplay(): void {
+        if (!this.runtime) {
+            return;
+        }
+        this.showcaseReplayTarget = this.showcaseViewMode === 'complete' ? 'complete' : 'current';
+        this.showcaseViewMode = 'replay';
+        this.showcaseReplayStartedAt = Date.now();
+        this.refreshHome();
+    }
+
     private handleGardenSunBottleTap(suppressCommercialOffer = false): void {
         this.clearPendingGardenSunBottleGuide();
         const progress = normalizeProgressionState(getProgressionState());
@@ -16075,10 +16093,8 @@ export class HomeSceneRoot extends Component {
             }
             const missingSunshine = Math.max(0, nextNode.cost - progress.totalSunshine);
             const continueRewardSunshine = getRewardedFlowerhouseSunshineContinueSunshine();
-            const remainingNodeCount = gardenPage.nodeSummaries.filter((entry) => !entry.lit).length;
             if (
                 currentThemeCardId &&
-                remainingNodeCount === 1 &&
                 missingSunshine > 0 &&
                 missingSunshine <= continueRewardSunshine &&
                 isPlacementEnabled('flowerhouse-sunshine-continue') &&
@@ -16105,8 +16121,6 @@ export class HomeSceneRoot extends Component {
                         rewardSunshine: continueRewardSunshine,
                         rewardStamina: 0,
                         rewardCoins: 0,
-                        rewardHint: 0,
-                        rewardReveal: 0,
                         cardId: currentThemeCardId,
                         batchId: nextNode.nodeId,
                     }),
@@ -16116,8 +16130,6 @@ export class HomeSceneRoot extends Component {
                     rewardSunshine: continueRewardSunshine,
                     rewardStamina: 0,
                     rewardCoins: 0,
-                    rewardHint: 0,
-                    rewardReveal: 0,
                     cardId: currentThemeCardId,
                     batchId: nextNode.nodeId,
                 });
@@ -16127,7 +16139,7 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        const releaseSettleMs = this.triggerGardenSunReleaseAnimation(nextNode.cost);
+        this.triggerGardenSunReleaseAnimation(nextNode.cost);
         setTimeout(() => {
             if (!this.isComponentAlive()) {
                 return;
@@ -16141,12 +16153,14 @@ export class HomeSceneRoot extends Component {
                 this.gardenSunReleaseParticles = [];
                 this.gardenSunReleaseValue = 0;
                 this.gardenSunReleaseDurationMs = 0;
+                this.gardenSunReleaseSettled = false;
                 this.refreshHome(true);
                 return;
             }
 
             const unlockResult = unlockNextFlowerhouseBatchWithReward(latest);
             const next = unlockResult.nextProgress;
+            this.gardenSunReleaseSettled = true;
             setProgressionState(next);
             this.refreshHome(true);
             const nextGarden = buildGardenPageSummary(next);
@@ -16173,7 +16187,7 @@ export class HomeSceneRoot extends Component {
             if (completedNow || !canContinueLighting) {
                 this.schedulePendingFlowerhouseRewardBoostOffer(completedNow ? 'card_completed' : 'sunshine_spent');
             }
-        }, Math.max(520, releaseSettleMs));
+        }, GARDEN_SUN_RELEASE_SETTLE_DELAY_MS);
     }
 
     private handleChallengeRewardAction(): void {
@@ -16362,6 +16376,8 @@ export class HomeSceneRoot extends Component {
     private openShowcasePage(returnPage: HomePageMode, mode: ShowcaseViewMode = 'complete'): void {
         this.showcaseReturnPage = returnPage;
         this.showcaseViewMode = mode;
+        this.showcaseReplayTarget = mode === 'complete' ? 'complete' : 'current';
+        this.showcaseReplayStartedAt = mode === 'replay' ? Date.now() : 0;
         this.openPage('showcase');
     }
 
@@ -16402,9 +16418,11 @@ export class HomeSceneRoot extends Component {
             currentPage: nextPage,
         };
         let shouldOpenDailyFirstOffer = false;
+        const isReturningFromCodex = progress.currentPage === 'codex';
         if (
             nextPage === 'garden' &&
             progress.currentPage !== 'garden' &&
+            !isReturningFromCodex &&
             isPlacementEnabled('flowerhouse-daily-first') &&
             canClaimFlowerhouseDailyFirstAd(nextProgress) &&
             !hasShownFlowerhouseDailyFirstAd(nextProgress)
@@ -16428,29 +16446,10 @@ export class HomeSceneRoot extends Component {
                 rewardSunshine: 0,
                 rewardStamina: getRewardedFlowerhouseDailyFirstStamina(),
                 rewardCoins: 0,
-                rewardHint: getRewardedFlowerhouseDailyFirstHint(),
-                rewardReveal: getRewardedFlowerhouseDailyFirstReveal(),
                 cardId: null,
                 batchId: null,
                 hideIconChip: true,
-                inlineValueText: this.buildCommercialOfferRewardText({
-                    kind: 'flowerhouseDailyFirst',
-                    placementId: 'flowerhouse-daily-first',
-                    chipText: '',
-                    titleText: '',
-                    subtitleText: '',
-                    valueText: '',
-                    hintText: '',
-                    buttonText: '',
-                    actionEnabled: true,
-                    rewardSunshine: 0,
-                    rewardStamina: getRewardedFlowerhouseDailyFirstStamina(),
-                    rewardCoins: 0,
-                    rewardHint: getRewardedFlowerhouseDailyFirstHint(),
-                    rewardReveal: getRewardedFlowerhouseDailyFirstReveal(),
-                    cardId: null,
-                    batchId: null,
-                }),
+                inlineValueText: `\u4f53\u529b+${getRewardedFlowerhouseDailyFirstStamina()}`,
             });
         }
     }
@@ -16793,11 +16792,8 @@ export class HomeSceneRoot extends Component {
                 { key: 'Sun', kind: 'sunshine' as const, label: '阳光', value: state.rewardSun },
                 { key: 'Coin', kind: 'coins' as const, label: '金币', value: state.rewardCoin },
                 { key: 'Stamina', kind: 'stamina' as const, label: '体力', value: state.rewardStamina },
-                { key: 'Hint', kind: 'hint' as const, label: '灯泡', value: state.rewardHint },
-                { key: 'Reveal', kind: 'reveal' as const, label: '直显', value: state.rewardReveal },
             ].filter((item) => item.value > 0);
             const itemWidth = (cardWidth - 64 * unit) / Math.max(1, rewardItems.length);
-            const rewardFontSize = rewardItems.length > 3 ? 10.8 * unit : 13.2 * unit;
             rewardItems.forEach((item, index) => {
                 const label = this.ensureRuntimeLabel(this.overlayRoot!, `OverlayDailyReward${item.key}`);
                 label.node.active = true;
@@ -16806,15 +16802,15 @@ export class HomeSceneRoot extends Component {
                     canvasWidth,
                     canvasHeight,
                     {
-                        x: cardX + 32 * unit + itemWidth * index,
+                        x: cardX + 32 * unit + itemWidth * index + 34 * unit,
                         y: summaryY + 21 * unit,
-                        width: itemWidth,
+                        width: itemWidth - 34 * unit,
                         height: 28 * unit,
                     },
-                    rewardFontSize,
+                    13.2 * unit,
                     17 * unit,
                     true,
-                    1,
+                    0,
                     new Color(120, 92, 56, 255),
                 );
                 label.string = `${item.label} +${item.value}`;
@@ -17149,8 +17145,6 @@ export class HomeSceneRoot extends Component {
             max_stamina: progress.maxStamina,
             coins: progress.coins,
             sunshine: progress.totalSunshine,
-            hint_stock: progress.hintStock,
-            reveal_stock: progress.revealStock,
             level_index: progress.levelIndex,
             ...extra,
         });
