@@ -33,18 +33,17 @@ export type OverlayKind =
     | 'reward'
     | 'status'
     | 'staminaRecover';
-export type HeaderActionKey = 'codex' | 'leaderboard' | 'home' | 'garden' | 'back' | 'replay' | 'system';
+export type HeaderActionKey = 'codex' | 'leaderboard' | 'home' | 'garden' | 'back' | 'system';
 export type HomeTabKey = 'codex' | 'challenge' | 'garden';
 export type HomePageMode = 'home' | 'garden' | 'challenge' | 'codex' | 'showcase' | 'leaderboard' | 'inventory';
 export type CodexHeroTabKey = CodexTabKey;
-export type GardenHeroActionKey = 'replay' | 'codex' | 'home';
+export type GardenHeroActionKey = 'codex' | 'home';
 export type CodexGardenHeroActionKey = 'continueLevel' | 'openGarden' | 'showcase';
 export type CodexFlowerActionKey = 'seedPouch' | 'challenge' | 'expandOwned' | 'expandTarget';
 export type CodexGardenDrawMode = 'new-card' | 'complete' | 'locked';
-export type ShowcaseActionKey = 'complete' | 'replay' | 'return';
+export type ShowcaseActionKey = 'complete' | 'return';
 export type LeaderboardActionKey = 'refresh' | 'invite';
-export type ShowcaseViewMode = 'current' | 'complete' | 'replay';
-export type ShowcaseReplayTargetMode = 'current' | 'complete';
+export type ShowcaseViewMode = 'current' | 'complete';
 export type DawnYardArtKey = GardenThemeArtKey;
 export type DawnYardShowcaseElementKey = GardenThemeShowcaseElementKey;
 export type DawnYardLayerLayout = GardenThemeLayerLayout;
@@ -87,27 +86,6 @@ export interface GardenHeroAnimationState {
     toNodeCount: number;
     startedAt: number;
     durationMs: number;
-}
-
-export interface GardenPuzzleReplayPieceState {
-    presence: number;
-    opacity: number;
-    coverOpacity: number;
-    pauseStrength: number;
-    softenStrength: number;
-    releaseStrength: number;
-    dissolveStrength: number;
-    sunWashStrength: number;
-    edgeGlowStrength: number;
-    offsetX: number;
-    offsetY: number;
-    scale: number;
-    shadowOffsetX: number;
-    shadowOffsetY: number;
-    shadowAlpha: number;
-    lockFlash: number;
-    crackAlpha: number;
-    dustStrength: number;
 }
 
 export interface GardenSunReleaseParticle {

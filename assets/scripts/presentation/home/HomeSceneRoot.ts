@@ -1,4 +1,4 @@
-﻿import {
+import {
     _decorator,
     assetManager,
     Color,
@@ -114,12 +114,6 @@ import {
     GARDEN_PUZZLE_GARDEN_COLUMN_WIDTHS,
     GARDEN_PUZZLE_GARDEN_PIECES,
     GARDEN_PUZZLE_GARDEN_ROW_HEIGHTS,
-    GARDEN_PUZZLE_REPLAY_BOARD_COLORS,
-    GARDEN_PUZZLE_REPLAY_COLOR_REVEAL_ORDER,
-    GARDEN_PUZZLE_REPLAY_COLUMN_WIDTHS,
-    GARDEN_PUZZLE_REPLAY_PHASES,
-    GARDEN_PUZZLE_REPLAY_PIECES,
-    GARDEN_PUZZLE_REPLAY_ROW_HEIGHTS,
     GardenPuzzlePieceDefinition,
     GardenPuzzleRenderMode,
 } from './GardenPuzzleLayout';
@@ -164,7 +158,6 @@ import type {
     GardenHeroActionKey,
     GardenHeroAnimMode,
     GardenHeroAnimationState,
-    GardenPuzzleReplayPieceState,
     CodexGardenExpandedCardRect,
     GardenSunReleaseParticle,
     GardenSupportActionRect,
@@ -183,7 +176,6 @@ import type {
     OverlayKind,
     RuntimeInteractiveNode,
     ShowcaseActionKey,
-    ShowcaseReplayTargetMode,
     ShowcaseViewMode,
 } from './HomeSceneTypes';
 import { CARD_TEXT_ACCENT, CARD_TEXT_MUTED, COLORS, HOME_UI, PRODUCT_UI_LAYOUT, RectLayout, TextAlign } from './HomeUiTheme';
@@ -195,9 +187,9 @@ const SHOWCASE_GROW_MS = 1360;
 const DEFAULT_GARDEN_THEME_ID = 'dawn-yard';
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_SUN_BOTTLE_GUIDE_TEXT = '点击瓶子释放阳光';
-const GARDEN_SUN_RELEASE_DURATION_MS = 620;
-const GARDEN_SUN_RELEASE_STAGGER_MS = 56;
-const GARDEN_SUN_RELEASE_SETTLE_DELAY_MS = 360;
+const GARDEN_SUN_RELEASE_DURATION_MS = 500;
+const GARDEN_SUN_RELEASE_STAGGER_MS = 44;
+const GARDEN_SUN_RELEASE_SETTLE_DELAY_MS = 180;
 const FLOWERHOUSE_REWARD_BOOST_OFFER_DELAY_MS = 1200;
 const FLOWERHOUSE_REWARD_BOOST_UTILITY_SUPPRESS_MS = 2 * 60 * 1000;
 const FLOWERHOUSE_REWARD_BOOST_MIN_STAMINA = 2;
@@ -329,8 +321,6 @@ export class HomeSceneRoot extends Component {
     private inventoryClearRect: RectLayout | null = null;
     private showcaseReturnPage: HomePageMode = 'garden';
     private showcaseViewMode: ShowcaseViewMode = 'complete';
-    private showcaseReplayTarget: ShowcaseReplayTargetMode = 'complete';
-    private showcaseReplayStartedAt = 0;
     private inventorySelectionIndex = 0;
     private leaderboardRefreshCount = 0;
     private leaderboardLastRefreshAt = Date.now();
@@ -432,8 +422,6 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        this.syncShowcaseReplayState();
-        this.syncShowcaseReplayLabels();
         const now = Date.now();
         if (this.shouldRefreshFullDecorationsOnTick()) {
             if (now - this.lastDecorRenderAt < 48) {
@@ -458,9 +446,14 @@ export class HomeSceneRoot extends Component {
             return false;
         }
         if (this.gardenHeroAnimation) {
+            const elapsed = Date.now() - this.gardenHeroAnimation.startedAt;
+            if (this.gardenHeroAnimation.durationMs <= 0 || elapsed > this.gardenHeroAnimation.durationMs + 96) {
+                this.gardenHeroAnimation = null;
+                return false;
+            }
             return true;
         }
-        return this.runtime.currentPage === 'showcase' && this.showcaseViewMode === 'replay';
+        return false;
     }
 
     private shouldRefreshTransientFxOnTick(): boolean {
@@ -481,18 +474,6 @@ export class HomeSceneRoot extends Component {
         this.drawGardenSunReleaseFx();
         if (this.runtime?.currentPage === 'garden' && this.gardenRewardCapsulePulseFx.length > 0) {
             this.drawStatsCard();
-        }
-    }
-
-    private syncShowcaseReplayLabels(): void {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return;
-        }
-        if (this.gardenDescLabel) {
-            this.gardenDescLabel.string = this.getShowcasePanelTitle(this.runtime.gardenPage);
-        }
-        if (this.gardenProgressLabel) {
-            this.gardenProgressLabel.string = `\u63d2\u753b\u5143\u7d20 ${this.getShowcaseLitCount(this.runtime.gardenPage)}/${this.runtime.gardenPage.totalNodeCount}`;
         }
     }
 
@@ -822,68 +803,9 @@ export class HomeSceneRoot extends Component {
         return this.clamp01(revealProgress / totalProgressCount) * showcaseCount;
     }
 
-    private getShowcasePlaybackState(gardenPage: GardenPageSummary) {
-        const total = Math.max(1, gardenPage.totalNodeCount);
-        const segmentDurationMs = this.getShowcaseSegmentDurationMs(gardenPage);
-        const targetNodeCount = this.showcaseReplayTarget === 'complete' ? gardenPage.totalNodeCount : gardenPage.litNodeCount;
-        const targetHead = Math.max(0, Math.min(total, targetNodeCount));
-        if (this.showcaseViewMode !== 'replay') {
-            return {
-                targetHead,
-                currentHead: targetHead,
-                progress: targetHead / total,
-                activeIndex: -1,
-                duration: targetHead * segmentDurationMs,
-            };
-        }
-
-        let elapsed = Math.max(0, Date.now() - this.showcaseReplayStartedAt);
-        let remaining = targetHead;
-        let currentHead = 0;
-        let duration = 0;
-
-        for (let index = 0; index < targetHead; index += 1) {
-            duration += segmentDurationMs;
-        }
-
-        for (let index = 0; index < total && remaining > 0.0001; index += 1) {
-            const segmentDuration = segmentDurationMs;
-            if (elapsed >= segmentDuration) {
-                currentHead += 1;
-                elapsed -= segmentDuration;
-                remaining -= 1;
-                continue;
-            }
-            const holdDuration = segmentDuration * 0.28;
-            const growProgress =
-                elapsed <= holdDuration
-                    ? 0
-                    : this.clamp01(this.easeOutBack(this.clamp01((elapsed - holdDuration) / Math.max(1, segmentDuration - holdDuration))));
-            currentHead += growProgress;
-            return {
-                targetHead,
-                currentHead,
-                progress: currentHead / total,
-                activeIndex: index,
-                duration,
-            };
-        }
-
-        return {
-            targetHead,
-            currentHead: targetHead,
-            progress: targetHead / total,
-            activeIndex: -1,
-            duration,
-        };
-    }
-
     private getShowcaseVisualProgress(gardenPage: GardenPageSummary): number {
         if (this.showcaseViewMode === 'complete') {
             return 1;
-        }
-        if (this.showcaseViewMode === 'replay') {
-            return this.getShowcasePlaybackState(gardenPage).progress;
         }
         return gardenPage.litProgress;
     }
@@ -891,9 +813,6 @@ export class HomeSceneRoot extends Component {
     private getShowcaseLitCount(gardenPage: GardenPageSummary): number {
         if (this.showcaseViewMode === 'complete') {
             return gardenPage.totalNodeCount;
-        }
-        if (this.showcaseViewMode === 'replay') {
-            return Math.min(gardenPage.totalNodeCount, Math.floor(this.getShowcasePlaybackState(gardenPage).currentHead + 0.0001));
         }
         return gardenPage.litNodeCount;
     }
@@ -912,22 +831,11 @@ export class HomeSceneRoot extends Component {
         if (this.showcaseViewMode === 'complete') {
             return null;
         }
-        if (this.showcaseViewMode === 'replay') {
-            const playback = this.getShowcasePlaybackState(gardenPage);
-            if (playback.activeIndex >= 0 && playback.activeIndex < gardenPage.nodeSummaries.length) {
-                return mapNodeCopy(playback.activeIndex);
-            }
-            const litCount = Math.min(gardenPage.nodeSummaries.length, Math.floor(playback.currentHead + 0.0001));
-            return mapNodeCopy(litCount);
-        }
         return mapNodeCopy(gardenPage.litNodeCount);
     }
 
     private getShowcasePanelTitle(gardenPage: GardenPageSummary): string {
         const focusNode = this.getShowcaseFocusNode(gardenPage);
-        if (this.showcaseViewMode === 'replay') {
-            return focusNode ? `\u6b63\u5728\u751f\u957f\u00b7${focusNode.title}` : '\u82b1\u56ed\u6210\u957f\u5b8c\u6210';
-        }
         if (this.showcaseViewMode === 'complete') {
             return '\u5b8c\u6210\u540e\u7684\u82b1\u56ed\u6548\u679c';
         }
@@ -935,9 +843,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private getShowcaseBadgeLabel(): string {
-        if (this.showcaseViewMode === 'replay') {
-            return '\u56de\u653e\u4e2d';
-        }
         if (this.showcaseViewMode === 'complete') {
             return '\u89c2\u8d4f\u6001';
         }
@@ -945,9 +850,6 @@ export class HomeSceneRoot extends Component {
     }
 
     private getShowcaseStageChipLabel(): string {
-        if (this.showcaseViewMode === 'replay') {
-            return '\u751f\u957f\u56de\u653e';
-        }
         if (this.showcaseViewMode === 'complete') {
             return '\u5b8c\u6574\u89c2\u8d4f';
         }
@@ -958,22 +860,7 @@ export class HomeSceneRoot extends Component {
         if (key === 'complete') {
             return this.showcaseViewMode === 'current' ? '\u770b\u5b8c\u6210' : '\u770b\u5f53\u524d';
         }
-        if (key === 'replay') {
-            return '\u751f\u957f\u56de\u653e';
-        }
         return '\u56de\u82b1\u623f';
-    }
-
-    private syncShowcaseReplayState(): void {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return;
-        }
-        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
-        if (Date.now() - this.showcaseReplayStartedAt < playback.duration) {
-            return;
-        }
-        this.showcaseViewMode = this.showcaseReplayTarget === 'complete' ? 'complete' : 'current';
-        this.showcaseReplayStartedAt = 0;
     }
 
     private applyLayout(): void {
@@ -3972,15 +3859,6 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
-        if (this.shouldUseGardenPuzzleShowcaseReplay()) {
-            if (!uploadedCardId) {
-                this.applyDawnYardShowcaseAlignedLayerStyle('portraitLine', portraitRect, 0.14, false);
-            }
-            this.syncGardenPuzzleArtwork(portraitRect, revealProgress, 'showcaseReplay');
-            this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, -1, includeSlots);
-            return;
-        }
-
         if (this.showcaseViewMode === 'current' && uploadedCardId) {
             this.syncGardenPuzzleArtwork(portraitRect, revealProgress, 'garden');
             this.drawDawnYardArtworkOverlay(portraitRect, revealProgress, slotSummaries, -1, includeSlots);
@@ -4648,31 +4526,24 @@ export class HomeSceneRoot extends Component {
         );
     }
 
-    private shouldUseGardenPuzzleShowcaseReplay(): boolean {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return false;
-        }
-        return this.runtime.gardenPage.totalNodeCount > 0 && this.isDawnYardTheme(this.runtime.gardenPage.themeId);
-    }
-
     private shouldRenderGardenPuzzlePrototype(): boolean {
-        return this.shouldUseGardenPuzzlePrototype() || this.shouldUseGardenPuzzleShowcaseReplay();
+        return this.shouldUseGardenPuzzlePrototype();
     }
 
     private getGardenPuzzleRenderMode(): GardenPuzzleRenderMode {
-        return this.shouldUseGardenPuzzleShowcaseReplay() ? 'showcaseReplay' : 'garden';
+        return 'garden';
     }
 
-    private getGardenPuzzlePieces(mode: GardenPuzzleRenderMode = 'garden'): readonly GardenPuzzlePieceDefinition[] {
-        return mode === 'showcaseReplay' ? GARDEN_PUZZLE_REPLAY_PIECES : GARDEN_PUZZLE_GARDEN_PIECES;
+    private getGardenPuzzlePieces(_mode: GardenPuzzleRenderMode = 'garden'): readonly GardenPuzzlePieceDefinition[] {
+        return GARDEN_PUZZLE_GARDEN_PIECES;
     }
 
-    private getGardenPuzzleColumnWidths(mode: GardenPuzzleRenderMode = 'garden'): readonly number[] {
-        return mode === 'showcaseReplay' ? GARDEN_PUZZLE_REPLAY_COLUMN_WIDTHS : GARDEN_PUZZLE_GARDEN_COLUMN_WIDTHS;
+    private getGardenPuzzleColumnWidths(_mode: GardenPuzzleRenderMode = 'garden'): readonly number[] {
+        return GARDEN_PUZZLE_GARDEN_COLUMN_WIDTHS;
     }
 
-    private getGardenPuzzleRowHeights(mode: GardenPuzzleRenderMode = 'garden'): readonly number[] {
-        return mode === 'showcaseReplay' ? GARDEN_PUZZLE_REPLAY_ROW_HEIGHTS : GARDEN_PUZZLE_GARDEN_ROW_HEIGHTS;
+    private getGardenPuzzleRowHeights(_mode: GardenPuzzleRenderMode = 'garden'): readonly number[] {
+        return GARDEN_PUZZLE_GARDEN_ROW_HEIGHTS;
     }
 
     private getGardenPuzzlePieceProgress(revealProgress: number, mode: GardenPuzzleRenderMode = 'garden'): number {
@@ -4680,10 +4551,6 @@ export class HomeSceneRoot extends Component {
         const totalNodeCount = this.runtime?.gardenPage.totalNodeCount ?? 0;
         if (totalNodeCount <= 0) {
             return 0;
-        }
-        if (mode === 'showcaseReplay' && this.runtime?.currentPage === 'showcase') {
-            const targetProgress = this.clamp01(this.getShowcasePlaybackState(this.runtime.gardenPage).targetHead / totalNodeCount) * pieces.length;
-            return targetProgress * this.getGardenPuzzleReplayTimeline();
         }
         return this.clamp01(revealProgress / totalNodeCount) * pieces.length;
     }
@@ -4694,25 +4561,14 @@ export class HomeSceneRoot extends Component {
         batchCount: number,
         mode: GardenPuzzleRenderMode = 'garden',
     ): { start: number; end: number } {
-        if (mode === 'garden') {
-            const safeBatchIndex = Math.max(0, Math.min(GARDEN_PUZZLE_GARDEN_BATCHES.length - 1, batchIndex));
-            let start = 0;
-            for (let index = 0; index < safeBatchIndex; index += 1) {
-                start += GARDEN_PUZZLE_GARDEN_BATCHES[index]?.length ?? 0;
-            }
-            return {
-                start,
-                end: start + (GARDEN_PUZZLE_GARDEN_BATCHES[safeBatchIndex]?.length ?? 0),
-            };
+        const safeBatchIndex = Math.max(0, Math.min(GARDEN_PUZZLE_GARDEN_BATCHES.length - 1, batchIndex));
+        let start = 0;
+        for (let index = 0; index < safeBatchIndex; index += 1) {
+            start += GARDEN_PUZZLE_GARDEN_BATCHES[index]?.length ?? 0;
         }
-        const safeBatchCount = Math.max(1, batchCount);
-        const safePieceCount = Math.max(1, pieceCount);
-        const clampedBatchIndex = Math.max(0, Math.min(safeBatchCount - 1, batchIndex));
-        const start = Math.floor((safePieceCount * clampedBatchIndex) / safeBatchCount);
-        const end = Math.floor((safePieceCount * (clampedBatchIndex + 1)) / safeBatchCount);
         return {
             start,
-            end: Math.max(start + 1, end),
+            end: start + (GARDEN_PUZZLE_GARDEN_BATCHES[safeBatchIndex]?.length ?? 0),
         };
     }
 
@@ -4754,10 +4610,6 @@ export class HomeSceneRoot extends Component {
         batchCount: number,
         mode: GardenPuzzleRenderMode = 'garden',
     ): number {
-        if (mode === 'showcaseReplay') {
-            return this.clamp01(this.getGardenPuzzlePieceProgress(revealProgress, mode) - pieceIndex);
-        }
-
         if (batchCount <= 0 || pieceCount <= 0) {
             return 0;
         }
@@ -4776,32 +4628,11 @@ export class HomeSceneRoot extends Component {
         const offset =
             batchMeta.batchSize <= 1
                 ? 0
-                : mode === 'garden'
-                  ? (batchMeta.localIndex / Math.max(1, batchMeta.batchSize - 1)) * 0.018
-                  : (batchMeta.localIndex / Math.max(1, batchMeta.batchSize - 1)) * 0.08;
+                : (batchMeta.localIndex / Math.max(1, batchMeta.batchSize - 1)) * 0.018;
         return this.clamp01((localProgress - offset) / 0.86);
     }
 
-    private getGardenPuzzleReplayTimeline(): number {
-        if (!this.runtime || this.runtime.currentPage !== 'showcase' || this.showcaseViewMode !== 'replay') {
-            return 0;
-        }
-        const playback = this.getShowcasePlaybackState(this.runtime.gardenPage);
-        return this.clamp01((Date.now() - this.showcaseReplayStartedAt) / Math.max(1, playback.duration));
-    }
-
-    private getGardenPuzzleReplayTargetCoverage(): number {
-        const totalNodeCount = this.runtime?.gardenPage.totalNodeCount ?? 0;
-        if (!this.runtime || totalNodeCount <= 0 || this.runtime.currentPage !== 'showcase') {
-            return 0;
-        }
-        return this.clamp01(this.getShowcasePlaybackState(this.runtime.gardenPage).targetHead / totalNodeCount);
-    }
-
-    private getGardenPuzzlePieceInset(rect: RectLayout, mode: GardenPuzzleRenderMode = 'garden'): number {
-        if (mode === 'showcaseReplay') {
-            return Math.max(4, Math.min(rect.width, rect.height) * 0.0095);
-        }
+    private getGardenPuzzlePieceInset(rect: RectLayout, _mode: GardenPuzzleRenderMode = 'garden'): number {
         return Math.max(1.6, Math.min(rect.width, rect.height) * 0.0038);
     }
 
@@ -4835,20 +4666,6 @@ export class HomeSceneRoot extends Component {
     } {
         const cols = this.getGardenPuzzleColumnWidths(mode).length;
         const rows = this.getGardenPuzzleRowHeights(mode).length;
-        if (mode === 'garden') {
-            const cellSize = Math.min(cover.drawWidth / Math.max(1, cols), cover.drawHeight / Math.max(1, rows));
-            const boardWidth = cellSize * cols;
-            const boardHeight = cellSize * rows;
-            return {
-                cols,
-                rows,
-                cellSize,
-                boardX: cover.drawX + (cover.drawWidth - boardWidth) / 2,
-                boardY: cover.drawY + (cover.drawHeight - boardHeight) / 2,
-                boardWidth,
-                boardHeight,
-            };
-        }
         const cellSize = Math.min(cover.drawWidth / Math.max(1, cols), cover.drawHeight / Math.max(1, rows));
         const boardWidth = cellSize * cols;
         const boardHeight = cellSize * rows;
@@ -4893,16 +4710,6 @@ export class HomeSceneRoot extends Component {
             width: metrics.cellSize,
             height: metrics.cellSize,
         };
-    }
-
-    private getGardenPuzzleReplayPieceColor(piece: GardenPuzzlePieceDefinition): Color {
-        const base = GARDEN_PUZZLE_REPLAY_BOARD_COLORS[piece.colorIndex ?? 0] ?? GARDEN_PUZZLE_REPLAY_BOARD_COLORS[0];
-        return new Color(
-            Math.round(this.lerp(base.r, 248, 0.62)),
-            Math.round(this.lerp(base.g, 242, 0.66)),
-            Math.round(this.lerp(base.b, 232, 0.58)),
-            244,
-        );
     }
 
     private getGardenPuzzleStaticThemePalette(
@@ -5097,182 +4904,9 @@ export class HomeSceneRoot extends Component {
         }
     }
 
-    private createGardenPuzzleReplayIdleState(pieceRect: RectLayout): GardenPuzzleReplayPieceState {
-        return {
-            presence: 0,
-            opacity: 0,
-            coverOpacity: 1,
-            pauseStrength: 0,
-            softenStrength: 0,
-            releaseStrength: 0,
-            dissolveStrength: 0,
-            sunWashStrength: 0,
-            edgeGlowStrength: 0,
-            offsetX: 0,
-            offsetY: 0,
-            scale: 1,
-            shadowOffsetX: 0,
-            shadowOffsetY: -Math.max(pieceRect.height * 0.04, 6),
-            shadowAlpha: 0.18,
-            lockFlash: 0,
-            crackAlpha: 0,
-            dustStrength: 0,
-        };
-    }
-
-    private getGardenPuzzleReplayPhaseProgress(
-        presence: number,
-        start: number,
-        duration: number,
-        easing: 'linear' | 'out' | 'inOut' = 'linear',
-    ): number {
-        const raw = this.clamp01((presence - start) / Math.max(0.001, duration));
-        if (easing === 'out') {
-            return this.easeOutCubic(raw);
-        }
-        if (easing === 'inOut') {
-            return this.easeInOutCubic(raw);
-        }
-        return raw;
-    }
-
-    private resolveGardenPuzzleReplayPhaseStrengths(
-        presence: number,
-        coverOpacity: number,
-    ): {
-        pauseStrength: number;
-        softenStrength: number;
-        releaseStrength: number;
-        dissolveStrength: number;
-        sunWashStrength: number;
-        edgeGlowStrength: number;
-        crackAlpha: number;
-        dustStrength: number;
-        lockFlash: number;
-        shadowAlpha: number;
-    } {
-        const pauseStrength = this.getGardenPuzzleReplayPhaseProgress(
-            presence,
-            GARDEN_PUZZLE_REPLAY_PHASES.pause.start,
-            GARDEN_PUZZLE_REPLAY_PHASES.pause.duration,
-            'inOut',
-        );
-        const softenStrength = this.getGardenPuzzleReplayPhaseProgress(
-            presence,
-            GARDEN_PUZZLE_REPLAY_PHASES.soften.start,
-            GARDEN_PUZZLE_REPLAY_PHASES.soften.duration,
-            'inOut',
-        );
-        const releaseStrength = this.getGardenPuzzleReplayPhaseProgress(
-            presence,
-            GARDEN_PUZZLE_REPLAY_PHASES.release.start,
-            GARDEN_PUZZLE_REPLAY_PHASES.release.duration,
-            'inOut',
-        );
-        const crumbleStrength = this.getGardenPuzzleReplayPhaseProgress(
-            presence,
-            GARDEN_PUZZLE_REPLAY_PHASES.crumble.start,
-            GARDEN_PUZZLE_REPLAY_PHASES.crumble.duration,
-            'out',
-        );
-        const dissolveStrength = this.getGardenPuzzleReplayPhaseProgress(
-            presence,
-            GARDEN_PUZZLE_REPLAY_PHASES.clear.start,
-            GARDEN_PUZZLE_REPLAY_PHASES.clear.duration,
-            'inOut',
-        );
-        const dustCore =
-            presence <= 0.18 ? 0 : Math.sin(this.clamp01((presence - 0.18) / 0.68) * Math.PI) * (0.42 + crumbleStrength * 0.26);
-        const sunWashStrength =
-            this.getGardenPuzzleReplayPhaseProgress(
-                presence,
-                GARDEN_PUZZLE_REPLAY_PHASES.sunwash.start,
-                GARDEN_PUZZLE_REPLAY_PHASES.sunwash.duration,
-                'inOut',
-            ) *
-            Math.max(0.18, coverOpacity) *
-            (0.9 + pauseStrength * 0.65 + releaseStrength * 0.22);
-        return {
-            pauseStrength,
-            softenStrength,
-            releaseStrength,
-            dissolveStrength,
-            sunWashStrength,
-            edgeGlowStrength: pauseStrength * 0.16 + releaseStrength * 0.12 + sunWashStrength * 0.14,
-            crackAlpha: softenStrength * Math.max(0.08, coverOpacity) * 0.24,
-            dustStrength: softenStrength * 0.14 + releaseStrength * 0.16 + dustCore * 0.76,
-            lockFlash: pauseStrength > 0.001 ? Math.sin(pauseStrength * Math.PI) : 0,
-            shadowAlpha: (0.05 + (1 - dissolveStrength) * 0.06) * Math.max(0.08, coverOpacity),
-        };
-    }
-
-    private getGardenPuzzleReplayPieceState(
-        piece: GardenPuzzlePieceDefinition,
-        pieceRect: RectLayout,
-    ): GardenPuzzleReplayPieceState {
-        const timeline = this.getGardenPuzzleReplayTimeline();
-        const pieces = this.getGardenPuzzlePieces('showcaseReplay');
-        const targetProgress = this.getGardenPuzzleReplayTargetCoverage() * pieces.length;
-        const revealRank = piece.replayRank ?? (piece.replayWaveIndex ?? 0) * 4 + (piece.replayOrder ?? 0);
-        const revealCap = this.clamp01(targetProgress - revealRank);
-        if (revealCap <= 0.001) {
-            return this.createGardenPuzzleReplayIdleState(pieceRect);
-        }
-        const stageCount = GARDEN_PUZZLE_REPLAY_COLOR_REVEAL_ORDER.length;
-        const stageIndex = Math.max(0, Math.min(stageCount - 1, piece.replayStageIndex ?? (piece.colorIndex ?? 0)));
-        const stageSpan = 0.84 / Math.max(1, stageCount);
-        const burstWindow = Math.max(0.036, stageSpan * 0.26);
-        const pieceWindow = Math.max(0.2, stageSpan * 0.92);
-        const groupSize = Math.max(
-            1,
-            piece.replayGroupSize ??
-                pieces.filter((candidate) => (candidate.colorIndex ?? -1) === (piece.colorIndex ?? -1)).length,
-        );
-        const localOrder = Math.max(0, Math.min(groupSize - 1, piece.replayOrder ?? 0));
-        const localNormalized = groupSize <= 1 ? 0 : localOrder / (groupSize - 1);
-        const stageStart = 0.082 + stageIndex * stageSpan;
-        const start = stageStart + localNormalized * burstWindow + (piece.replayDelay ?? 0) * 0.028;
-        const end = Math.min(1, start + pieceWindow + ((piece.replayWaveIndex ?? 0) % 2) * 0.008);
-        if (timeline <= start + 0.0001) {
-            return this.createGardenPuzzleReplayIdleState(pieceRect);
-        }
-        const presence = Math.min(this.clamp01((timeline - start) / Math.max(0.001, end - start)), 1) * revealCap;
-        const fadeStart = this.lerp(GARDEN_PUZZLE_REPLAY_PHASES.release.start, GARDEN_PUZZLE_REPLAY_PHASES.clear.start, 0.4);
-        const fadeWindow =
-            Math.max(0.001, GARDEN_PUZZLE_REPLAY_PHASES.clear.start - fadeStart) * 0.82 +
-            GARDEN_PUZZLE_REPLAY_PHASES.clear.duration * 0.12;
-        const coverOpacity =
-            presence <= fadeStart ? 1 : 1 - this.easeInOutCubic(this.clamp01((presence - fadeStart) / fadeWindow));
-        const phases = this.resolveGardenPuzzleReplayPhaseStrengths(presence, coverOpacity);
-        const opacity = Math.round(255 * this.easeOutCubic(this.clamp01((presence - 0.02) / 0.14)));
-        const offsetX = (piece.col % 2 === 0 ? -1 : 1) * pieceRect.width * 0.011 * phases.dustStrength;
-        const offsetY = (piece.row % 2 === 0 ? 1 : -1) * pieceRect.height * 0.016 * phases.dustStrength;
-        const scale = 1 - phases.dustStrength * 0.026;
-        return {
-            presence,
-            opacity,
-            coverOpacity,
-            pauseStrength: phases.pauseStrength,
-            softenStrength: phases.softenStrength,
-            releaseStrength: phases.releaseStrength,
-            dissolveStrength: phases.dissolveStrength,
-            sunWashStrength: phases.sunWashStrength,
-            edgeGlowStrength: phases.edgeGlowStrength,
-            offsetX,
-            offsetY,
-            scale,
-            shadowOffsetX: offsetX * 0.32,
-            shadowOffsetY: -Math.max(pieceRect.height * 0.018, phases.dustStrength * pieceRect.height * 0.026),
-            shadowAlpha: phases.shadowAlpha,
-            lockFlash: phases.lockFlash,
-            crackAlpha: phases.crackAlpha,
-            dustStrength: phases.dustStrength,
-        };
-    }
-
     private getGardenPuzzleArtworkMetrics(
         rect: RectLayout,
-        mode: GardenPuzzleRenderMode,
+        _mode: GardenPuzzleRenderMode,
     ): { frame: SpriteFrame | null; drawX: number; drawY: number; drawWidth: number; drawHeight: number } {
         const renderCache = this.getGardenThemeRenderCache(this.runtime?.gardenPage.themeId ?? null);
         const uploadedCardId = this.getGardenThemePreviewCardId(this.runtime?.gardenPage.themeId ?? null);
@@ -5290,16 +4924,6 @@ export class HomeSceneRoot extends Component {
                 drawHeight: cover.drawHeight,
             };
         }
-        if (mode === 'showcaseReplay') {
-            return {
-                frame: renderCache.spriteFrames.portraitComplete ?? renderCache.spriteFrames.houseComplete ?? null,
-                drawX: rect.x,
-                drawY: rect.y,
-                drawWidth: rect.width,
-                drawHeight: rect.height,
-            };
-        }
-
         const sourceArt = this.getDawnYardSourceArtSize();
         const cover = this.getImageCoverMetrics(rect, sourceArt.width, sourceArt.height);
         return {
@@ -5322,7 +4946,7 @@ export class HomeSceneRoot extends Component {
         const cover = artwork;
         const pieces = this.getGardenPuzzlePieces(mode);
         const batchCount = this.runtime?.gardenPage.totalNodeCount ?? 0;
-        const latestBatchIndex = mode === 'showcaseReplay' ? -1 : this.getGardenPuzzleLatestBatchIndex(revealProgress, batchCount);
+        const latestBatchIndex = this.getGardenPuzzleLatestBatchIndex(revealProgress, batchCount);
         const inset = this.getGardenPuzzlePieceInset(rect, mode);
 
         puzzleRoot.active = true;
@@ -5338,10 +4962,10 @@ export class HomeSceneRoot extends Component {
             }
             const presence = this.getGardenPuzzlePiecePresence(index, revealProgress, pieces.length, batchCount, mode);
             const opacity = Math.round(255 * presence);
-            pieceNode.active = mode === 'showcaseReplay' ? true : opacity > 3;
+            pieceNode.active = opacity > 3;
 
             const pieceRect = this.getGardenPuzzlePieceRect(cover, piece, mode);
-            const edgeTrim = mode === 'showcaseReplay' ? inset * 0.8 : inset * 1.2;
+            const edgeTrim = inset * 1.2;
             const width = Math.max(18, pieceRect.width - edgeTrim);
             const height = Math.max(18, pieceRect.height - edgeTrim);
             const centerX = pieceRect.x + pieceRect.width / 2;
@@ -5349,22 +4973,6 @@ export class HomeSceneRoot extends Component {
             const rootTransform = pieceNode.getComponent(UITransform) ?? pieceNode.addComponent(UITransform);
             const spriteTransform = spriteNode.getComponent(UITransform) ?? spriteNode.addComponent(UITransform);
             const spriteOpacity = spriteNode.getComponent(UIOpacity) ?? spriteNode.addComponent(UIOpacity);
-            if (mode === 'showcaseReplay') {
-                const replayState = this.getGardenPuzzleReplayPieceState(piece, pieceRect);
-                const artReveal = this.clamp01((1 - replayState.coverOpacity) * 0.9 + replayState.dissolveStrength * 0.45);
-                rootTransform.setContentSize(width, height);
-                pieceNode.setPosition(centerX, centerY, 0);
-                spriteTransform.setContentSize(cover.drawWidth, cover.drawHeight);
-                spriteNode.setPosition(
-                    cover.drawX + cover.drawWidth / 2 - centerX,
-                    cover.drawY + cover.drawHeight / 2 - centerY,
-                    0,
-                );
-                spriteNode.setScale(1, 1, 1);
-                spriteOpacity.opacity = Math.round(255 * this.easeOutCubic(artReveal));
-                return;
-            }
-
             if (!pieceNode.active) {
                 return;
             }
@@ -5626,12 +5234,8 @@ export class HomeSceneRoot extends Component {
         const cover = this.getGardenPuzzleArtworkMetrics(rect, mode);
         const pieces = this.getGardenPuzzlePieces(mode);
         const batchCount = this.runtime?.gardenPage.totalNodeCount ?? 0;
-        const latestBatchIndex = mode === 'showcaseReplay' ? -1 : this.getGardenPuzzleLatestBatchIndex(revealProgress, batchCount);
+        const latestBatchIndex = this.getGardenPuzzleLatestBatchIndex(revealProgress, batchCount);
         const inset = this.getGardenPuzzlePieceInset(rect, mode);
-        if (mode === 'showcaseReplay') {
-            this.drawGardenPuzzleReplayOverlay(graphics, rect, cover);
-            return;
-        }
 
         const boardMetrics = this.getGardenPuzzleBoardMetrics(cover, mode);
         const coverGap = Math.max(0.8, boardMetrics.cellSize * 0.012);
@@ -5652,7 +5256,7 @@ export class HomeSceneRoot extends Component {
         pieces.forEach((piece, index) => {
             const presence = this.getGardenPuzzlePiecePresence(index, revealProgress, pieces.length, batchCount, mode);
             const pieceRect = this.getGardenPuzzlePieceRect(cover, piece, mode);
-            const faceInset = mode === 'garden' ? coverGap * 0.62 : coverGap;
+            const faceInset = coverGap * 0.62;
             const tileColor = this.getGardenPuzzleStaticPieceColor(piece);
             const tileStrokeColor = this.getGardenPuzzleStaticPieceStrokeColor(piece);
             const shadedFill = tileColor;
@@ -5827,1334 +5431,6 @@ export class HomeSceneRoot extends Component {
 
         drawSide('left', leftGap);
         drawSide('right', rightGap);
-    }
-
-    private drawGardenPuzzleReplayOverlay(
-        graphics: Graphics,
-        rect: RectLayout,
-        cover: { drawX: number; drawY: number; drawWidth: number; drawHeight: number },
-    ): void {
-        const pieces = this.getGardenPuzzlePieces('showcaseReplay');
-        const inset = this.getGardenPuzzlePieceInset(rect, 'showcaseReplay');
-        const boardMetrics = this.getGardenPuzzleBoardMetrics(cover, 'showcaseReplay');
-        const tileRadius = Math.max(5, boardMetrics.cellSize * 0.085);
-        const boardInset = Math.max(2, inset * 0.7);
-        this.fillRoundRect(
-            graphics,
-            boardMetrics.boardX - boardInset,
-            boardMetrics.boardY - boardInset,
-            boardMetrics.boardWidth + boardInset * 2,
-            boardMetrics.boardHeight + boardInset * 2,
-            tileRadius + 5,
-            new Color(255, 255, 255, 0),
-            new Color(239, 231, 216, 72),
-        );
-
-        const renderedPieces = pieces.map((piece, index) => {
-            const pieceRect = this.getGardenPuzzlePieceRect(cover, piece, 'showcaseReplay');
-            const replayState = this.getGardenPuzzleReplayPieceState(piece, pieceRect);
-            const blockColor = this.getGardenPuzzleReplayPieceColor(piece);
-            const seedA = ((index + 1) * 17) % 5;
-            const seedB = ((index + 3) * 23) % 5;
-            const faceInset = Math.max(inset * 0.65, pieceRect.width * (0.055 + seedA * 0.014));
-            const faceWidth = Math.max(12, pieceRect.width - faceInset * 2);
-            const faceHeight = Math.max(12, pieceRect.height - faceInset * 2);
-            const jitterRange = pieceRect.width * 0.034 * replayState.coverOpacity;
-            const jitterX = ((((seedA + seedB) % 5) - 2) * jitterRange) / 2;
-            const jitterY = (((seedA % 5) - 2) * jitterRange) / 2;
-            const shadowColor = new Color(
-                Math.round(this.lerp(blockColor.r, 196, 0.54)),
-                Math.round(this.lerp(blockColor.g, 188, 0.56)),
-                Math.round(this.lerp(blockColor.b, 181, 0.58)),
-                Math.round(255 * replayState.shadowAlpha),
-            );
-            const scaledWidth = faceWidth * replayState.scale;
-            const scaledHeight = faceHeight * replayState.scale;
-            const scaledX = pieceRect.x + (pieceRect.width - faceWidth) / 2 + jitterX + replayState.offsetX + (faceWidth - scaledWidth) / 2;
-            const scaledY = pieceRect.y + (pieceRect.height - faceHeight) / 2 + jitterY + replayState.offsetY + (faceHeight - scaledHeight) / 2;
-            return {
-                pieceRect,
-                index,
-                replayState,
-                blockColor,
-                shadowColor,
-                seedA,
-                seedB,
-                scaledRect: { x: scaledX, y: scaledY, width: scaledWidth, height: scaledHeight },
-            };
-        });
-
-        const stagedEntries = renderedPieces.filter(
-            (entry) => entry.replayState.coverOpacity > 0.015 && entry.replayState.pauseStrength + entry.replayState.sunWashStrength > 0.08,
-        );
-        if (stagedEntries.length > 0) {
-            const top = Math.min(...stagedEntries.map((entry) => entry.scaledRect.y));
-            stagedEntries
-                .map((entry) => ({
-                    ...entry,
-                    cueStrength:
-                        entry.replayState.pauseStrength * 0.3 +
-                        entry.replayState.sunWashStrength * 0.54 +
-                        entry.replayState.releaseStrength * 0.12,
-                }))
-                .filter((entry) => entry.cueStrength > 0.16)
-                .sort((leftEntry, rightEntry) => rightEntry.cueStrength - leftEntry.cueStrength)
-                .slice(0, 2)
-                .forEach((entry) => {
-                    this.drawGardenPuzzleReplaySunBeam(
-                        graphics,
-                        entry.scaledRect,
-                        top - boardMetrics.cellSize * 0.9,
-                        entry.replayState,
-                    );
-                });
-        }
-
-        renderedPieces.forEach(({ pieceRect, index, replayState, blockColor, shadowColor, seedA, seedB, scaledRect }) => {
-            if (replayState.coverOpacity > 0.015) {
-                this.drawGardenPuzzleReplayTileSurface(
-                    graphics,
-                    scaledRect,
-                    replayState,
-                    blockColor,
-                    shadowColor,
-                    tileRadius,
-                    seedA,
-                    seedB,
-                );
-                this.drawGardenPuzzleReplaySunwash(
-                    graphics,
-                    scaledRect,
-                    replayState,
-                    blockColor,
-                    index,
-                );
-                if (replayState.crackAlpha > 0.03) {
-                    this.drawGardenPuzzleReplayCracks(
-                        graphics,
-                        scaledRect,
-                        replayState,
-                        blockColor,
-                        index,
-                    );
-                }
-            }
-            if (replayState.dustStrength > 0.02 || replayState.dissolveStrength > 0.08) {
-                this.drawGardenPuzzleReplayDust(
-                    graphics,
-                    scaledRect,
-                    replayState,
-                    blockColor,
-                    index,
-                );
-            }
-            if (replayState.lockFlash > 0.04) {
-                graphics.lineWidth = Math.max(1.2, Math.min(pieceRect.width, pieceRect.height) * 0.024);
-                graphics.strokeColor = this.withAlpha(new Color(255, 245, 219, 255), replayState.lockFlash * 0.2);
-                graphics.roundRect(
-                    pieceRect.x + 2,
-                    pieceRect.y + 2,
-                    Math.max(2, pieceRect.width - 4),
-                    Math.max(2, pieceRect.height - 4),
-                    Math.max(2, tileRadius - 2),
-                );
-                graphics.stroke();
-            }
-        });
-    }
-
-    private drawGardenPuzzleReplayTileSurface(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        blockColor: Color,
-        shadowColor: Color,
-        tileRadius: number,
-        seedA: number,
-        seedB: number,
-    ): void {
-        const fragmentStrength = this.clamp01(replayState.releaseStrength * 0.76 + replayState.dustStrength * 1.02 + replayState.dissolveStrength * 0.28);
-        const intactAlphaScale =
-            fragmentStrength <= 0.02
-                ? 1
-                : Math.max(0.008, 1 - this.easeOutCubic(this.clamp01((fragmentStrength - 0.02) / 0.58)) * 1.12);
-        const residualShellStrength = this.clamp01((fragmentStrength - 0.08) / 0.76);
-        this.fillRoundRect(
-            graphics,
-            rect.x + replayState.shadowOffsetX,
-            rect.y + replayState.shadowOffsetY,
-            rect.width,
-            rect.height,
-            tileRadius + 1,
-            shadowColor,
-            new Color(0, 0, 0, 0),
-        );
-        this.fillRoundRect(
-            graphics,
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            tileRadius,
-            this.withAlpha(blockColor, replayState.coverOpacity * (0.56 - fragmentStrength * 0.4) * intactAlphaScale),
-            this.withAlpha(new Color(228, 220, 208, 255), replayState.coverOpacity * (0.09 - fragmentStrength * 0.035) * intactAlphaScale),
-        );
-        this.drawGardenPuzzleReplayAttentionCue(
-            graphics,
-            rect,
-            replayState,
-            blockColor,
-            tileRadius,
-            seedA,
-            seedB,
-        );
-        if (residualShellStrength > 0.02) {
-            const shellShiftX =
-                rect.width * (0.008 + replayState.releaseStrength * 0.01 + replayState.dustStrength * 0.018);
-            const shellShiftY =
-                -rect.height * (0.004 + replayState.releaseStrength * 0.006 + replayState.dustStrength * 0.012);
-            const shellInset = Math.min(rect.width, rect.height) * (0.04 + residualShellStrength * 0.08);
-            const shellAlpha = this.clamp01(
-                Math.max(
-                    replayState.coverOpacity * 0.08,
-                    (replayState.releaseStrength * 0.05 + replayState.dustStrength * 0.09) * (1 - replayState.dissolveStrength * 0.68),
-                ),
-            );
-            const shellColor = new Color(
-                Math.round(this.lerp(blockColor.r, 236, 0.28)),
-                Math.round(this.lerp(blockColor.g, 228, 0.24)),
-                Math.round(this.lerp(blockColor.b, 214, 0.2)),
-                255,
-            );
-            this.drawGardenPuzzleReplayDissolveShell(
-                graphics,
-                rect,
-                tileRadius,
-                shellShiftX,
-                shellShiftY,
-                shellInset,
-                shellAlpha,
-                shellColor,
-                residualShellStrength,
-                seedA,
-                seedB,
-            );
-        }
-        const flashStrength = replayState.pauseStrength * 0.34 + replayState.sunWashStrength * 0.48 + replayState.releaseStrength * 0.12;
-        if (flashStrength > 0.02) {
-            const flashTop = rect.y + rect.height * (0.16 + seedA * 0.008);
-            const flashHeight = Math.max(3, rect.height * 0.08);
-            const flashLeft = rect.x + rect.width * (0.14 + seedB * 0.014);
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                flashLeft + rect.width * 0.16,
-                flashTop + flashHeight * 0.54,
-                Math.max(2, rect.width * 0.09),
-                Math.max(1.6, rect.height * 0.035),
-                -0.42,
-                new Color(255, 246, 226, 255),
-                flashStrength * 0.24,
-            );
-        }
-        this.drawGardenPuzzleReplayGoldWake(graphics, rect, replayState, seedA, seedB);
-        if (flashStrength > 0.03 || fragmentStrength > 0.04) {
-            this.drawGardenPuzzleReplayTileParticleField(
-                graphics,
-                rect,
-                replayState,
-                blockColor,
-                flashStrength,
-                fragmentStrength,
-                seedA,
-                seedB,
-            );
-        }
-        if (replayState.edgeGlowStrength > 0.02) {
-            graphics.lineWidth = Math.max(1.1, Math.min(rect.width, rect.height) * 0.03);
-            graphics.strokeColor = this.withAlpha(new Color(255, 242, 215, 255), replayState.edgeGlowStrength * 0.24 + flashStrength * 0.16);
-            graphics.roundRect(rect.x + 1, rect.y + 1, Math.max(2, rect.width - 2), Math.max(2, rect.height - 2), Math.max(2, tileRadius - 1));
-            graphics.stroke();
-        }
-        this.fillRoundRect(
-            graphics,
-            rect.x + rect.width * (0.12 + seedB * 0.018),
-            rect.y + rect.height * (0.12 + seedA * 0.014),
-            rect.width * (0.06 + seedA * 0.012),
-            Math.max(2, rect.height * (0.04 + seedB * 0.006)),
-            Math.max(2, tileRadius - 5),
-            this.withAlpha(new Color(255, 255, 255, 255), replayState.coverOpacity * (0.018 + seedA * 0.002)),
-            new Color(0, 0, 0, 0),
-        );
-    }
-
-    private drawGardenPuzzleReplayAttentionCue(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        blockColor: Color,
-        tileRadius: number,
-        seedA: number,
-        seedB: number,
-    ): void {
-        const cueStrength = this.clamp01(
-            replayState.pauseStrength * 0.82 +
-            replayState.sunWashStrength * 0.78 +
-            replayState.lockFlash * 0.18 -
-            replayState.releaseStrength * 0.06,
-        );
-        const cueLife = cueStrength * this.clamp01((replayState.coverOpacity - 0.18) / 0.62);
-        if (cueLife <= 0.03) {
-            return;
-        }
-
-        const travel = this.easeInOutCubic(this.clamp01((replayState.sunWashStrength - 0.04) / 0.72));
-        const focusX = rect.x + rect.width * (0.22 + travel * 0.46 + seedB * 0.01);
-        const focusY = rect.y + rect.height * (0.7 - travel * 0.3 + seedA * 0.008);
-        const cueColor = new Color(
-            Math.round(this.lerp(blockColor.r, 255, 0.64)),
-            Math.round(this.lerp(blockColor.g, 246, 0.58)),
-            Math.round(this.lerp(blockColor.b, 222, 0.5)),
-            255,
-        );
-        const baseRadius = Math.min(rect.width, rect.height) * 0.12;
-        [
-            { scale: 2.1, alpha: 0.05 },
-            { scale: 1.56, alpha: 0.1 },
-            { scale: 1.02, alpha: 0.18 },
-        ].forEach((ring) => {
-            graphics.fillColor = this.withAlpha(cueColor, cueLife * ring.alpha);
-            graphics.circle(focusX, focusY, baseRadius * ring.scale);
-            graphics.fill();
-        });
-
-        this.drawSparkleGlyph(
-            graphics,
-            focusX + rect.width * 0.02,
-            focusY + rect.height * 0.01,
-            Math.max(2.2, Math.min(rect.width, rect.height) * 0.12),
-            new Color(255, 248, 232, 255),
-            cueLife * 0.76,
-        );
-        this.drawSparkleGlyph(
-            graphics,
-            rect.x + rect.width * (0.7 + seedB * 0.008),
-            rect.y + rect.height * (0.32 + seedA * 0.008),
-            Math.max(1.4, Math.min(rect.width, rect.height) * 0.064),
-            new Color(255, 243, 220, 255),
-            cueLife * 0.22,
-        );
-
-        graphics.lineWidth = Math.max(1.4, Math.min(rect.width, rect.height) * 0.04);
-        graphics.strokeColor = this.withAlpha(new Color(255, 245, 221, 255), cueLife * 0.16);
-        graphics.roundRect(
-            rect.x + 1.5,
-            rect.y + 1.5,
-            Math.max(2, rect.width - 3),
-            Math.max(2, rect.height - 3),
-            Math.max(2, tileRadius - 1.5),
-        );
-        graphics.stroke();
-    }
-
-    private drawGardenPuzzleReplayGoldWake(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        seedA: number,
-        seedB: number,
-    ): void {
-        const wakeStrength =
-            replayState.pauseStrength * 0.18 +
-            replayState.sunWashStrength * 0.54 +
-            replayState.softenStrength * 0.28 +
-            replayState.releaseStrength * 0.46;
-        const surfaceLife = this.clamp01((replayState.coverOpacity - 0.08) / 0.28);
-        const lateFade = this.clamp01((replayState.dissolveStrength - 0.36) / 0.18);
-        const wakeLife = this.clamp01(Math.max(wakeStrength * surfaceLife, replayState.coverOpacity * 0.26) * (1 - lateFade));
-        if (wakeLife <= 0.02 || surfaceLife <= 0.02) {
-            return;
-        }
-        const driftProgress = this.easeInOutCubic(
-            this.clamp01(replayState.sunWashStrength * 0.86 + replayState.softenStrength * 0.22 + replayState.releaseStrength * 0.68),
-        );
-        for (let lane = 0; lane < 2; lane += 1) {
-            const laneSeed = seedA * 19 + seedB * 29 + lane * 41;
-            const randA = ((laneSeed * 17) % 97) / 96;
-            const randB = ((laneSeed * 31) % 89) / 88;
-            const randC = ((laneSeed * 43) % 83) / 82;
-            const startX = rect.x + rect.width * (0.78 + lane * 0.018);
-            const endX = rect.x + rect.width * (0.58 - lane * 0.028);
-            const laneY = rect.y + rect.height * (0.3 + lane * 0.28 + randB * 0.028);
-            const arcAmplitude = rect.height * (0.01 + randA * 0.008);
-            const arcPhase = laneSeed * 0.09;
-            const laneLife = wakeLife * (0.9 - lane * 0.18);
-
-            for (let glint = 0; glint < 3; glint += 1) {
-                const delay = lane * 0.05 + glint * 0.18;
-                const progress = this.clamp01((driftProgress - delay) / (0.42 + lane * 0.06 + glint * 0.02));
-                if (progress <= 0.01) {
-                    continue;
-                }
-                const shimmer = Math.pow(Math.sin(progress * Math.PI), 0.76);
-                if (shimmer <= 0.01) {
-                    continue;
-                }
-                const eased = this.easeInOutCubic(progress);
-                const x = this.lerp(startX, endX, eased);
-                const y = laneY + Math.sin(eased * Math.PI * (1.08 + randC * 0.14) + arcPhase) * arcAmplitude;
-                const alpha = laneLife * shimmer * (0.72 - glint * 0.1);
-                if (alpha <= 0.02) {
-                    continue;
-                }
-                const size = Math.max(1.6, Math.min(rect.width, rect.height) * (0.024 + randA * 0.006 - glint * 0.0018));
-                const rotation = -0.3 + randC * 0.6 + lane * 0.05 - glint * 0.04;
-                this.drawGardenPuzzleReplayGoldFleckCluster(
-                    graphics,
-                    x,
-                    y,
-                    size,
-                    alpha,
-                    rotation,
-                );
-
-                if (glint === 0 && alpha > 0.06) {
-                    this.drawGardenPuzzleReplayGoldFleckCluster(
-                        graphics,
-                        rect.x + rect.width * (0.84 - lane * 0.02),
-                        laneY - rect.height * (0.018 - lane * 0.004),
-                        size * 0.82,
-                        alpha * 0.26,
-                        -0.22 + randA * 0.16,
-                    );
-                }
-            }
-        }
-    }
-
-    private drawGardenPuzzleReplayGoldFleckCluster(
-        graphics: Graphics,
-        centerX: number,
-        centerY: number,
-        size: number,
-        alpha: number,
-        rotation: number,
-    ): void {
-        if (alpha <= 0.003) {
-            return;
-        }
-        const dirX = Math.cos(rotation);
-        const dirY = Math.sin(rotation);
-        const normalX = -dirY;
-        const normalY = dirX;
-
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            centerX - dirX * size * 0.08,
-            centerY - dirY * size * 0.06,
-            size * 1.02,
-            Math.max(0.34, size * 0.24),
-            rotation,
-            new Color(243, 233, 214, 255),
-            alpha * 0.12,
-        );
-
-        [
-            { along: -0.3, cross: -0.06, scale: 0.94, intensity: 0.52, tilt: -0.16 },
-            { along: 0.02, cross: 0.08, scale: 0.74, intensity: 0.36, tilt: 0.2 },
-            { along: 0.34, cross: -0.14, scale: 0.48, intensity: 0.22, tilt: -0.34 },
-        ].forEach((fleck) => {
-            this.drawGardenPuzzleReplayGoldFilament(
-                graphics,
-                centerX + dirX * size * fleck.along + normalX * size * fleck.cross,
-                centerY + dirY * size * fleck.along + normalY * size * fleck.cross,
-                size * fleck.scale,
-                alpha * fleck.intensity,
-                rotation + fleck.tilt,
-            );
-        });
-
-        this.drawGardenPuzzleReplayGoldFilament(graphics, centerX, centerY, size * 0.96, alpha * 0.8, rotation);
-    }
-
-    private drawGardenPuzzleReplayGoldFilament(
-        graphics: Graphics,
-        centerX: number,
-        centerY: number,
-        size: number,
-        alpha: number,
-        rotation: number,
-    ): void {
-        if (alpha <= 0.003) {
-            return;
-        }
-        const dirX = Math.cos(rotation);
-        const dirY = Math.sin(rotation);
-        const normalX = -dirY;
-        const normalY = dirX;
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            centerX,
-            centerY,
-            size * 1.48,
-            Math.max(0.38, size * 0.16),
-            rotation,
-            new Color(244, 229, 197, 255),
-            alpha * 0.2,
-        );
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            centerX,
-            centerY,
-            size * 0.88,
-            Math.max(0.3, size * 0.11),
-            rotation,
-            new Color(255, 248, 241, 255),
-            alpha * 0.8,
-        );
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            centerX + dirX * size * 0.28 - normalX * size * 0.04,
-            centerY + dirY * size * 0.28 - normalY * size * 0.04,
-            Math.max(0.3, size * 0.18),
-            Math.max(0.24, size * 0.16),
-            rotation + 0.82,
-            new Color(255, 242, 208, 255),
-            alpha * 0.24,
-        );
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            centerX - dirX * size * 0.22 + normalX * size * 0.03,
-            centerY - dirY * size * 0.22 + normalY * size * 0.03,
-            Math.max(0.26, size * 0.14),
-            Math.max(0.22, size * 0.12),
-            rotation - 0.68,
-            new Color(255, 246, 229, 255),
-            alpha * 0.16,
-        );
-    }
-
-    private drawGardenPuzzleReplayDissolveShell(
-        graphics: Graphics,
-        rect: RectLayout,
-        tileRadius: number,
-        shellShiftX: number,
-        shellShiftY: number,
-        shellInset: number,
-        shellAlpha: number,
-        shellColor: Color,
-        residualShellStrength: number,
-        seedA: number,
-        seedB: number,
-    ): void {
-        const shellX = rect.x + shellInset * 0.16 + shellShiftX * 0.54;
-        const shellY = rect.y + shellInset * 0.14 + shellShiftY * 0.54;
-        const shellWidth = Math.max(2, rect.width - shellInset * 0.44);
-        const shellHeight = Math.max(2, rect.height - shellInset * 0.42);
-        const dissolve = this.clamp01(0.22 + residualShellStrength * 1.02);
-        const cols = 6;
-        const rows = 6;
-        const cellWidth = shellWidth / cols;
-        const cellHeight = shellHeight / rows;
-        for (let row = 0; row < rows; row += 1) {
-            for (let col = 0; col < cols; col += 1) {
-                const seed = (row + 1) * 43 + (col + 1) * 59 + seedA * 13 + seedB * 17;
-                const randA = ((seed * 19) % 97) / 96;
-                const randB = ((seed * 23) % 89) / 88;
-                const randC = ((seed * 31) % 83) / 82;
-                const colProgress = cols <= 1 ? 0 : col / (cols - 1);
-                const edgeDistance = Math.min(col, row, cols - 1 - col, rows - 1 - row);
-                const perimeterBias = edgeDistance === 0 ? 0.54 : edgeDistance === 1 ? 0.18 : -0.16;
-                const centerBias = edgeDistance === 0 ? 0 : edgeDistance === 1 ? 0.2 : 0.3;
-                const directionalBias = this.lerp(-0.08, 0.24, colProgress);
-                const keep = 1 - dissolve * (0.94 + centerBias) - randA * 0.52 + perimeterBias - directionalBias;
-                if (keep <= 0.03) {
-                    continue;
-                }
-                const fragmentAlpha = shellAlpha * (0.1 + Math.pow(keep, 1.08) * (edgeDistance === 0 ? 0.28 : 0.2));
-                const drift = residualShellStrength * (0.16 + randB * 0.12);
-                const driftX = shellWidth * drift * (0.12 + randA * 0.1 + colProgress * 0.22);
-                const driftY = -shellHeight * drift * (0.08 + randC * 0.08);
-                const pieceX = shellX + col * cellWidth + cellWidth * (0.12 + randA * 0.22) + driftX;
-                const pieceY = shellY + row * cellHeight + cellHeight * (0.12 + randB * 0.22) + driftY;
-                const pieceWidth = Math.max(1.2, cellWidth * (edgeDistance === 0 ? 0.64 : 0.48) * (0.72 + randB * 0.18));
-                const pieceHeight = Math.max(1.1, cellHeight * (edgeDistance === 0 ? 0.62 : 0.44) * (0.72 + randC * 0.16));
-                const pieceColor =
-                    edgeDistance === 0
-                        ? new Color(
-                              Math.round(this.lerp(shellColor.r, 252, 0.18)),
-                              Math.round(this.lerp(shellColor.g, 245, 0.18)),
-                              Math.round(this.lerp(shellColor.b, 232, 0.14)),
-                              255,
-                          )
-                        : shellColor;
-                if ((seed + row + col) % 3 === 0) {
-                    this.drawGardenPuzzleReplayShard(
-                        graphics,
-                        pieceX + pieceWidth / 2,
-                        pieceY + pieceHeight / 2,
-                        pieceWidth,
-                        pieceHeight,
-                        -0.46 + randC * 0.92,
-                        pieceColor,
-                        fragmentAlpha,
-                    );
-                } else {
-                    this.fillRoundRect(
-                        graphics,
-                        pieceX,
-                        pieceY,
-                        pieceWidth,
-                        pieceHeight,
-                        Math.max(1, Math.min(pieceWidth, pieceHeight) * 0.18),
-                        this.withAlpha(pieceColor, fragmentAlpha),
-                        this.withAlpha(new Color(255, 246, 227, 255), fragmentAlpha * 0.18),
-                    );
-                }
-            }
-        }
-        for (let fleck = 0; fleck < 12; fleck += 1) {
-            const seed = (fleck + 1) * 67 + seedA * 19 + seedB * 23;
-            const randA = ((seed * 17) % 97) / 96;
-            const randB = ((seed * 29) % 89) / 88;
-            const randC = ((seed * 37) % 83) / 82;
-            const fade = this.clamp01(dissolve * 1.2 - randC * 0.36);
-            const fleckAlpha = shellAlpha * (0.06 + Math.pow(fade, 1.12) * 0.14);
-            if (fleckAlpha <= 0.01) {
-                continue;
-            }
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                shellX + shellWidth * (0.12 + randA * 0.76) + shellWidth * residualShellStrength * 0.06,
-                shellY + shellHeight * (0.12 + randB * 0.76) - shellHeight * residualShellStrength * 0.04,
-                Math.max(1, shellWidth * (0.028 + randC * 0.014)),
-                Math.max(1, shellHeight * (0.018 + randA * 0.01)),
-                -0.5 + randB * 1,
-                new Color(255, 245, 225, 255),
-                fleckAlpha,
-            );
-        }
-        const outlineAlpha = shellAlpha * (0.04 + (1 - dissolve) * 0.04);
-        if (outlineAlpha > 0.012) {
-            graphics.lineWidth = Math.max(0.7, Math.min(rect.width, rect.height) * 0.014);
-            graphics.strokeColor = this.withAlpha(new Color(255, 244, 221, 255), outlineAlpha);
-            graphics.roundRect(
-                shellX,
-                shellY,
-                shellWidth,
-                shellHeight,
-                Math.max(1.4, tileRadius - shellInset * 0.18),
-            );
-            graphics.stroke();
-        }
-    }
-
-    private drawGardenPuzzleReplayTileParticleField(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        blockColor: Color,
-        flashStrength: number,
-        fragmentStrength: number,
-        seedA: number,
-        seedB: number,
-    ): void {
-        const cols = 3;
-        const rows = 3;
-        const marginX = rect.width * 0.1;
-        const marginY = rect.height * 0.1;
-        const cellWidth = (rect.width - marginX * 2) / cols;
-        const cellHeight = (rect.height - marginY * 2) / rows;
-        const centerCol = (cols - 1) / 2;
-        const centerRow = (rows - 1) / 2;
-        const baseSize = Math.min(rect.width, rect.height);
-        const burst = this.clamp01(fragmentStrength * 1.06 + replayState.releaseStrength * 0.22 + replayState.dustStrength * 0.16);
-        const softParticleTint = new Color(
-            Math.round(this.lerp(blockColor.r, 238, 0.3)),
-            Math.round(this.lerp(blockColor.g, 231, 0.28)),
-            Math.round(this.lerp(blockColor.b, 221, 0.24)),
-            255,
-        );
-        const particleShadowTint = new Color(
-            Math.round(this.lerp(blockColor.r, 188, 0.26)),
-            Math.round(this.lerp(blockColor.g, 175, 0.24)),
-            Math.round(this.lerp(blockColor.b, 160, 0.22)),
-            255,
-        );
-        for (let row = 0; row < rows; row += 1) {
-            for (let col = 0; col < cols; col += 1) {
-                const seed = (row + 1) * 37 + (col + 1) * 61 + seedA * 17 + seedB * 29;
-                const randA = ((seed * 23) % 97) / 96;
-                const randB = ((seed * 47) % 89) / 88;
-                const randC = ((seed * 59) % 83) / 82;
-                const colProgress = cols <= 1 ? 0 : col / (cols - 1);
-                const rightLead = this.lerp(-0.02, 0.12, colProgress);
-                const localBurst = this.clamp01(burst * 1.04 + rightLead - randA * 0.24);
-                const scatter = this.easeOutCubic(this.clamp01((localBurst - 0.02) / 0.7));
-                const carry = this.easeInOutCubic(this.clamp01((localBurst - 0.1 - randC * 0.03) / 0.78));
-                const xRatio = centerCol === 0 ? 0 : (col - centerCol) / centerCol;
-                const yRatio = centerRow === 0 ? 0 : (row - centerRow) / centerRow;
-                const originX =
-                    rect.x +
-                    marginX +
-                    ((col + 0.14 + randA * 0.72) / cols) * Math.max(1, rect.width - marginX * 2);
-                const originY =
-                    rect.y +
-                    marginY +
-                    ((row + 0.16 + randB * 0.68) / rows) * Math.max(1, rect.height - marginY * 2);
-                const scatterX =
-                    (xRatio * 0.34 + (randC - 0.5) * 0.56) * baseSize * (0.04 + randA * 0.032) * scatter;
-                const scatterY =
-                    ((yRatio - 0.42) * 0.24 + (randB - 0.5) * 0.34 - 0.16) * baseSize * (0.05 + randB * 0.03) * scatter;
-                const wind = this.getGardenPuzzleReplayWindOffset(
-                    seed,
-                    baseSize,
-                    carry,
-                    0.18 + randB * 0.08,
-                    0.02 + randA * 0.01,
-                );
-                const width = Math.max(2.2, cellWidth * (0.34 - randA * 0.06) * (0.78 + carry * 0.12));
-                const height = Math.max(1.8, cellHeight * (0.3 - randB * 0.05) * (0.78 + carry * 0.14));
-                const fade = this.clamp01((localBurst - 0.54 - randC * 0.06) / 0.46);
-                const alpha = this.getGardenPuzzleReplayDebrisOpacity(
-                    replayState,
-                    fade,
-                    0.44 + flashStrength * 0.04,
-                    0.62,
-                );
-                if (alpha <= 0.02) {
-                    continue;
-                }
-                const drawX = originX + scatterX + wind.x - width / 2;
-                const drawY = originY + scatterY + wind.y - height / 2;
-                const tint =
-                    row < 2 || col < 2 || randC > 0.82
-                        ? new Color(
-                              Math.round(this.lerp(softParticleTint.r, 246, 0.08)),
-                              Math.round(this.lerp(softParticleTint.g, 240, 0.08)),
-                              Math.round(this.lerp(softParticleTint.b, 232, 0.08)),
-                              255,
-                          )
-                        : softParticleTint;
-                if (carry > 0.12 && ((row + col + seedA) % 2 === 0)) {
-                    this.drawGardenPuzzleReplayWindTrail(
-                        graphics,
-                        originX,
-                        originY,
-                        drawX + width / 2,
-                        drawY + height / 2,
-                        new Color(240, 233, 221, 255),
-                        alpha * 0.16,
-                        Math.max(0.6, Math.min(width, height) * 0.12),
-                    );
-                }
-                const shadowOffsetX = -wind.x * 0.06;
-                const shadowOffsetY = Math.abs(wind.y) * 0.03;
-                const shardTint =
-                    randC > 0.78
-                        ? new Color(
-                              Math.round(this.lerp(tint.r, 248, 0.08)),
-                              Math.round(this.lerp(tint.g, 242, 0.08)),
-                              Math.round(this.lerp(tint.b, 234, 0.08)),
-                              255,
-                          )
-                        : tint;
-                this.drawGardenPuzzleReplayShard(
-                    graphics,
-                    drawX + width / 2 + shadowOffsetX,
-                    drawY + height / 2 + shadowOffsetY,
-                    width * 1.02,
-                    height * 1.02,
-                    -0.42 + randB * 0.84,
-                    particleShadowTint,
-                    alpha * 0.12,
-                );
-                this.drawGardenPuzzleReplayShard(
-                    graphics,
-                    drawX + width / 2,
-                    drawY + height / 2,
-                    width,
-                    height,
-                    -0.4 + randA * 0.8,
-                    shardTint,
-                    alpha * 0.84,
-                );
-            }
-        }
-    }
-
-    private drawGardenPuzzleReplaySunwash(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        blockColor: Color,
-        index: number,
-    ): void {
-        if (replayState.sunWashStrength <= 0.015) {
-            return;
-        }
-        const seedA = ((index + 5) * 11) % 7;
-        const sweepProgress = this.easeInOutCubic(
-            this.clamp01(
-                (replayState.presence - GARDEN_PUZZLE_REPLAY_PHASES.sunwash.start) /
-                    Math.max(
-                        0.001,
-                        GARDEN_PUZZLE_REPLAY_PHASES.release.start + GARDEN_PUZZLE_REPLAY_PHASES.release.duration * 0.92 - GARDEN_PUZZLE_REPLAY_PHASES.sunwash.start,
-                    ),
-            ),
-        );
-        const sweepHeight = Math.max(6, rect.height * 0.18);
-        const sweepY = rect.y - rect.height * 0.16 + sweepProgress * rect.height * 1.24;
-        const warmColor = new Color(
-            Math.round(this.lerp(blockColor.r, 255, 0.56)),
-            Math.round(this.lerp(blockColor.g, 244, 0.5)),
-            Math.round(this.lerp(blockColor.b, 213, 0.44)),
-            255,
-        );
-        const flashAlpha = replayState.sunWashStrength * (0.24 + replayState.pauseStrength * 0.12);
-        const left = rect.x + rect.width * 0.16;
-        const right = rect.x + rect.width * 0.84;
-        const slant = rect.width * (0.14 + seedA * 0.012);
-        graphics.lineWidth = Math.max(1.6, Math.min(rect.width, rect.height) * 0.03);
-        graphics.strokeColor = this.withAlpha(warmColor, flashAlpha * 0.92);
-        graphics.moveTo(left + slant * 0.18, sweepY + sweepHeight * 0.34);
-        graphics.lineTo(right + slant * 0.82, sweepY - sweepHeight * 0.28);
-        graphics.stroke();
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            left + rect.width * 0.12,
-            sweepY + sweepHeight * 0.08,
-            Math.max(2.4, rect.width * 0.12),
-            Math.max(1.8, rect.height * 0.04),
-            -0.52,
-            new Color(255, 246, 224, 255),
-            flashAlpha * 0.42,
-        );
-        if (replayState.sunWashStrength > 0.05) {
-            this.drawSparkleGlyph(
-                graphics,
-                rect.x + rect.width * (0.26 + seedA * 0.015),
-                Math.max(rect.y + rect.height * 0.18, sweepY - rect.height * 0.08),
-                Math.max(1.8, Math.min(rect.width, rect.height) * 0.08),
-                new Color(255, 246, 221, 255),
-                replayState.sunWashStrength * (0.04 + replayState.pauseStrength * 0.03),
-            );
-        }
-    }
-
-    private drawGardenPuzzleReplaySunBeam(
-        graphics: Graphics,
-        rect: RectLayout,
-        topY: number,
-        replayState: GardenPuzzleReplayPieceState,
-    ): void {
-        const beamStrength = replayState.pauseStrength * 0.16 + replayState.sunWashStrength * 0.28 + replayState.releaseStrength * 0.16;
-        if (beamStrength <= 0.02) {
-            return;
-        }
-        const impactX = rect.x + rect.width * 0.5;
-        const impactY = rect.y + rect.height * 0.36;
-        const impactRadius = Math.min(rect.width, rect.height) * 0.12;
-        [
-            { scale: 1.86, alpha: 0.05 },
-            { scale: 1.34, alpha: 0.1 },
-            { scale: 0.88, alpha: 0.16 },
-        ].forEach((ring) => {
-            graphics.fillColor = this.withAlpha(new Color(255, 246, 221, 255), beamStrength * ring.alpha);
-            graphics.circle(impactX, impactY, impactRadius * ring.scale);
-            graphics.fill();
-        });
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            impactX,
-            impactY,
-            Math.max(1.8, impactRadius * 0.62),
-            Math.max(1.2, impactRadius * 0.18),
-            -0.28,
-            new Color(255, 247, 232, 255),
-            beamStrength * 0.24,
-        );
-        this.drawGardenPuzzleReplayShard(
-            graphics,
-            impactX + rect.width * 0.05,
-            impactY - rect.height * 0.02,
-            Math.max(1.2, impactRadius * 0.34),
-            Math.max(0.9, impactRadius * 0.12),
-            0.46,
-            new Color(248, 230, 196, 255),
-            beamStrength * 0.14,
-        );
-    }
-
-    private drawGardenPuzzleReplayCracks(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        blockColor: Color,
-        index: number,
-    ): void {
-        const crackColor = new Color(
-            Math.round(this.lerp(blockColor.r, 244, 0.4)),
-            Math.round(this.lerp(blockColor.g, 236, 0.34)),
-            Math.round(this.lerp(blockColor.b, 226, 0.28)),
-            Math.round(82 * replayState.crackAlpha),
-        );
-        const seedA = ((index + 1) * 13) % 7;
-        const seedB = ((index + 1) * 17) % 7;
-        const centerX = rect.x + rect.width / 2;
-        const centerY = rect.y + rect.height / 2;
-        graphics.lineWidth = Math.max(0.55, Math.min(rect.width, rect.height) * 0.009);
-        graphics.strokeColor = crackColor;
-        graphics.moveTo(rect.x + rect.width * (0.16 + seedA * 0.016), rect.y + rect.height * 0.68);
-        graphics.bezierCurveTo(
-            rect.x + rect.width * (0.3 + seedB * 0.012),
-            rect.y + rect.height * 0.78,
-            centerX - rect.width * 0.06,
-            centerY + rect.height * 0.06,
-            centerX + rect.width * (0.08 + seedA * 0.01),
-            centerY - rect.height * 0.08,
-        );
-        graphics.stroke();
-        graphics.lineWidth = Math.max(0.42, Math.min(rect.width, rect.height) * 0.007);
-        graphics.moveTo(rect.x + rect.width * (0.26 + seedB * 0.012), rect.y + rect.height * 0.36);
-        graphics.bezierCurveTo(
-            centerX - rect.width * 0.1,
-            centerY + rect.height * 0.02,
-            centerX + rect.width * 0.02,
-            centerY - rect.height * 0.04,
-            rect.x + rect.width * (0.72 - seedA * 0.014),
-            rect.y + rect.height * 0.24,
-        );
-        graphics.stroke();
-        graphics.moveTo(centerX - rect.width * 0.04, centerY + rect.height * 0.18);
-        graphics.bezierCurveTo(
-            centerX - rect.width * 0.1,
-            centerY + rect.height * 0.06,
-            centerX - rect.width * 0.02,
-            centerY - rect.height * 0.04,
-            centerX + rect.width * (0.06 + seedB * 0.008),
-            centerY - rect.height * 0.16,
-        );
-        graphics.stroke();
-    }
-
-    private drawGardenPuzzleReplayDust(
-        graphics: Graphics,
-        rect: RectLayout,
-        replayState: GardenPuzzleReplayPieceState,
-        blockColor: Color,
-        index: number,
-    ): void {
-        const centerX = rect.x + rect.width / 2;
-        const centerY = rect.y + rect.height / 2;
-        const baseSize = Math.min(rect.width, rect.height);
-        const burstStrength = replayState.releaseStrength * 0.42 + replayState.dustStrength * 0.98 + replayState.dissolveStrength * 0.26;
-        const softDust = new Color(
-            Math.round(this.lerp(blockColor.r, 234, 0.28)),
-            Math.round(this.lerp(blockColor.g, 228, 0.26)),
-            Math.round(this.lerp(blockColor.b, 220, 0.22)),
-            255,
-        );
-        const warmDust = new Color(
-            Math.round(this.lerp(blockColor.r, 244, 0.16)),
-            Math.round(this.lerp(blockColor.g, 238, 0.14)),
-            Math.round(this.lerp(blockColor.b, 230, 0.12)),
-            255,
-        );
-        const dustShadow = new Color(
-            Math.round(this.lerp(blockColor.r, 196, 0.18)),
-            Math.round(this.lerp(blockColor.g, 184, 0.16)),
-            Math.round(this.lerp(blockColor.b, 170, 0.14)),
-            255,
-        );
-        for (let shard = 0; shard < 4; shard += 1) {
-            const seed = index * 37 + shard * 23;
-            const anchorX = centerX + ((((seed % 5) - 2) / 2) * baseSize * 0.18);
-            const anchorY = centerY + ((((seed >> 1) % 5) - 2) / 2) * baseSize * 0.12;
-            const kick = this.easeOutCubic(this.clamp01((burstStrength * 1.04 - shard * 0.074) * 1.02));
-            const carry = this.easeInOutCubic(this.clamp01((burstStrength * 1.08 - shard * 0.056 - 0.03) / 0.96));
-            const kickX = ((((seed % 7) - 3) / 3) * baseSize * (0.04 + shard * 0.008)) * kick;
-            const kickY = -baseSize * (0.05 + shard * 0.007) * kick;
-            const wind = this.getGardenPuzzleReplayWindOffset(seed, baseSize, carry, 0.3 + shard * 0.032, 0.028 + shard * 0.002);
-            const px = anchorX + kickX + wind.x;
-            const py = anchorY + kickY + wind.y;
-            const width = Math.max(3.2, baseSize * (0.14 - shard * 0.014) * (0.74 + burstStrength * 0.2));
-            const height = Math.max(2.4, width * (shard % 2 === 0 ? 0.54 : 0.74));
-            const fade = this.clamp01((carry - 0.82) / 0.48);
-            const alpha = this.getGardenPuzzleReplayDebrisOpacity(replayState, fade, 0.52, 0.82);
-            if (carry > 0.06) {
-                this.drawGardenPuzzleReplayWindTrail(
-                    graphics,
-                    anchorX,
-                    anchorY,
-                    px,
-                    py,
-                    warmDust,
-                    alpha * 0.12,
-                    Math.max(0.9, width * 0.1),
-                );
-            }
-            const shardRotation = -0.38 + (seed % 7) * 0.12;
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                px + width * 0.08,
-                py + height * 0.08,
-                width * 1.02,
-                height * 1.02,
-                shardRotation,
-                dustShadow,
-                alpha * 0.1,
-            );
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                px,
-                py,
-                width * 1.04,
-                height * 1.02,
-                shardRotation,
-                shard % 2 === 0 ? warmDust : softDust,
-                alpha * 0.78,
-            );
-        }
-        for (let shard = 0; shard < 4; shard += 1) {
-            const seed = index * 31 + shard * 19;
-            const carry = this.easeInOutCubic(this.clamp01((burstStrength * 1.08 - shard * 0.058 - 0.03) / 0.98));
-            const driftBaseX = ((((seed % 5) - 2) / 2) * baseSize * 0.06) * (0.4 + carry * 0.6);
-            const driftBaseY = ((((seed >> 1) % 5) - 2) / 2) * baseSize * 0.04;
-            const wind = this.getGardenPuzzleReplayWindOffset(seed + 11, baseSize, carry, 0.22 + shard * 0.024, 0.018 + shard * 0.0018);
-            const px = centerX + driftBaseX + wind.x;
-            const py = centerY + driftBaseY + wind.y;
-            const width = Math.max(1.6, baseSize * (0.066 - shard * 0.004) * (0.72 + burstStrength * 0.18));
-            const height = Math.max(1.2, width * (shard % 3 === 0 ? 0.42 : shard % 2 === 0 ? 0.58 : 0.76));
-            const fade = this.clamp01((carry - 0.8) / 0.42);
-            const alpha = this.getGardenPuzzleReplayDebrisOpacity(replayState, fade, 0.22, 0.62);
-            if (carry > 0.08 && shard % 2 === 0) {
-                this.drawGardenPuzzleReplayWindTrail(
-                    graphics,
-                    centerX + driftBaseX * 0.3,
-                    centerY + driftBaseY * 0.3,
-                    px,
-                    py,
-                    warmDust,
-                    alpha * 0.08,
-                    Math.max(0.6, width * 0.08),
-                );
-            }
-            const shardRotation = -0.52 + (seed % 7) * 0.14;
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                px + width * 0.08,
-                py + height * 0.08,
-                width * 1.04,
-                height * 1.04,
-                shardRotation,
-                dustShadow,
-                alpha * 0.08,
-            );
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                px,
-                py,
-                width * 1.03,
-                height * 1.01,
-                shardRotation,
-                shard % 3 === 0 ? warmDust : softDust,
-                alpha * 0.72,
-            );
-        }
-        for (let speck = 0; speck < 6; speck += 1) {
-            const seed = index * 43 + speck * 23;
-            const carry = this.easeInOutCubic(this.clamp01((replayState.dissolveStrength * 1.14 - speck * 0.03 + 0.28) / 1));
-            const wind = this.getGardenPuzzleReplayWindOffset(seed + 29, baseSize, carry, 0.14 + speck * 0.018, 0.02 + speck * 0.0018);
-            const px = centerX + ((((seed % 5) - 2) / 2) * baseSize * 0.05) + wind.x;
-            const py = centerY - baseSize * 0.04 + ((((seed >> 1) % 5) - 2) / 2) * baseSize * 0.03 + wind.y;
-            const fade = this.clamp01((carry - 0.82) / 0.38);
-            const alpha = this.getGardenPuzzleReplayDebrisOpacity(replayState, fade, 0.16, 0.5);
-            if (carry > 0.06) {
-                this.drawGardenPuzzleReplayWindTrail(
-                    graphics,
-                    centerX,
-                    centerY,
-                    px,
-                    py,
-                    warmDust,
-                    alpha * 0.08,
-                    Math.max(0.48, baseSize * 0.014),
-                );
-            }
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                px,
-                py,
-                Math.max(1.2, baseSize * (0.032 - speck * 0.003)),
-                Math.max(1.1, baseSize * (0.018 - speck * 0.0016)),
-                -0.6 + speck * 0.16,
-                new Color(236, 228, 216, 255),
-                alpha * 0.72,
-            );
-        }
-    }
-
-    private getGardenPuzzleReplayGoldResidueOpacity(
-        replayState: GardenPuzzleReplayPieceState,
-        carry: number,
-        fade: number,
-        density: number,
-    ): number {
-        const surfaceLife = this.clamp01((replayState.coverOpacity - 0.12) / 0.24);
-        const burstLife = Math.max(
-            surfaceLife * 0.92,
-            replayState.releaseStrength * 0.42 + replayState.sunWashStrength * 0.12,
-        );
-        const carryLife = 1 - this.clamp01((carry - 0.72) / 0.16);
-        const lateFade = this.clamp01((replayState.dissolveStrength - 0.34) / 0.14);
-        return this.clamp01(burstLife * carryLife * (1 - lateFade)) * (0.012 + Math.pow(1 - fade, 1.8) * density);
-    }
-
-    private getGardenPuzzleReplayDebrisOpacity(
-        replayState: GardenPuzzleReplayPieceState,
-        fade: number,
-        density: number,
-        lingerBias: number,
-    ): number {
-        const bodyFade = replayState.coverOpacity * (0.9 - lingerBias * 0.08);
-        const carriedDust =
-            replayState.releaseStrength * (0.24 + lingerBias * 0.08) +
-            replayState.dustStrength * (0.52 + lingerBias * 0.12);
-        const residueLife = Math.max(
-            bodyFade,
-            carriedDust,
-            replayState.dustStrength * (0.62 + lingerBias * 0.14),
-            replayState.dissolveStrength * (0.26 + lingerBias * 0.12),
-            replayState.releaseStrength * (0.14 + lingerBias * 0.05) + replayState.dustStrength * (0.2 + lingerBias * 0.08),
-        );
-        const lateFade = this.clamp01(
-            (replayState.dissolveStrength - (0.94 + lingerBias * 0.02)) / Math.max(0.18, 0.4 - lingerBias * 0.04),
-        );
-        return this.clamp01(residueLife * (1 - lateFade * 0.88)) * (0.05 + Math.pow(1 - fade, 1.28) * density);
-    }
-
-    private getGardenPuzzleReplayWindOffset(
-        seed: number,
-        baseSize: number,
-        progress: number,
-        driftScale: number,
-        swayScale: number,
-    ): { x: number; y: number } {
-        const travel = this.easeOutCubic(this.clamp01(progress));
-        const surge = this.easeOutCubic(this.clamp01((progress - 0.04) / 0.66));
-        const lift = this.easeInOutCubic(this.clamp01((progress - 0.08) / 0.92));
-        const tail = this.easeInOutCubic(this.clamp01((progress - 0.42) / 0.58));
-        const glide = this.easeInOutCubic(this.clamp01((progress - 0.6) / 0.4));
-        const gust = 0.82 + (((seed * 17) % 13) / 12) * 0.44;
-        const liftBias = 0.7 + (((seed * 13) % 7) / 6) * 0.24;
-        const bend = ((((seed * 29) % 9) - 4) / 4) * 0.92;
-        const driftX = baseSize * driftScale * gust * (0.24 + surge * 0.42 + travel * 0.96 + tail * 0.62 + glide * 0.32);
-        const driftY = -baseSize * driftScale * liftBias * (0.16 + lift * 0.94 + tail * 0.28 + glide * 0.14);
-        const curlAmp = baseSize * swayScale * (0.76 + lift * 1 + tail * 0.44 + glide * 0.18);
-        const curlPhase = progress * Math.PI * (1.22 + (((seed * 19) % 5) * 0.08)) + seed * 0.37;
-        const swayX = Math.sin(curlPhase) * curlAmp + bend * baseSize * swayScale * 0.72 * Math.sin(progress * Math.PI * 1.06);
-        const swayY =
-            Math.cos(curlPhase * 0.82) * curlAmp * 0.34 -
-            Math.abs(bend) * baseSize * swayScale * 0.2 * Math.sin(progress * Math.PI * 0.82);
-        return {
-            x: driftX + swayX,
-            y: driftY + swayY,
-        };
-    }
-
-    private drawGardenPuzzleReplayDriftGhosts(
-        graphics: Graphics,
-        fromX: number,
-        fromY: number,
-        toX: number,
-        toY: number,
-        width: number,
-        height: number,
-        rotation: number,
-        color: Color,
-        alpha: number,
-    ): void {
-        if (alpha <= 0.006) {
-            return;
-        }
-        const deltaX = toX - fromX;
-        const deltaY = toY - fromY;
-        const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
-        if (distance <= 1.2) {
-            return;
-        }
-        const directionX = deltaX / distance;
-        const directionY = deltaY / distance;
-        const normalX = -directionY;
-        const normalY = directionX;
-        for (let index = 0; index < 4; index += 1) {
-            const t = 0.32 + index * 0.16;
-            const tailBias = 1 - index / 4;
-            const centerX =
-                fromX +
-                deltaX * t -
-                directionX * width * (0.18 + index * 0.08) +
-                normalX * width * (0.04 + index * 0.014);
-            const centerY =
-                fromY +
-                deltaY * t -
-                directionY * height * (0.1 + index * 0.036) +
-                normalY * height * (0.02 + index * 0.01);
-            const ghostColor = new Color(
-                Math.round(this.lerp(color.r, 255, 0.34 + index * 0.08)),
-                Math.round(this.lerp(color.g, 248, 0.28 + index * 0.06)),
-                Math.round(this.lerp(color.b, 236, 0.2 + index * 0.04)),
-                255,
-            );
-            this.drawGardenPuzzleReplayShard(
-                graphics,
-                centerX,
-                centerY,
-                Math.max(1.3, width * (0.86 - index * 0.13)),
-                Math.max(0.9, height * (0.78 - index * 0.1)),
-                rotation,
-                ghostColor,
-                alpha * (0.78 - (1 - tailBias) * 0.16),
-            );
-        }
-    }
-
-    private drawGardenPuzzleReplayWindTrail(
-        graphics: Graphics,
-        fromX: number,
-        fromY: number,
-        toX: number,
-        toY: number,
-        color: Color,
-        alpha: number,
-        lineWidth: number,
-    ): void {
-        if (alpha <= 0.002) {
-            return;
-        }
-        const deltaX = toX - fromX;
-        const deltaY = toY - fromY;
-        const ctrl1X = fromX + deltaX * 0.28 - deltaY * 0.14;
-        const ctrl1Y = fromY + deltaY * 0.18 + deltaX * 0.04;
-        const ctrl2X = fromX + deltaX * 0.76 - deltaY * 0.08;
-        const ctrl2Y = fromY + deltaY * 0.82 - deltaX * 0.03;
-        const strokePass = (width: number, strokeAlpha: number, colorMix: number): void => {
-            graphics.lineWidth = width;
-            graphics.strokeColor = this.withAlpha(
-                new Color(
-                    Math.round(this.lerp(color.r, 255, colorMix)),
-                    Math.round(this.lerp(color.g, 248, colorMix * 0.9)),
-                    Math.round(this.lerp(color.b, 232, colorMix * 0.82)),
-                    255,
-                ),
-                strokeAlpha,
-            );
-            graphics.moveTo(fromX, fromY);
-            graphics.bezierCurveTo(ctrl1X, ctrl1Y, ctrl2X, ctrl2Y, toX, toY);
-            graphics.stroke();
-        };
-        strokePass(Math.max(0.56, lineWidth * 1.8), alpha * 0.12, 0.32);
-        strokePass(Math.max(0.42, lineWidth * 1.16), alpha * 0.24, 0.18);
-        strokePass(Math.max(0.28, lineWidth * 0.72), alpha * 0.46, 0.06);
-    }
-
-    private drawGardenPuzzleReplayShard(
-        graphics: Graphics,
-        centerX: number,
-        centerY: number,
-        width: number,
-        height: number,
-        rotation: number,
-        color: Color,
-        alpha: number,
-    ): void {
-        if (alpha <= 0.002 || width <= 0.1 || height <= 0.1) {
-            return;
-        }
-        const cos = Math.cos(rotation);
-        const sin = Math.sin(rotation);
-        const halfW = width / 2;
-        const halfH = height / 2;
-        const corners = [
-            { x: -halfW, y: -halfH * 0.72 },
-            { x: halfW * 0.92, y: -halfH },
-            { x: halfW, y: halfH * 0.62 },
-            { x: -halfW * 0.86, y: halfH },
-        ].map((point) => ({
-            x: centerX + point.x * cos - point.y * sin,
-            y: centerY + point.x * sin + point.y * cos,
-        }));
-        graphics.fillColor = this.withAlpha(color, alpha);
-        graphics.moveTo(corners[0].x, corners[0].y);
-        for (let index = 1; index < corners.length; index += 1) {
-            graphics.lineTo(corners[index].x, corners[index].y);
-        }
-        graphics.close();
-        graphics.fill();
-    }
-
-    private drawGardenPuzzleVerticalSeam(
-        graphics: Graphics,
-        x: number,
-        yBottom: number,
-        yTop: number,
-        direction: number,
-        notchRadius: number,
-    ): void {
-        const centerY = (yBottom + yTop) / 2;
-        const depth = notchRadius * 0.78 * direction;
-        graphics.moveTo(x, yBottom);
-        graphics.lineTo(x, centerY - notchRadius * 1.38);
-        graphics.bezierCurveTo(
-            x,
-            centerY - notchRadius * 0.82,
-            x + depth,
-            centerY - notchRadius * 1.05,
-            x + depth,
-            centerY,
-        );
-        graphics.bezierCurveTo(
-            x + depth,
-            centerY + notchRadius * 1.05,
-            x,
-            centerY + notchRadius * 0.82,
-            x,
-            centerY + notchRadius * 1.38,
-        );
-        graphics.lineTo(x, yTop);
-        graphics.stroke();
-    }
-
-    private drawGardenPuzzleHorizontalSeam(
-        graphics: Graphics,
-        y: number,
-        xLeft: number,
-        xRight: number,
-        direction: number,
-        notchRadius: number,
-    ): void {
-        const centerX = (xLeft + xRight) / 2;
-        const depth = notchRadius * 0.78 * direction;
-        graphics.moveTo(xLeft, y);
-        graphics.lineTo(centerX - notchRadius * 1.38, y);
-        graphics.bezierCurveTo(
-            centerX - notchRadius * 0.82,
-            y,
-            centerX - notchRadius * 1.05,
-            y + depth,
-            centerX,
-            y + depth,
-        );
-        graphics.bezierCurveTo(
-            centerX + notchRadius * 1.05,
-            y + depth,
-            centerX + notchRadius * 0.82,
-            y,
-            centerX + notchRadius * 1.38,
-            y,
-        );
-        graphics.lineTo(xRight, y);
-        graphics.stroke();
     }
 
     private getInventorySlotAnchorRect(slotId: string | null | undefined): RectLayout | null {
@@ -7759,7 +6035,7 @@ export class HomeSceneRoot extends Component {
                 previousMode === 'garden' && sameTheme
                     ? Math.min(toNodeCount, previousRuntime?.gardenPage.litNodeCount ?? toNodeCount)
                     : Math.max(0, toNodeCount - 1);
-            durationMs = fromNodeCount < toNodeCount ? 620 : 0;
+            durationMs = fromNodeCount < toNodeCount ? 500 : 0;
         }
 
         const key = `${mode}:${nextRuntime.currentPage}:${nextRuntime.codex.activeTab}:${nextRuntime.gardenPage.themeId}:${fromNodeCount}:${toNodeCount}:${nextRuntime.gardenPage.placedSlotCount}`;
@@ -7804,9 +6080,6 @@ export class HomeSceneRoot extends Component {
         if (mode === 'showcase') {
             if (this.showcaseViewMode === 'complete') {
                 return this.runtime.gardenPage.totalNodeCount;
-            }
-            if (this.showcaseViewMode === 'replay') {
-                return this.getShowcasePlaybackState(this.runtime.gardenPage).currentHead;
             }
             return this.runtime.gardenPage.litNodeCount;
         }
@@ -7916,7 +6189,6 @@ export class HomeSceneRoot extends Component {
         artRect: RectLayout;
         actionX: number;
         actionRowY: number;
-        replayY: number;
         showcaseY: number;
         progressRowY: number;
         progressRowHeight: number;
@@ -7973,7 +6245,6 @@ export class HomeSceneRoot extends Component {
             artRect,
             actionX: size.width / 2 - (isGardenPage ? 80 * unit : 84 * unit),
             actionRowY,
-            replayY: actionRowY,
             showcaseY: size.height / 2 - (actionTopInset + (isGardenPage ? 28 * unit : 30 * unit)) - actionHeight,
             progressRowY,
             progressRowHeight,
@@ -9107,7 +7378,7 @@ export class HomeSceneRoot extends Component {
             const actionGap = 10 * unit;
             const actionHeight = 30 * unit;
             const actionTop = size.height - 14 * unit - actionHeight;
-            const buttonWidth = (size.width - innerInset * 2 - actionGap * 2) / 3;
+            const buttonWidth = (size.width - innerInset * 2 - actionGap) / 2;
             this.fillRoundRect(graphics, -size.width / 2, -size.height / 2, size.width, size.height, 28, new Color(255, 251, 246, 255), COLORS.border);
             this.fillRoundRect(
                 graphics,
@@ -9134,7 +7405,6 @@ export class HomeSceneRoot extends Component {
                     fill: this.showcaseViewMode === 'current' ? new Color(255, 231, 176, 255) : new Color(255, 240, 207, 255),
                     stroke: new Color(236, 205, 135, 228),
                 },
-                { key: 'replay', fill: new Color(233, 251, 226, 255), stroke: new Color(189, 221, 160, 220) },
                 { key: 'return', fill: new Color(244, 240, 232, 255), stroke: COLORS.border },
             ];
             this.showcaseActionRects = [];
@@ -12399,7 +10669,6 @@ export class HomeSceneRoot extends Component {
             home: '',
             garden: this.runtime.currentPage === 'codex' ? '\u82b1\u623f' : '',
             back: '',
-            replay: this.runtime.currentPage === 'garden' ? '\u56de\u770b' : '',
             system: '',
         };
 
@@ -13182,8 +11451,7 @@ export class HomeSceneRoot extends Component {
                 0,
                 COLORS.subText,
             );
-            progressLabel.string =
-                this.showcaseViewMode === 'replay' ? '\u56de\u653e\u8fdb\u5ea6' : this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
+            progressLabel.string = this.showcaseViewMode === 'complete' ? '\u89c2\u8d4f\u8fdb\u5ea6' : '\u82b1\u56ed\u8fdb\u5ea6';
             const value = this.ensureRuntimeLabel(this.levelRailRoot, 'ShowcaseValueLabel');
             this.placeSimpleLabel(
                 value,
@@ -14723,12 +12991,10 @@ export class HomeSceneRoot extends Component {
             this.openCodexEntryPage();
             return;
         }
-        this.clearPendingGardenSunBottleGuide();
-        this.openShowcasePage('garden', 'replay');
     }
 
     private handleHeaderAction(actionKey: HeaderActionKey): void {
-        const isNavigationAction = actionKey === 'home' || actionKey === 'codex' || actionKey === 'back' || actionKey === 'garden' || actionKey === 'replay';
+        const isNavigationAction = actionKey === 'home' || actionKey === 'codex' || actionKey === 'back' || actionKey === 'garden';
         if (isNavigationAction) {
             this.clearPendingGardenSunBottleGuide();
         }
@@ -14746,10 +13012,6 @@ export class HomeSceneRoot extends Component {
         }
         if (actionKey === 'garden') {
             this.openPage('garden');
-            return;
-        }
-        if (actionKey === 'replay') {
-            this.openShowcasePage(this.runtime?.currentPage === 'garden' ? 'garden' : 'home', 'current');
             return;
         }
         if (actionKey === 'back') {
@@ -14894,10 +13156,6 @@ export class HomeSceneRoot extends Component {
         if (this.runtime?.currentPage === 'showcase') {
             if (event && this.levelRailRoot && this.showcaseActionRects.length > 0) {
                 const target = this.findNodeRectHit(this.levelRailRoot, event, this.showcaseActionRects);
-                if (target?.key === 'replay') {
-                    this.startShowcaseReplay();
-                    return;
-                }
                 if (target?.key === 'return') {
                     this.openPage('garden');
                     return;
@@ -15108,10 +13366,6 @@ export class HomeSceneRoot extends Component {
                 if (target?.key === 'complete') {
                     this.showcaseViewMode = this.showcaseViewMode === 'current' ? 'complete' : 'current';
                     this.refreshHome();
-                    return;
-                }
-                if (target?.key === 'replay') {
-                    this.startShowcaseReplay();
                     return;
                 }
                 if (target?.key === 'return') {
@@ -16018,31 +14272,6 @@ export class HomeSceneRoot extends Component {
         this.showOverlay('codexGardenExpanded', '');
     }
 
-    private replayGardenHeroAnimation(): void {
-        if (!this.runtime) {
-            return;
-        }
-        this.gardenHeroAnimation = {
-            key: `manual:garden:${this.runtime.gardenPage.themeId}:${this.runtime.gardenPage.litNodeCount}:${Date.now()}`,
-            mode: 'garden',
-            fromNodeCount: 0,
-            toNodeCount: this.runtime.gardenPage.litNodeCount,
-            startedAt: Date.now(),
-            durationMs: 1680,
-        };
-        this.renderDecorations();
-    }
-
-    private startShowcaseReplay(): void {
-        if (!this.runtime) {
-            return;
-        }
-        this.showcaseReplayTarget = this.showcaseViewMode === 'complete' ? 'complete' : 'current';
-        this.showcaseViewMode = 'replay';
-        this.showcaseReplayStartedAt = Date.now();
-        this.refreshHome();
-    }
-
     private handleGardenSunBottleTap(suppressCommercialOffer = false): void {
         this.clearPendingGardenSunBottleGuide();
         const progress = normalizeProgressionState(getProgressionState());
@@ -16376,8 +14605,6 @@ export class HomeSceneRoot extends Component {
     private openShowcasePage(returnPage: HomePageMode, mode: ShowcaseViewMode = 'complete'): void {
         this.showcaseReturnPage = returnPage;
         this.showcaseViewMode = mode;
-        this.showcaseReplayTarget = mode === 'complete' ? 'complete' : 'current';
-        this.showcaseReplayStartedAt = mode === 'replay' ? Date.now() : 0;
         this.openPage('showcase');
     }
 

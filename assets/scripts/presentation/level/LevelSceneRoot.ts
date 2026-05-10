@@ -96,6 +96,8 @@ import { getThemeCardAssetPath } from '../home/ThemeCardAssetRegistry';
 
 const { ccclass } = _decorator;
 const FORMAL_WIN_SETTLEMENT_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 260;
+const NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT = 2;
+const NO_PRESET_REVEAL_GUIDE_COMPENSATION = 2;
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_ENTRY_PREWARM_LEVEL_INDEX = 3;
 const DEFERRED_STARTUP_TASK_DELAY_MS = 180;
@@ -1473,7 +1475,7 @@ export class LevelSceneRoot extends Component {
         if (toolState.revealLocked || progress.revealStock <= 0) {
             return false;
         }
-        return this.getNoPresetMainLevelOrdinal(route.levelIndex) <= 3;
+        return this.getNoPresetMainLevelOrdinal(route.levelIndex) <= NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT;
     }
 
     private getNoPresetMainLevelOrdinal(levelIndex: number): number {
@@ -2444,8 +2446,19 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        const shouldGrantGuideCompensation =
+            this.currentRoute?.source === 'main' &&
+            this.shouldGuideRevealTool(this.currentRoute, progress) &&
+            this.getNoPresetMainLevelOrdinal(this.currentRoute.levelIndex) === NO_PRESET_REVEAL_GUIDE_ATTEMPT_LIMIT &&
+            !progress.noPresetRevealGuideCompensationClaimed;
+        const revealGuideCompensation = shouldGrantGuideCompensation ? NO_PRESET_REVEAL_GUIDE_COMPENSATION : 0;
+        const nextRevealStock = Math.max(0, progress.revealStock - 1) + revealGuideCompensation;
+
         patchProgressionState({
-            revealStock: Math.max(0, progress.revealStock - 1),
+            revealStock: nextRevealStock,
+            noPresetRevealGuideCompensationClaimed: shouldGrantGuideCompensation
+                ? true
+                : progress.noPresetRevealGuideCompensationClaimed,
         });
         markMainlineTelemetryRevealUsed();
         trackAnalyticsEvent('level_tool_use', {
@@ -2453,7 +2466,8 @@ export class LevelSceneRoot extends Component {
             route_source: this.currentRoute?.source,
             level_id: this.currentLevel.levelId,
             level_index: this.currentRoute?.levelIndex,
-            remaining_stock: Math.max(0, progress.revealStock - 1),
+            remaining_stock: nextRevealStock,
+            guide_compensation_reveal: revealGuideCompensation,
         });
         if (this.challengeState) {
             this.challengeState.usedReveal = true;
@@ -2465,10 +2479,23 @@ export class LevelSceneRoot extends Component {
             focusCells: [{ row: target.row, col: target.col }],
             pulseCells: [{ row: target.row, col: target.col }],
         });
+        if (revealGuideCompensation > 0) {
+            const compensatedProgress = normalizeProgressionState(getProgressionState());
+            this.trackResourceBalanceSnapshot(compensatedProgress, 'level', 'no_preset_reveal_guide_compensation', {
+                level_id: this.currentLevel.levelId,
+                level_index: this.currentRoute?.levelIndex,
+                reward_reveal: revealGuideCompensation,
+                reveal_stock_before: progress.revealStock,
+                reveal_stock_after: nextRevealStock,
+            });
+        }
         if (this.currentRoute?.source === 'main' || this.currentRoute?.source === 'challenge') {
             this.playSunRelease(target.row, target.col);
         }
-        this.message = '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
+        this.message =
+            revealGuideCompensation > 0
+                ? '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u5956\u52b1\u76f4\u663e +2\u3002'
+                : '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
         this.refreshBoardAndHud();
         this.checkWin();
     }
