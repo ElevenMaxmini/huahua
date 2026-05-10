@@ -152,7 +152,8 @@ type OverlayActionKey =
     | 'fail-revive'
     | 'fail-retry'
     | 'daily-task-claim'
-    | 'daily-task-close';
+    | 'daily-task-close'
+    | 'reveal-guide-reward-close';
 
 interface OverlayActionTarget {
     key: OverlayActionKey;
@@ -251,6 +252,7 @@ export class LevelSceneRoot extends Component {
     private gardenEntryPrewarmPromise: Promise<void> | null = null;
     private homeNavTarget: RectLayout | null = null;
     private pendingGardenGuide = false;
+    private homeSceneTransitionPending = false;
     private message = '';
     private lastTutorialOverlayAnimationAt = 0;
     private lastFormalHudAnimationAt = 0;
@@ -868,6 +870,7 @@ export class LevelSceneRoot extends Component {
         this.formalSettlement = null;
         this.challengeSettlement = null;
         this.pendingGardenGuide = false;
+        this.homeSceneTransitionPending = false;
         this.applyRuntimeLayout();
         this.message = this.buildInitialLevelMessage(route, progress);
         this.inputController.dispose();
@@ -2024,6 +2027,11 @@ export class LevelSceneRoot extends Component {
             return;
         }
 
+        if (targetAction === 'reveal-guide-reward-close') {
+            this.closeRevealGuideRewardOverlay();
+            return;
+        }
+
         if (targetAction === 'fail-revive') {
             this.reviveFromFailOverlay();
             return;
@@ -2060,6 +2068,9 @@ export class LevelSceneRoot extends Component {
         if (this.overlayState === 'daily-task') {
             return 'daily-task-close';
         }
+        if (this.overlayState === 'reveal-guide-reward') {
+            return 'reveal-guide-reward-close';
+        }
         if (this.overlayState === 'fail') {
             return 'fail-retry';
         }
@@ -2087,15 +2098,25 @@ export class LevelSceneRoot extends Component {
         }
 
         if (this.pendingGardenGuide) {
+            if (this.homeSceneTransitionPending) {
+                return;
+            }
+            this.homeSceneTransitionPending = true;
+            const progress = getProgressionState();
+            const nextLevelIndex = progress.levelIndex + 1 >= getMainLevelCount() ? 0 : progress.levelIndex + 1;
+            const nextUnlockedLevelCount = Math.max(progress.unlockedLevelCount, Math.min(getMainLevelCount(), progress.levelIndex + 2));
             flushAnalyticsPageView({ reason: 'garden_guide' });
             patchProgressionState({
                 currentPage: 'garden',
+                levelIndex: nextLevelIndex,
+                unlockedLevelCount: nextUnlockedLevelCount,
                 gardenGuideLevel5Shown: true,
                 gardenSunBottleGuidePending: true,
             });
-            this.pendingGardenGuide = false;
             void this.prewarmGardenEntryAssets(normalizeProgressionState(getProgressionState()));
-            openHomeScene();
+            this.refreshHud();
+            this.syncDebugState();
+            openHomeScene('garden');
             return;
         }
 
@@ -2288,6 +2309,16 @@ export class LevelSceneRoot extends Component {
         this.overlayState = 'none';
         this.refreshHud();
         this.syncDebugState();
+    }
+
+    private closeRevealGuideRewardOverlay(): void {
+        if (this.overlayState !== 'reveal-guide-reward') {
+            return;
+        }
+        this.overlayState = 'none';
+        this.refreshHud();
+        this.syncDebugState();
+        this.checkWin();
     }
 
     private claimDailyTaskOverlayRewards(): void {
@@ -2496,8 +2527,13 @@ export class LevelSceneRoot extends Component {
             revealGuideCompensation > 0
                 ? '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u5956\u52b1\u76f4\u663e +2\u3002'
                 : '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
+        if (revealGuideCompensation > 0) {
+            this.overlayState = 'reveal-guide-reward';
+        }
         this.refreshBoardAndHud();
-        this.checkWin();
+        if (revealGuideCompensation <= 0) {
+            this.checkWin();
+        }
     }
 
     private playSunRelease(row: number, col: number, delayMs = 0): void {
@@ -2882,6 +2918,11 @@ export class LevelSceneRoot extends Component {
 
         if (this.overlayState === 'daily-task') {
             this.drawDailyTaskOverlay(graphics, width);
+            return;
+        }
+
+        if (this.overlayState === 'reveal-guide-reward') {
+            this.drawRevealGuideRewardOverlay(graphics, width);
             return;
         }
 
@@ -3279,6 +3320,34 @@ export class LevelSceneRoot extends Component {
         this.registerOverlayAction('daily-task-close', '\u5173\u95ed', secondaryRect, false);
     }
 
+    private drawRevealGuideRewardOverlay(graphics: Graphics, width: number): void {
+        const cardWidth = Math.min(width - 72, 500);
+        const cardHeight = 410;
+        const cardX = -cardWidth / 2;
+        const cardY = -cardHeight / 2 + 20;
+        const iconCenterY = cardY + cardHeight - 126;
+        const ctaRect = { x: cardX + (cardWidth - 228) / 2, y: cardY + 42, width: 228, height: 56 };
+        this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
+
+        graphics.fillColor = new Color(255, 233, 146, 255);
+        graphics.circle(0, iconCenterY, 58);
+        graphics.fill();
+        graphics.lineWidth = 3;
+        graphics.strokeColor = new Color(239, 186, 69, 230);
+        graphics.circle(0, iconCenterY, 58);
+        graphics.stroke();
+        graphics.fillColor = new Color(255, 250, 221, 238);
+        graphics.circle(-18, iconCenterY + 18, 11);
+        graphics.fill();
+        this.setOverlayLabel('OverlayFlowerValueLabel', '+2', -54, iconCenterY - 24, 108, 46, 34, 46, true, new Color(138, 91, 35, 255));
+
+        this.setOverlayLabel('OverlayEyebrowLabel', '\u5956\u52b1\u5230\u8d26', -(cardWidth - 86) / 2, cardY + cardHeight - 54, cardWidth - 86, 24, 18, 24, true, new Color(141, 128, 111, 255));
+        this.setOverlayLabel('OverlayTitleLabel', '\u83b7\u5f97 2 \u4e2a\u76f4\u663e\u9053\u5177', -(cardWidth - 88) / 2, cardY + 154, cardWidth - 88, 40, 28, 38, true, new Color(78, 62, 48, 255));
+        this.setOverlayLabel('OverlayBodyLabel', '\u5df2\u653e\u5165\u9053\u5177\u680f', -(cardWidth - 96) / 2, cardY + 112, cardWidth - 96, 30, 19, 28, true, new Color(120, 101, 82, 255));
+        this.drawOverlayCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u77e5\u9053\u4e86');
+        this.registerOverlayAction('reveal-guide-reward-close', '\u77e5\u9053\u4e86', ctaRect, true);
+    }
+
     private drawOverlayCard(graphics: Graphics, x: number, y: number, width: number, height: number): void {
         graphics.fillColor = new Color(110, 80, 52, 22);
         graphics.ellipse(x + width / 2, y - 10, width * 0.42, 16);
@@ -3570,6 +3639,9 @@ export class LevelSceneRoot extends Component {
 
     private getFormalWinCtaLabel(): string {
         if (this.pendingGardenGuide) {
+            if (this.homeSceneTransitionPending) {
+                return '\u8fdb\u5165\u82b1\u623f...';
+            }
             return '\u53bb\u82b1\u623f';
         }
         const progress = getProgressionState();

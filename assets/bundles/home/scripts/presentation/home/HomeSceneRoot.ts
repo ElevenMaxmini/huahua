@@ -16,23 +16,23 @@ import {
     UIOpacity,
     UITransform,
 } from 'cc';
-import { openLevelScene } from '../../app/SceneFlow';
-import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
-import { getMainLevelCount, getMainLevelDefinition } from '../domain/level/LevelDefinition';
+import { openLevelScene } from '../../../../../scripts/app/SceneFlow';
+import { CHAPTER_DEFINITIONS, getLevelIndexInChapter, resolveChapterForLevelIndex } from '../../../../../scripts/presentation/domain/chapter/ChapterDefinition';
+import { getMainLevelCount, getMainLevelDefinition } from '../../../../../scripts/presentation/domain/level/LevelDefinition';
 import {
     getRewardedFlowerhouseDailyFirstStamina,
     getRewardedFlowerhouseSunshineContinueSunshine,
     getRewardedStaminaRecover,
     isPlacementEnabled,
     LIVEOPS_CONFIG,
-} from '../domain/progression/CommercialConfig';
-import { AppPage, CodexTabKey, getProgressionState, patchProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../domain/progression/ProgressionState';
+} from '../../../../../scripts/presentation/domain/progression/CommercialConfig';
+import { AppPage, CodexTabKey, getProgressionState, patchProgressionState, setProgressionState, shouldEnterTutorialFlow } from '../../../../../scripts/presentation/domain/progression/ProgressionState';
 import {
     clearPendingStaminaRecoverIntent,
     getPendingStaminaRecoverIntent,
     setPendingStaminaRecoverIntent,
     StaminaRecoverSource,
-} from '../domain/progression/StaminaRecoverFlow';
+} from '../../../../../scripts/presentation/domain/progression/StaminaRecoverFlow';
 import {
     ensurePlatformIdentity,
     fetchWechatFriendLeaderboard,
@@ -41,9 +41,9 @@ import {
     runSharePlacement,
     syncLeaderboardScore,
     trackPlatformEvent,
-} from '../domain/platform/PlatformServices';
-import { flushAnalyticsPageView, trackAnalyticsEvent, trackAnalyticsPageView } from '../domain/platform/Analytics';
-import { drawResourceIcon, ResourceIconKind } from '../shared/ResourceIconRenderer';
+} from '../../../../../scripts/presentation/domain/platform/PlatformServices';
+import { flushAnalyticsPageView, trackAnalyticsEvent, trackAnalyticsPageView } from '../../../../../scripts/presentation/domain/platform/Analytics';
+import { drawResourceIcon, ResourceIconKind } from '../../../../../scripts/presentation/shared/ResourceIconRenderer';
 import {
     ChallengeHomeSummary,
     ChallengeChestSummary,
@@ -91,11 +91,11 @@ import {
     resolveFlowerArtAssetId,
     unlockNextFlowerhouseBatchWithReward,
     useFertilizerOnFlower,
-} from '../domain/progression/ProgressionSystems';
-import { drawSunflowerArt, drawSunflowerFaceArt } from '../board/SunflowerArt';
-import { findHitInNodeRects, isTouchInsideNodeRect, isTouchInsideNodeRectAnyCandidate, RectLike } from '../shared/TouchHitTest';
-import { ensureDebugProgressionPanel } from '../shared/DebugProgressionPanel';
-import { ensureDebugProgressionTools } from '../shared/DebugProgressionTools';
+} from '../../../../../scripts/presentation/domain/progression/ProgressionSystems';
+import { drawSunflowerArt, drawSunflowerFaceArt } from '../../../../../scripts/presentation/board/SunflowerArt';
+import { findHitInNodeRects, isTouchInsideNodeRect, isTouchInsideNodeRectAnyCandidate, RectLike } from '../../../../../scripts/presentation/shared/TouchHitTest';
+import { ensureDebugProgressionPanel } from '../../../../../scripts/presentation/shared/DebugProgressionPanel';
+import { ensureDebugProgressionTools } from '../../../../../scripts/presentation/shared/DebugProgressionTools';
 import { getFlowerArtPresentationConfig } from './FlowerArtResourceRegistry';
 import {
     GardenThemeArtKey,
@@ -107,7 +107,7 @@ import {
     GardenThemeSlotLayoutConfig,
     getGardenThemeAssetBundle as resolveGardenThemeAssetBundle,
     isRegisteredGardenTheme as hasRegisteredGardenThemeAssetBundle,
-} from './GardenThemeAssetRegistry';
+} from '../../../../../scripts/presentation/home/GardenThemeAssetRegistry';
 import {
     GARDEN_PUZZLE_GARDEN_BATCHES,
     GARDEN_PUZZLE_GARDEN_BATCH_META,
@@ -179,7 +179,7 @@ import type {
     ShowcaseViewMode,
 } from './HomeSceneTypes';
 import { CARD_TEXT_ACCENT, CARD_TEXT_MUTED, COLORS, HOME_UI, PRODUCT_UI_LAYOUT, RectLayout, TextAlign } from './HomeUiTheme';
-import { THEME_CARD_ASSETS, getThemeCardAssetPath } from './ThemeCardAssetRegistry';
+import { THEME_CARD_ASSETS, getThemeCardAssetPath } from '../../../../../scripts/presentation/home/ThemeCardAssetRegistry';
 
 const { ccclass } = _decorator;
 
@@ -394,6 +394,12 @@ export class HomeSceneRoot extends Component {
     onLoad(): void {
         this.isTornDown = false;
         ensureDebugProgressionTools();
+        const pendingHomePage = this.consumePendingHomePageIntent();
+        if (pendingHomePage) {
+            patchProgressionState({
+                currentPage: pendingHomePage,
+            });
+        }
         const progress = normalizeProgressionState(getProgressionState());
         if (shouldEnterTutorialFlow(progress)) {
             openLevelScene();
@@ -404,6 +410,13 @@ export class HomeSceneRoot extends Component {
         ensureDebugProgressionPanel(this.node);
         this.bindInput();
         this.refreshHome(true);
+    }
+
+    private consumePendingHomePageIntent(): HomePageMode | null {
+        const globalState = globalThis as HomeDebugGlobal;
+        const pendingPage = globalState.__huahuaOpenHomePageIntent ?? null;
+        delete globalState.__huahuaOpenHomePageIntent;
+        return pendingPage;
     }
 
     onDestroy(): void {
@@ -13129,9 +13142,6 @@ export class HomeSceneRoot extends Component {
             }
             if (this.hasPendingGardenSunBottleGuide()) {
                 this.syncGardenSunBottleGuide(true);
-            }
-            if (this.gardenHeroRoot && this.gardenHeroArtworkRect && this.isNodeRectHit(this.gardenHeroRoot, event, this.gardenHeroArtworkRect)) {
-                this.openShowcasePage('garden', 'complete');
             }
             return;
         }

@@ -6,7 +6,7 @@ import type {
     DailyTaskSummary,
     FlowerInventorySummary,
     GardenPageSummary,
-} from '../domain/progression/ProgressionSystems';
+} from '../../../../../scripts/presentation/domain/progression/ProgressionSystems';
 
 type FlowerInventoryItemSummary = FlowerInventorySummary['items'][number];
 

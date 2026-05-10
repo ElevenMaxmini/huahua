@@ -1,11 +1,11 @@
-import { resolveChapterForLevelIndex } from '../domain/chapter/ChapterDefinition';
-import { getMainLevelCount } from '../domain/level/LevelDefinition';
-import type { LeaderboardCloudFriendRecord } from '../domain/platform/PlatformServices';
+import { resolveChapterForLevelIndex } from '../../../../../scripts/presentation/domain/chapter/ChapterDefinition';
+import { getMainLevelCount } from '../../../../../scripts/presentation/domain/level/LevelDefinition';
+import type { LeaderboardCloudFriendRecord } from '../../../../../scripts/presentation/domain/platform/PlatformServices';
 import type {
     ChallengeHomeSummary,
     CodexPageSummary,
     GardenPageSummary,
-} from '../domain/progression/ProgressionSystems';
+} from '../../../../../scripts/presentation/domain/progression/ProgressionSystems';
 import type { LeaderboardEntrySummary, LeaderboardSummary } from './HomeSceneTypes';
 
 export interface LeaderboardSummaryModelInput {

@@ -7,8 +7,8 @@ import type {
     FlowerInventorySummary,
     GardenPageSummary,
     GardenUpgradeSummary,
-} from '../domain/progression/ProgressionSystems';
-import type { CodexTabKey, HomeSunflowerAccessoriesState } from '../domain/progression/ProgressionState';
+} from '../../../../../scripts/presentation/domain/progression/ProgressionSystems';
+import type { CodexTabKey, HomeSunflowerAccessoriesState } from '../../../../../scripts/presentation/domain/progression/ProgressionState';
 import type {
     GardenThemeArtKey,
     GardenThemeLayerLayout,
@@ -16,7 +16,7 @@ import type {
     GardenThemeNodeBounds,
     GardenThemeShowcaseElementKey,
     GardenThemeSlotLayoutConfig,
-} from './GardenThemeAssetRegistry';
+} from '../../../../../scripts/presentation/home/GardenThemeAssetRegistry';
 import type { RectLayout } from './HomeUiTheme';
 
 export type OverlayKind =
@@ -205,6 +205,7 @@ export interface HomeStatActionRect {
 
 export interface HomeDebugGlobal {
     __huahuaHomeDebug?: unknown;
+    __huahuaOpenHomePageIntent?: HomePageMode;
 }
 
 export interface LeaderboardEntrySummary {

@@ -617,28 +617,34 @@ export class LevelChromeRenderer {
     }
 
     private drawToolSpotlight(graphics: Graphics, x: number, y: number, width: number, height: number, layout: FormalRuntimeLayout): void {
+        const phase = Date.now() / 520;
+        const pulse = (Math.sin(phase) + 1) / 2;
+        const innerGrow = (3 + pulse * 3.5) * layout.scale;
+        const outerGrow = (8 + pulse * 7) * layout.scale;
+        const innerAlpha = 218 + pulse * 30;
+        const outerAlpha = 82 + pulse * 78;
         this.drawRoundRectScreen(
             graphics,
-            x - 5 * layout.scale,
-            y - 5 * layout.scale,
-            width + 10 * layout.scale,
-            height + 10 * layout.scale,
+            x - innerGrow,
+            y - innerGrow,
+            width + innerGrow * 2,
+            height + innerGrow * 2,
             24 * layout.scale,
             undefined,
-            new Color(255, 190, 74, 238),
+            new Color(255, 190, 74, innerAlpha),
             layout.canvasWidth,
             layout.canvasHeight,
             3 * layout.scale,
         );
         this.drawRoundRectScreen(
             graphics,
-            x - 10 * layout.scale,
-            y - 10 * layout.scale,
-            width + 20 * layout.scale,
-            height + 20 * layout.scale,
-            28 * layout.scale,
+            x - outerGrow,
+            y - outerGrow,
+            width + outerGrow * 2,
+            height + outerGrow * 2,
+            (28 + pulse * 2) * layout.scale,
             undefined,
-            new Color(255, 225, 139, 154),
+            new Color(255, 225, 139, outerAlpha),
             layout.canvasWidth,
             layout.canvasHeight,
             2 * layout.scale,
