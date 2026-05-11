@@ -466,6 +466,9 @@ export class HomeSceneRoot extends Component {
             }
             return true;
         }
+        if (this.hasPendingGardenSunBottleGuide()) {
+            return true;
+        }
         return false;
     }
 

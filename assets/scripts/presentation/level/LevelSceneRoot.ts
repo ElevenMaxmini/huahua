@@ -71,7 +71,7 @@ import { BoardLayoutMetrics, measureBoardLayout } from '../board/BoardLayout';
 import { BOARD_FLOWER_BLOOM_DURATION_MS } from '../board/BoardFlowerLayer';
 import { BoardParticleLayer } from '../board/BoardParticleLayer';
 import { BoardView } from '../board/BoardView';
-import { drawSunflowerArt } from '../board/SunflowerArt';
+import { drawSunflowerArt, drawSunflowerFaceArt } from '../board/SunflowerArt';
 import { LevelChromeRenderer } from './LevelChromeRenderer';
 import { LevelInputController } from './LevelInputController';
 import { buildMainHudText, buildTutorialHudText, formatLevelTimer } from './LevelHudText';
@@ -101,6 +101,7 @@ const NO_PRESET_REVEAL_GUIDE_COMPENSATION = 2;
 const GARDEN_ASSET_BUNDLE_NAME = 'garden';
 const GARDEN_ENTRY_PREWARM_LEVEL_INDEX = 3;
 const DEFERRED_STARTUP_TASK_DELAY_MS = 180;
+const REVEAL_GUIDE_REWARD_OVERLAY_DELAY_MS = BOARD_FLOWER_BLOOM_DURATION_MS + 120;
 const HOME_NAV_HIT_PADDING_LEFT = 52;
 const HOME_NAV_HIT_PADDING_RIGHT = 16;
 const HOME_NAV_HIT_PADDING_Y = 18;
@@ -265,6 +266,7 @@ export class LevelSceneRoot extends Component {
     private inputBound = false;
     private formalWinPending = false;
     private formalWinTimer: ReturnType<typeof setTimeout> | null = null;
+    private revealGuideRewardTimer: ReturnType<typeof setTimeout> | null = null;
     private levelToastText = '';
     private levelToastTimer: ReturnType<typeof setTimeout> | null = null;
     private deferredStartupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -273,7 +275,7 @@ export class LevelSceneRoot extends Component {
     private readonly renderGameToText = (): string => JSON.stringify(this.getDebugState());
     private readonly inputController = new LevelInputController({
         hasBoard: () => this.boardModel !== null,
-        isOverlayActive: () => this.overlayState !== 'none' || this.formalWinPending,
+        isOverlayActive: () => this.overlayState !== 'none' || this.formalWinPending || this.revealGuideRewardTimer !== null,
         handleOverlayTap: (event) => this.handleOverlayTap(event),
         handleHudTap: (event) => this.handleHudTap(event),
         isTutorialSkipHit: (event) => this.isTutorialSkipHit(event),
@@ -325,6 +327,7 @@ export class LevelSceneRoot extends Component {
         flushAnalyticsPageView({ reason: 'level_destroy' });
         this.inputController.dispose();
         this.clearPendingFormalWin();
+        this.clearRevealGuideRewardTimer();
         this.clearLevelToast();
         this.clearDeferredStartupTasks();
         this.unbindInput();
@@ -867,6 +870,7 @@ export class LevelSceneRoot extends Component {
         this.overlayState = 'none';
         this.overlayActions = [];
         this.clearPendingFormalWin();
+        this.clearRevealGuideRewardTimer();
         this.formalSettlement = null;
         this.challengeSettlement = null;
         this.pendingGardenGuide = false;
@@ -2528,12 +2532,38 @@ export class LevelSceneRoot extends Component {
                 ? '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u5956\u52b1\u76f4\u663e +2\u3002'
                 : '\u5df2\u4f7f\u7528\u76f4\u663e\u9053\u5177\uff0c\u76f4\u63a5\u63ed\u793a\u4e86\u4e00\u6735\u82b1\u3002';
         if (revealGuideCompensation > 0) {
-            this.overlayState = 'reveal-guide-reward';
+            this.scheduleRevealGuideRewardOverlay();
         }
         this.refreshBoardAndHud();
         if (revealGuideCompensation <= 0) {
             this.checkWin();
         }
+    }
+
+    private scheduleRevealGuideRewardOverlay(): void {
+        this.clearRevealGuideRewardTimer();
+        const routeLoadVersion = this.routeLoadVersion;
+        this.revealGuideRewardTimer = setTimeout(() => {
+            this.revealGuideRewardTimer = null;
+            if (
+                routeLoadVersion !== this.routeLoadVersion ||
+                this.currentRoute?.source !== 'main' ||
+                !this.boardModel ||
+                this.overlayState !== 'none'
+            ) {
+                return;
+            }
+            this.overlayState = 'reveal-guide-reward';
+            this.refreshHud();
+        }, REVEAL_GUIDE_REWARD_OVERLAY_DELAY_MS);
+    }
+
+    private clearRevealGuideRewardTimer(): void {
+        if (!this.revealGuideRewardTimer) {
+            return;
+        }
+        clearTimeout(this.revealGuideRewardTimer);
+        this.revealGuideRewardTimer = null;
     }
 
     private playSunRelease(row: number, col: number, delayMs = 0): void {
@@ -3321,31 +3351,33 @@ export class LevelSceneRoot extends Component {
     }
 
     private drawRevealGuideRewardOverlay(graphics: Graphics, width: number): void {
-        const cardWidth = Math.min(width - 72, 500);
-        const cardHeight = 410;
+        const cardWidth = Math.min(width - 92, 440);
+        const cardHeight = 322;
         const cardX = -cardWidth / 2;
-        const cardY = -cardHeight / 2 + 20;
-        const iconCenterY = cardY + cardHeight - 126;
-        const ctaRect = { x: cardX + (cardWidth - 228) / 2, y: cardY + 42, width: 228, height: 56 };
+        const cardY = -cardHeight / 2 + 26;
+        const iconCenterY = cardY + cardHeight - 106;
+        const ctaRect = { x: cardX + (cardWidth - 212) / 2, y: cardY + 28, width: 212, height: 52 };
         this.drawOverlayCard(graphics, cardX, cardY, cardWidth, cardHeight);
 
-        graphics.fillColor = new Color(255, 233, 146, 255);
-        graphics.circle(0, iconCenterY, 58);
-        graphics.fill();
-        graphics.lineWidth = 3;
-        graphics.strokeColor = new Color(239, 186, 69, 230);
-        graphics.circle(0, iconCenterY, 58);
-        graphics.stroke();
-        graphics.fillColor = new Color(255, 250, 221, 238);
-        graphics.circle(-18, iconCenterY + 18, 11);
-        graphics.fill();
-        this.setOverlayLabel('OverlayFlowerValueLabel', '+2', -54, iconCenterY - 24, 108, 46, 34, 46, true, new Color(138, 91, 35, 255));
+        this.drawRevealGuideRewardGlyph(graphics, 0, iconCenterY, 92);
 
-        this.setOverlayLabel('OverlayEyebrowLabel', '\u5956\u52b1\u5230\u8d26', -(cardWidth - 86) / 2, cardY + cardHeight - 54, cardWidth - 86, 24, 18, 24, true, new Color(141, 128, 111, 255));
-        this.setOverlayLabel('OverlayTitleLabel', '\u83b7\u5f97 2 \u4e2a\u76f4\u663e\u9053\u5177', -(cardWidth - 88) / 2, cardY + 154, cardWidth - 88, 40, 28, 38, true, new Color(78, 62, 48, 255));
-        this.setOverlayLabel('OverlayBodyLabel', '\u5df2\u653e\u5165\u9053\u5177\u680f', -(cardWidth - 96) / 2, cardY + 112, cardWidth - 96, 30, 19, 28, true, new Color(120, 101, 82, 255));
+        this.setOverlayLabel('OverlayEyebrowLabel', '\u9053\u5177\u4f7f\u7528\u8fbe\u4eba', -(cardWidth - 86) / 2, cardY + cardHeight - 42, cardWidth - 86, 22, 17, 22, true, new Color(141, 128, 111, 255));
+        this.setOverlayLabel('OverlayTitleLabel', '\u83b7\u5f97 2 \u4e2a\u76f4\u663e\u9053\u5177', -(cardWidth - 88) / 2, cardY + 112, cardWidth - 88, 34, 26, 34, true, new Color(78, 62, 48, 255));
         this.drawOverlayCta(graphics, ctaRect.x, ctaRect.y, ctaRect.width, ctaRect.height, '\u77e5\u9053\u4e86');
         this.registerOverlayAction('reveal-guide-reward-close', '\u77e5\u9053\u4e86', ctaRect, true);
+    }
+
+    private drawRevealGuideRewardGlyph(graphics: Graphics, centerX: number, centerY: number, size: number): void {
+        drawSunflowerFaceArt(graphics, centerX, centerY, size, false, 0.28);
+        const plusX = centerX + size * 0.34;
+        const plusY = centerY + size * 0.34;
+        graphics.lineWidth = Math.max(1.8, size * 0.02);
+        graphics.strokeColor = new Color(255, 255, 255, 255);
+        graphics.moveTo(plusX, plusY - size * 0.07);
+        graphics.lineTo(plusX, plusY + size * 0.07);
+        graphics.moveTo(plusX - size * 0.07, plusY);
+        graphics.lineTo(plusX + size * 0.07, plusY);
+        graphics.stroke();
     }
 
     private drawOverlayCard(graphics: Graphics, x: number, y: number, width: number, height: number): void {
