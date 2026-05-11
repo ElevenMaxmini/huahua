@@ -265,6 +265,7 @@ export class LevelSceneRoot extends Component {
     private lastInputDispatch: { phase: string; x: number; y: number; at: number } | null = null;
     private inputBound = false;
     private formalWinPending = false;
+    private rewardedAdPending = false;
     private formalWinTimer: ReturnType<typeof setTimeout> | null = null;
     private revealGuideRewardTimer: ReturnType<typeof setTimeout> | null = null;
     private levelToastText = '';
@@ -1973,6 +1974,9 @@ export class LevelSceneRoot extends Component {
     }
 
     public handleOverlayTap(event?: EventTouch): void {
+        if (this.rewardedAdPending) {
+            return;
+        }
         const action = event ? this.findOverlayActionAtTouch(event) ?? this.getDefaultOverlayAction() : this.getDefaultOverlayAction();
         this.handleOverlayAction(action);
     }
@@ -2229,21 +2233,27 @@ export class LevelSceneRoot extends Component {
     }
 
     private claimFormalRewardedCoins(): void {
-        if (this.overlayState !== 'win' || !this.currentLevel) {
+        if (this.overlayState !== 'win' || !this.currentLevel || this.rewardedAdPending) {
             return;
         }
         void this.claimFormalRewardedCoinsAsync();
     }
 
     private reviveFromFailOverlay(): void {
-        if (this.overlayState !== 'fail' || this.currentRoute?.source === 'challenge') {
+        if (this.overlayState !== 'fail' || this.currentRoute?.source === 'challenge' || this.rewardedAdPending) {
             return;
         }
         void this.reviveFromFailOverlayAsync();
     }
 
     private async claimFormalRewardedCoinsAsync(): Promise<void> {
-        const rewardResult = await runRewardedPlacement('win-rewarded-coins');
+        this.rewardedAdPending = true;
+        let rewardResult: Awaited<ReturnType<typeof runRewardedPlacement>>;
+        try {
+            rewardResult = await runRewardedPlacement('win-rewarded-coins');
+        } finally {
+            this.rewardedAdPending = false;
+        }
         trackPlatformEvent('formal_rewarded_claim', { source: rewardResult.source, success: rewardResult.success ? 1 : 0 });
         trackAnalyticsEvent('ad_reward_result', {
             placement_id: 'win-rewarded-coins',
@@ -2252,8 +2262,15 @@ export class LevelSceneRoot extends Component {
             level_id: this.currentLevel?.levelId,
             level_index: this.currentRoute?.levelIndex,
         });
-        if (rewardResult.success && this.currentLevel) {
-            const extraCoin = Math.max(0, this.currentLevel.coinReward ?? 0) * Math.max(0, getRewardedCoinMultiplier() - 1);
+        if (!rewardResult.success) {
+            this.message = rewardResult.message;
+            this.refreshHud();
+            this.syncDebugState();
+            return;
+        }
+        if (this.currentLevel) {
+            const extraCoin =
+                Math.max(0, this.currentLevel.coinReward ?? 0) * Math.max(0, getRewardedCoinMultiplier() - 1);
             if (extraCoin > 0) {
                 const latest = normalizeProgressionState(getProgressionState());
                 const nextProgress = {
@@ -2272,7 +2289,13 @@ export class LevelSceneRoot extends Component {
     }
 
     private async reviveFromFailOverlayAsync(): Promise<void> {
-        const rewardResult = await runRewardedPlacement('fail-revive-life');
+        this.rewardedAdPending = true;
+        let rewardResult: Awaited<ReturnType<typeof runRewardedPlacement>>;
+        try {
+            rewardResult = await runRewardedPlacement('fail-revive-life');
+        } finally {
+            this.rewardedAdPending = false;
+        }
         trackPlatformEvent('fail_revive_claim', { source: rewardResult.source, success: rewardResult.success ? 1 : 0 });
         trackAnalyticsEvent('ad_reward_result', {
             placement_id: 'fail-revive-life',

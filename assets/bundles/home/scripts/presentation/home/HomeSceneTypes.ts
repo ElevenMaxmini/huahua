@@ -26,6 +26,7 @@ export type OverlayKind =
     | 'commercialOffer'
     | 'dailyTaskReward'
     | 'codexGardenExpanded'
+    | 'homeAccessory'
     | 'challenge'
     | 'codex'
     | 'commercial'

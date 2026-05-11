@@ -57,6 +57,8 @@ export interface CommercialActionResult {
     success: boolean;
     source: 'wechat' | 'mock' | 'unsupported';
     message: string;
+    errorCode?: number;
+    errorMessage?: string;
 }
 
 interface RewardedVideoAdLike {
@@ -66,6 +68,17 @@ interface RewardedVideoAdLike {
     offClose?: (handler: (result?: { isEnded?: boolean }) => void) => void;
     onError?: (handler: (error?: unknown) => void) => void;
     offError?: (handler: (error?: unknown) => void) => void;
+}
+
+interface RewardedAdPendingRequest {
+    resolve: (result: CommercialActionResult) => void;
+    closeHandler: (result?: { isEnded?: boolean }) => void;
+}
+
+interface RewardedAdSlot {
+    ad: RewardedVideoAdLike;
+    pending: RewardedAdPendingRequest | null;
+    permanentErrorHandler: (error?: unknown) => void;
 }
 
 export interface LeaderboardSyncPayload {
@@ -85,6 +98,8 @@ export interface LeaderboardCloudRecord extends LeaderboardSyncPayload {
 export interface LeaderboardCloudFriendRecord extends LeaderboardCloudRecord {
     avatarUrl?: string;
 }
+
+const rewardedAdSlots = new Map<string, RewardedAdSlot>();
 
 function getWechatRuntime(): WechatRuntime | null {
     const wx = (globalThis as { wx?: WechatRuntime }).wx;
@@ -183,28 +198,35 @@ export async function runRewardedPlacement(placementId: string): Promise<Commerc
     const wx = getWechatRuntime();
     if (wx && typeof wx.createRewardedVideoAd === 'function') {
         try {
-            const ad = wx.createRewardedVideoAd({
-                adUnitId: getRewardedVideoAdUnitId(placementId),
-            });
+            const slot = getRewardedAdSlot(wx, placementId);
+            if (!slot) {
+                return getWechatAdFailureResult();
+            }
+            if (slot.pending) {
+                return getWechatAdFailureResult();
+            }
+            const ad = slot.ad;
             return await new Promise<CommercialActionResult>((resolve) => {
                 const handleClose = (result?: { isEnded?: boolean }) => {
+                    slot.pending = null;
                     ad.offClose?.(handleClose);
-                    ad.offError?.(handleError);
                     resolve({
                         success: result?.isEnded !== false,
                         source: 'wechat',
                         message: result?.isEnded === false ? '广告未完整观看' : '广告奖励已发放',
                     });
                 };
-                const handleError = () => {
-                    ad.offClose?.(handleClose);
-                    ad.offError?.(handleError);
-                    resolve(getWechatAdFailureResult());
+                slot.pending = {
+                    resolve,
+                    closeHandler: handleClose,
                 };
                 ad.onClose?.(handleClose);
-                ad.onError?.(handleError);
                 showRewardedVideoAd(ad).catch(() => {
-                    handleError();
+                    if (slot.pending?.closeHandler === handleClose) {
+                        slot.pending = null;
+                    }
+                    ad.offClose?.(handleClose);
+                    resolve(getWechatAdFailureResult());
                 });
             });
         } catch {
@@ -213,6 +235,39 @@ export async function runRewardedPlacement(placementId: string): Promise<Commerc
     }
 
     return getMockCommercialResult(placementId, '当前环境未接入微信广告，使用本地奖励回退');
+}
+
+function getRewardedAdSlot(wx: WechatRuntime, placementId: string): RewardedAdSlot | null {
+    const adUnitId = getRewardedVideoAdUnitId(placementId);
+    const cached = rewardedAdSlots.get(adUnitId);
+    if (cached) {
+        return cached;
+    }
+
+    try {
+        const ad = wx.createRewardedVideoAd?.({ adUnitId });
+        if (!ad) {
+            return null;
+        }
+        const slot: RewardedAdSlot = {
+            ad,
+            pending: null,
+            permanentErrorHandler: (error?: unknown) => {
+                const pending = slot.pending;
+                if (!pending) {
+                    return;
+                }
+                slot.pending = null;
+                ad.offClose?.(pending.closeHandler);
+                pending.resolve(getWechatAdFailureResult(error));
+            },
+        };
+        ad.onError?.(slot.permanentErrorHandler);
+        rewardedAdSlots.set(adUnitId, slot);
+        return slot;
+    } catch {
+        return null;
+    }
 }
 
 async function showRewardedVideoAd(ad: RewardedVideoAdLike): Promise<void> {
@@ -386,10 +441,37 @@ function getMockCommercialResult(placementId: string, message: string): Commerci
     };
 }
 
-function getWechatAdFailureResult(): CommercialActionResult {
+function getWechatAdFailureResult(error?: unknown): CommercialActionResult {
+    const normalized = normalizeWechatAdError(error);
     return {
         success: false,
         source: 'wechat',
-        message: '广告暂时不可用，请稍后再试',
+        message: normalized.message || '广告暂时不可用，请稍后再试',
+        errorCode: normalized.code,
+        errorMessage: normalized.rawMessage,
+    };
+}
+
+function normalizeWechatAdError(error: unknown): { code?: number; message: string; rawMessage?: string } {
+    if (!error || typeof error !== 'object') {
+        return {
+            message: '广告暂时不可用，请稍后再试',
+        };
+    }
+    const value = error as { errCode?: unknown; errno?: unknown; errMsg?: unknown; message?: unknown };
+    const codeValue = typeof value.errCode === 'number' ? value.errCode : typeof value.errno === 'number' ? value.errno : undefined;
+    const rawMessage =
+        typeof value.errMsg === 'string'
+            ? value.errMsg
+            : typeof value.message === 'string'
+              ? value.message
+              : undefined;
+    return {
+        code: codeValue,
+        rawMessage,
+        message:
+            codeValue === 1004 || codeValue === 1005 || codeValue === 1006 || codeValue === 1007 || codeValue === 1008
+                ? '广告暂时没有合适内容，请稍后再试'
+                : '广告暂时不可用，请稍后再试',
     };
 }

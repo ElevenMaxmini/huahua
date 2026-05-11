@@ -142,6 +142,8 @@ export interface HomeSunflowerAccessoriesState {
     glasses: boolean;
     hat: boolean;
     necklace: boolean;
+    ownedItemIds: Record<string, boolean>;
+    equippedItemIds: Partial<Record<'glasses' | 'hat' | 'necklace', string>>;
 }
 
 export interface ProgressionState {
@@ -252,6 +254,8 @@ export function createHomeSunflowerAccessoriesState(): HomeSunflowerAccessoriesS
         glasses: false,
         hat: false,
         necklace: false,
+        ownedItemIds: {},
+        equippedItemIds: {},
     };
 }
 
@@ -347,6 +351,14 @@ export function patchProgressionState(patch: Partial<ProgressionState>): Progres
         homeSunflowerAccessories: {
             ...(sessionProgressionState.homeSunflowerAccessories ?? createHomeSunflowerAccessoriesState()),
             ...(patch.homeSunflowerAccessories ?? {}),
+            ownedItemIds: {
+                ...(sessionProgressionState.homeSunflowerAccessories?.ownedItemIds ?? {}),
+                ...(patch.homeSunflowerAccessories?.ownedItemIds ?? {}),
+            },
+            equippedItemIds: {
+                ...(sessionProgressionState.homeSunflowerAccessories?.equippedItemIds ?? {}),
+                ...(patch.homeSunflowerAccessories?.equippedItemIds ?? {}),
+            },
         },
         boardTierIntroSeen: {
             ...(sessionProgressionState.boardTierIntroSeen ?? {}),

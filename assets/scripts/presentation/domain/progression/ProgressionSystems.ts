@@ -1424,6 +1424,8 @@ export function normalizeProgressionState(progress: ProgressionState, todayKey =
             glasses: !!progress.homeSunflowerAccessories?.glasses,
             hat: !!progress.homeSunflowerAccessories?.hat,
             necklace: !!progress.homeSunflowerAccessories?.necklace,
+            ownedItemIds: { ...(progress.homeSunflowerAccessories?.ownedItemIds ?? {}) },
+            equippedItemIds: { ...(progress.homeSunflowerAccessories?.equippedItemIds ?? {}) },
         },
         collectionState: normalizedCollectionState,
         tutorialProgress: {

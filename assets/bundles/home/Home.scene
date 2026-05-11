@@ -2902,28 +2902,28 @@
   {
     "__type__": "cc.SceneGlobals",
     "ambient": {
-      "__id__": 73
-    },
-    "shadows": {
       "__id__": 74
     },
-    "_skybox": {
+    "shadows": {
       "__id__": 75
     },
-    "fog": {
+    "_skybox": {
       "__id__": 76
     },
-    "octree": {
+    "fog": {
       "__id__": 77
     },
-    "skin": {
+    "octree": {
       "__id__": 78
     },
-    "lightProbeInfo": {
+    "skin": {
       "__id__": 79
     },
-    "postSettings": {
+    "lightProbeInfo": {
       "__id__": 80
+    },
+    "postSettings": {
+      "__id__": 81
     },
     "bakedWithStationaryMainLight": false,
     "bakedWithHighpLightmap": false

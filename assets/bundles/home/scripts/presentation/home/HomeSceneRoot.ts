@@ -201,6 +201,37 @@ const HOME_SUNFLOWER_ACCESSORIES = [
 ] as const;
 
 type HomeSunflowerAccessoryKey = (typeof HOME_SUNFLOWER_ACCESSORIES)[number]['key'];
+type HomeSunflowerAccessoryRarity = 'default' | 'common' | 'featured' | 'rare';
+type HomeSunflowerAccessorySource = 'slotUnlock' | 'coins' | 'lottery';
+
+interface HomeSunflowerAccessoryItemDefinition {
+    id: string;
+    slotKey: HomeSunflowerAccessoryKey;
+    title: string;
+    rarity: HomeSunflowerAccessoryRarity;
+    source: HomeSunflowerAccessorySource;
+    unlockLevel: number;
+    priceCoins: number;
+    setId?: string;
+}
+
+const HOME_SUNFLOWER_ACCESSORY_ITEMS: HomeSunflowerAccessoryItemDefinition[] = [
+    { id: 'hat_straw_default', slotKey: 'hat', title: '小草帽', rarity: 'default', source: 'slotUnlock', unlockLevel: 15, priceCoins: 0 },
+    { id: 'hat_ribbon_cap', slotKey: 'hat', title: '缎带小帽', rarity: 'common', source: 'coins', unlockLevel: 20, priceCoins: 120 },
+    { id: 'glasses_round_default', slotKey: 'glasses', title: '圆框眼镜', rarity: 'default', source: 'slotUnlock', unlockLevel: 30, priceCoins: 0 },
+    { id: 'glasses_heart_sun', slotKey: 'glasses', title: '爱心墨镜', rarity: 'common', source: 'coins', unlockLevel: 35, priceCoins: 180 },
+    { id: 'necklace_sun_default', slotKey: 'necklace', title: '小太阳吊坠', rarity: 'default', source: 'slotUnlock', unlockLevel: 50, priceCoins: 0 },
+    { id: 'necklace_leaf', slotKey: 'necklace', title: '叶子项链', rarity: 'common', source: 'coins', unlockLevel: 56, priceCoins: 260 },
+    { id: 'hat_gardener_wide', slotKey: 'hat', title: '园丁宽檐帽', rarity: 'featured', source: 'coins', unlockLevel: 68, priceCoins: 620, setId: 'gardener' },
+    { id: 'glasses_star', slotKey: 'glasses', title: '星星眼镜', rarity: 'featured', source: 'coins', unlockLevel: 76, priceCoins: 760, setId: 'star' },
+    { id: 'necklace_dew_crystal', slotKey: 'necklace', title: '晨露水晶链', rarity: 'rare', source: 'lottery', unlockLevel: 90, priceCoins: 0, setId: 'morning_dew' },
+];
+
+const HOME_SUNFLOWER_DEFAULT_ITEM_BY_SLOT: Record<HomeSunflowerAccessoryKey, string> = {
+    hat: 'hat_straw_default',
+    glasses: 'glasses_round_default',
+    necklace: 'necklace_sun_default',
+};
 type CommercialOfferKind = 'flowerhouseSunshineContinue' | 'flowerhouseRewardDouble' | 'flowerhouseDailyFirst';
 type CommercialOfferPlacementId = 'flowerhouse-sunshine-continue' | 'flowerhouse-reward-double' | 'flowerhouse-daily-first';
 
@@ -359,6 +390,8 @@ export class HomeSceneRoot extends Component {
         startedAt: number;
         durationMs: number;
     }> = [];
+    private activeHomeAccessorySlot: HomeSunflowerAccessoryKey | null = null;
+    private activeHomeAccessoryItemIndex = 0;
     private gardenToastAnchorNode: Node | null = null;
     private gardenToastAnchorRect: RectLayout | null = null;
     private gardenThemeRenderCaches: Record<string, GardenThemeRenderCache> = {};
@@ -752,6 +785,8 @@ export class HomeSceneRoot extends Component {
                 glasses: !!progress.homeSunflowerAccessories?.glasses,
                 hat: !!progress.homeSunflowerAccessories?.hat,
                 necklace: !!progress.homeSunflowerAccessories?.necklace,
+                ownedItemIds: { ...(progress.homeSunflowerAccessories?.ownedItemIds ?? {}) },
+                equippedItemIds: { ...(progress.homeSunflowerAccessories?.equippedItemIds ?? {}) },
             },
             leaderboard,
             titleText,
@@ -1615,8 +1650,8 @@ export class HomeSceneRoot extends Component {
                 1,
                 entry.unlocked ? new Color(126, 93, 48, 255) : new Color(146, 135, 123, 255),
             );
-            const equipped = !!this.runtime.homeSunflowerAccessories[entry.key];
-            label.string = equipped ? '\u6458\u4e0b' : entry.unlocked ? '\u6234\u4e0a' : `${entry.unlockLevel}\u5173\u89e3\u9501`;
+            const equippedItem = this.getEquippedHomeSunflowerItem(entry.key);
+            label.string = equippedItem ? equippedItem.title : entry.unlocked ? '\u9009\u62e9' : `${entry.unlockLevel}\u5173\u89e3\u9501`;
         });
     }
 
@@ -2603,6 +2638,46 @@ export class HomeSceneRoot extends Component {
         }));
     }
 
+    private getHomeSunflowerProgressLevel(): number {
+        return Math.max(this.runtime?.currentLevelNumber ?? 0, this.runtime?.unlockedLevelCount ?? 0);
+    }
+
+    private getHomeSunflowerSlotItems(slotKey: HomeSunflowerAccessoryKey): HomeSunflowerAccessoryItemDefinition[] {
+        return HOME_SUNFLOWER_ACCESSORY_ITEMS.filter((item) => item.slotKey === slotKey);
+    }
+
+    private getHomeSunflowerItem(itemId: string | undefined): HomeSunflowerAccessoryItemDefinition | null {
+        if (!itemId) {
+            return null;
+        }
+        return HOME_SUNFLOWER_ACCESSORY_ITEMS.find((item) => item.id === itemId) ?? null;
+    }
+
+    private isHomeSunflowerItemOwned(itemId: string): boolean {
+        const item = this.getHomeSunflowerItem(itemId);
+        if (!item || !this.runtime) {
+            return false;
+        }
+        if (item.source === 'slotUnlock' && this.getHomeSunflowerProgressLevel() >= item.unlockLevel) {
+            return true;
+        }
+        return !!this.runtime.homeSunflowerAccessories.ownedItemIds?.[itemId];
+    }
+
+    private getEquippedHomeSunflowerItem(slotKey: HomeSunflowerAccessoryKey): HomeSunflowerAccessoryItemDefinition | null {
+        const equippedItemId = this.runtime?.homeSunflowerAccessories.equippedItemIds?.[slotKey] ?? null;
+        const equippedItem = this.getHomeSunflowerItem(equippedItemId ?? undefined);
+        if (equippedItem && equippedItem.slotKey === slotKey && this.isHomeSunflowerItemOwned(equippedItem.id)) {
+            return equippedItem;
+        }
+        const defaultItemId = HOME_SUNFLOWER_DEFAULT_ITEM_BY_SLOT[slotKey];
+        const slotUnlocked = this.getHomeSunflowerProgressLevel() >= (HOME_SUNFLOWER_ACCESSORIES.find((entry) => entry.key === slotKey)?.unlockLevel ?? 0);
+        if (slotUnlocked) {
+            return this.getHomeSunflowerItem(defaultItemId);
+        }
+        return null;
+    }
+
     private getHomeSunflowerHeroLayout(size: { width: number; height: number }): {
         unit: number;
         flowerCenterX: number;
@@ -2696,14 +2771,94 @@ export class HomeSceneRoot extends Component {
             this.homeSunflowerAccessoryRects.push({
                 key: entry.key,
                 unlocked: entry.unlocked,
-                rect: {
-                    x: card.rect.x + size.width / 2,
-                    y: size.height / 2 - card.rect.y - card.rect.height,
-                    width: card.rect.width,
-                    height: card.rect.height,
-                },
+                rect: this.expandHitRect(
+                    {
+                        x: card.rect.x + size.width / 2,
+                        y: size.height / 2 - card.rect.y - card.rect.height,
+                        width: card.rect.width,
+                        height: card.rect.height,
+                    },
+                    Math.max(8 * layout.unit, card.rect.width * 0.12),
+                ),
             });
         });
+        this.pushHomeSunflowerEquippedAccessoryHitRects(layout, size, entries);
+    }
+
+    private pushHomeSunflowerAccessoryHitRect(
+        size: { width: number; height: number },
+        key: HomeSunflowerAccessoryKey,
+        unlocked: boolean,
+        centerX: number,
+        centerY: number,
+        iconSize: number,
+        scale = 1.22,
+    ): void {
+        const hitSize = iconSize * scale;
+        this.homeSunflowerAccessoryRects.push({
+            key,
+            unlocked,
+            rect: {
+                x: centerX - hitSize / 2 + size.width / 2,
+                y: size.height / 2 - centerY - hitSize / 2,
+                width: hitSize,
+                height: hitSize,
+            },
+        });
+    }
+
+    private pushHomeSunflowerEquippedAccessoryHitRects(
+        layout: ReturnType<HomeSceneRoot['getHomeSunflowerHeroLayout']>,
+        size: { width: number; height: number },
+        entries: Array<{
+            key: HomeSunflowerAccessoryKey;
+            title: string;
+            unlockLevel: number;
+            unlocked: boolean;
+        }>,
+    ): void {
+        if (!this.runtime) {
+            return;
+        }
+        const unlockedByKey = new Map(entries.map((entry) => [entry.key, entry.unlocked]));
+        const accessoryLayout = this.getHomeSunflowerEquippedAccessoryLayout(layout);
+
+        if (this.getEquippedHomeSunflowerItem('necklace')) {
+            const necklace = accessoryLayout.necklace;
+            this.pushHomeSunflowerAccessoryHitRect(
+                size,
+                'necklace',
+                !!unlockedByKey.get('necklace'),
+                necklace.centerX,
+                necklace.centerY,
+                necklace.size,
+                necklace.hitScale,
+            );
+        }
+        if (this.getEquippedHomeSunflowerItem('hat')) {
+            const hat = accessoryLayout.hat;
+            this.pushHomeSunflowerAccessoryHitRect(
+                size,
+                'hat',
+                !!unlockedByKey.get('hat'),
+                hat.centerX,
+                hat.centerY,
+                hat.size,
+                hat.hitScale,
+            );
+        }
+        if (this.getEquippedHomeSunflowerItem('glasses')) {
+            const glasses = accessoryLayout.glasses;
+            this.pushHomeSunflowerAccessoryHitRect(
+                size,
+                'glasses',
+                !!unlockedByKey.get('glasses'),
+                glasses.centerX,
+                glasses.centerY,
+                glasses.size,
+                glasses.hitScale,
+            );
+        }
     }
 
     private getHomeSunflowerHeadAnchor(
@@ -2740,41 +2895,69 @@ export class HomeSceneRoot extends Component {
         if (!this.runtime) {
             return;
         }
-        const equipped = this.runtime.homeSunflowerAccessories;
-        const headAnchor = this.getHomeSunflowerHeadAnchor(layout);
-        const faceCenterX = headAnchor.centerX;
-        const faceCenterY = headAnchor.centerY;
-        const faceRadius = headAnchor.radius;
-        if (equipped.necklace) {
+        const accessoryLayout = this.getHomeSunflowerEquippedAccessoryLayout(layout);
+        if (this.getEquippedHomeSunflowerItem('necklace')) {
+            const necklace = accessoryLayout.necklace;
             this.drawHomeSunflowerNecklaceIcon(
                 graphics,
-                faceCenterX,
-                faceCenterY - faceRadius * 1.34,
-                layout.flowerSize * 0.35,
+                necklace.centerX,
+                necklace.centerY,
+                necklace.size,
                 new Color(184, 126, 58, 255),
                 true,
             );
         }
-        if (equipped.hat) {
+        if (this.getEquippedHomeSunflowerItem('hat')) {
+            const hat = accessoryLayout.hat;
             this.drawHomeSunflowerHatIcon(
                 graphics,
-                faceCenterX,
-                faceCenterY + faceRadius * 1.02,
-                layout.flowerSize * 0.34,
+                hat.centerX,
+                hat.centerY,
+                hat.size,
                 new Color(137, 94, 56, 255),
                 true,
             );
         }
-        if (equipped.glasses) {
+        if (this.getEquippedHomeSunflowerItem('glasses')) {
+            const glasses = accessoryLayout.glasses;
             this.drawHomeSunflowerGlassesIcon(
                 graphics,
-                faceCenterX,
-                faceCenterY + faceRadius * 0.28,
-                layout.flowerSize * 0.42,
+                glasses.centerX,
+                glasses.centerY,
+                glasses.size,
                 new Color(126, 84, 45, 255),
                 true,
             );
         }
+    }
+
+    private getHomeSunflowerEquippedAccessoryLayout(
+        layout: ReturnType<HomeSceneRoot['getHomeSunflowerHeroLayout']>,
+    ): Record<HomeSunflowerAccessoryKey, { centerX: number; centerY: number; size: number; hitScale: number }> {
+        const headAnchor = this.getHomeSunflowerHeadAnchor(layout);
+        const faceCenterX = headAnchor.centerX;
+        const faceCenterY = headAnchor.centerY;
+        const faceRadius = headAnchor.radius;
+        return {
+            hat: {
+                centerX: faceCenterX,
+                centerY: faceCenterY + faceRadius * 1.78,
+                size: layout.flowerSize * 0.5,
+                hitScale: 1.18,
+            },
+            glasses: {
+                centerX: faceCenterX,
+                centerY: faceCenterY + faceRadius * 0.16,
+                size: layout.flowerSize * 0.34,
+                hitScale: 1.24,
+            },
+            necklace: {
+                centerX: faceCenterX,
+                centerY: faceCenterY - faceRadius * 1.52,
+                size: layout.flowerSize * 0.33,
+                hitScale: 1.34,
+            },
+        };
     }
 
     private drawHomeSunflowerAccessoryChip(
@@ -2812,7 +2995,7 @@ export class HomeSceneRoot extends Component {
         } else {
             this.drawHomeSunflowerHatIcon(graphics, iconCenterX, iconCenterY, iconSize, iconColor, entry.unlocked);
         }
-        const equipped = !!this.runtime?.homeSunflowerAccessories?.[entry.key];
+        const equipped = !!this.getEquippedHomeSunflowerItem(entry.key);
         const buttonFill = equipped
             ? new Color(255, 232, 166, 238)
             : entry.unlocked
@@ -2923,26 +3106,38 @@ export class HomeSceneRoot extends Component {
         color: Color,
         unlocked: boolean,
     ): void {
-        const brimWidth = size * 0.8;
-        const brimHeight = size * 0.14;
+        const brimWidth = size * 0.98;
+        const brimHeight = size * 0.18;
         const crownWidth = size * 0.48;
-        const crownHeight = size * 0.28;
-        const fill = unlocked ? new Color(255, 236, 206, 255) : new Color(239, 234, 228, 255);
-        const ribbon = unlocked ? new Color(214, 142, 80, 255) : new Color(188, 177, 163, 255);
-        graphics.fillColor = fill;
-        graphics.ellipse(centerX, centerY - size * 0.16, brimWidth * 0.5, brimHeight * 0.5);
+        const crownHeight = size * 0.24;
+        const brimY = centerY - size * 0.13;
+        const crownY = centerY - size * 0.12;
+        const fill = unlocked ? new Color(255, 232, 174, 255) : new Color(239, 234, 228, 255);
+        const underside = unlocked ? new Color(222, 171, 88, 138) : new Color(193, 183, 170, 128);
+        const ribbon = unlocked ? new Color(174, 111, 58, 255) : new Color(188, 177, 163, 255);
+
+        graphics.fillColor = underside;
+        graphics.ellipse(centerX, brimY - brimHeight * 0.14, brimWidth * 0.5, brimHeight * 0.48);
         graphics.fill();
         graphics.fillColor = fill;
-        graphics.roundRect(centerX - crownWidth / 2, centerY - size * 0.16, crownWidth, crownHeight, crownHeight * 0.4);
+        graphics.ellipse(centerX, brimY, brimWidth * 0.5, brimHeight * 0.5);
+        graphics.fill();
+        graphics.fillColor = fill;
+        graphics.roundRect(centerX - crownWidth / 2, crownY, crownWidth, crownHeight, crownHeight * 0.36);
         graphics.fill();
         graphics.lineWidth = Math.max(1.3, size * 0.045);
         graphics.strokeColor = color;
-        graphics.ellipse(centerX, centerY - size * 0.16, brimWidth * 0.5, brimHeight * 0.5);
+        graphics.ellipse(centerX, brimY, brimWidth * 0.5, brimHeight * 0.5);
         graphics.stroke();
-        graphics.roundRect(centerX - crownWidth / 2, centerY - size * 0.16, crownWidth, crownHeight, crownHeight * 0.4);
+        graphics.roundRect(centerX - crownWidth / 2, crownY, crownWidth, crownHeight, crownHeight * 0.36);
+        graphics.stroke();
+        graphics.lineWidth = Math.max(1, size * 0.025);
+        graphics.strokeColor = new Color(225, 178, 89, unlocked ? 150 : 92);
+        graphics.moveTo(centerX - brimWidth * 0.34, brimY + brimHeight * 0.08);
+        graphics.quadraticCurveTo(centerX, brimY + brimHeight * 0.22, centerX + brimWidth * 0.34, brimY + brimHeight * 0.08);
         graphics.stroke();
         graphics.fillColor = ribbon;
-        graphics.roundRect(centerX - crownWidth * 0.42, centerY - size * 0.05, crownWidth * 0.84, crownHeight * 0.14, crownHeight * 0.08);
+        graphics.roundRect(centerX - crownWidth * 0.43, crownY + crownHeight * 0.58, crownWidth * 0.86, crownHeight * 0.16, crownHeight * 0.08);
         graphics.fill();
     }
 
@@ -8356,6 +8551,11 @@ export class HomeSceneRoot extends Component {
             return;
         }
 
+        if (this.overlayKind === 'homeAccessory') {
+            this.drawHomeSunflowerAccessoryOverlay(graphics, size);
+            return;
+        }
+
         graphics.fillColor = COLORS.overlay;
         graphics.rect(-size.width / 2, -size.height / 2, size.width, size.height);
         graphics.fill();
@@ -8473,6 +8673,101 @@ export class HomeSceneRoot extends Component {
                 });
             }
         });
+    }
+
+    private drawHomeSunflowerAccessoryOverlay(graphics: Graphics, size: { width: number; height: number }): void {
+        const item = this.getActiveHomeSunflowerAccessoryItem();
+        const slot = item ? HOME_SUNFLOWER_ACCESSORIES.find((entry) => entry.key === item.slotKey) : null;
+        const unit = Math.min(size.width / 360, size.height / 640);
+        const cardWidth = Math.min(size.width - 44 * unit, 326 * unit);
+        const cardHeight = 276 * unit;
+        const cardX = -cardWidth / 2;
+        const cardY = -size.height / 2 + 58 * unit;
+        graphics.fillColor = COLORS.overlay;
+        graphics.rect(-size.width / 2, -size.height / 2, size.width, size.height);
+        graphics.fill();
+        this.fillRoundRect(graphics, cardX, cardY, cardWidth, cardHeight, 28 * unit, COLORS.card, COLORS.border);
+
+        const title = this.ensureRuntimeLabel(this.overlayRoot!, 'HomeAccessoryOverlayTitle');
+        title.node.active = true;
+        this.placeSimpleLabel(title, size.width, size.height, { x: (size.width - cardWidth) / 2 + 22 * unit, y: size.height - (cardY + size.height / 2) - cardHeight + 18 * unit, width: cardWidth - 44 * unit, height: 26 * unit }, 17 * unit, 22 * unit, true, 1, COLORS.text);
+        title.string = `${slot?.title ?? '装饰'}装扮`;
+
+        if (!item) {
+            return;
+        }
+
+        const previewCenterX = 0;
+        const previewCenterY = cardY + cardHeight * 0.53;
+        graphics.fillColor = new Color(255, 247, 232, 255);
+        graphics.circle(previewCenterX, previewCenterY, 48 * unit);
+        graphics.fill();
+        this.drawHomeSunflowerAccessoryPreviewIcon(graphics, item, previewCenterX, previewCenterY, 86 * unit);
+
+        const items = this.activeHomeAccessorySlot ? this.getHomeSunflowerSlotItems(this.activeHomeAccessorySlot) : [];
+        const indexText = `${Math.min(items.length, this.activeHomeAccessoryItemIndex + 1)}/${Math.max(1, items.length)}`;
+        const nameLabel = this.ensureRuntimeLabel(this.overlayRoot!, 'HomeAccessoryOverlayName');
+        nameLabel.node.active = true;
+        this.placeSimpleLabel(nameLabel, size.width, size.height, { x: (size.width - cardWidth) / 2 + 28 * unit, y: size.height - (previewCenterY + size.height / 2) + 56 * unit, width: cardWidth - 56 * unit, height: 28 * unit }, 18 * unit, 24 * unit, true, 1, COLORS.text);
+        nameLabel.string = `${item.title}  ${indexText}`;
+
+        const progressLevel = this.getHomeSunflowerProgressLevel();
+        const owned = this.isHomeSunflowerItemOwned(item.id);
+        const equipped = this.runtime?.homeSunflowerAccessories.equippedItemIds?.[item.slotKey] === item.id ||
+            (!this.runtime?.homeSunflowerAccessories.equippedItemIds?.[item.slotKey] && item.id === HOME_SUNFLOWER_DEFAULT_ITEM_BY_SLOT[item.slotKey] && !!this.runtime?.homeSunflowerAccessories?.[item.slotKey]);
+        const statusLabel = this.ensureRuntimeLabel(this.overlayRoot!, 'HomeAccessoryOverlayStatus');
+        statusLabel.node.active = true;
+        this.placeSimpleLabel(statusLabel, size.width, size.height, { x: (size.width - cardWidth) / 2 + 28 * unit, y: size.height - (previewCenterY + size.height / 2) + 88 * unit, width: cardWidth - 56 * unit, height: 34 * unit }, 12 * unit, 17 * unit, true, 1, COLORS.subText);
+        statusLabel.string =
+            progressLevel < item.unlockLevel
+                ? `主线 ${item.unlockLevel} 关解锁`
+                : item.source === 'lottery'
+                  ? '后续通过专属奖池获取'
+                  : owned
+                    ? equipped
+                        ? '已装备'
+                        : '已拥有，可随时切换'
+                    : `消耗 ${item.priceCoins} 金币购买`;
+
+        const leftX = cardX + 28 * unit;
+        const rightX = cardX + cardWidth - 70 * unit;
+        const arrowY = previewCenterY - 20 * unit;
+        this.fillRoundRect(graphics, leftX, arrowY, 42 * unit, 42 * unit, 21 * unit, new Color(250, 244, 235, 246), COLORS.border);
+        this.fillRoundRect(graphics, rightX, arrowY, 42 * unit, 42 * unit, 21 * unit, new Color(250, 244, 235, 246), COLORS.border);
+        const actionY = cardY + 22 * unit;
+        const actionWidth = cardWidth - 56 * unit;
+        const actionLabel =
+            progressLevel < item.unlockLevel
+                ? `${item.unlockLevel}关解锁`
+                : item.source === 'lottery'
+                  ? '奖池获取'
+                  : owned
+                    ? equipped
+                        ? '已装备'
+                        : '立即装备'
+                    : `${item.priceCoins}金币购买`;
+        this.drawHomeActionButton(graphics, cardX + 28 * unit, actionY, actionWidth, 46 * unit, 23 * unit, COLORS.primary, COLORS.primaryStroke);
+        const action = this.ensureRuntimeLabel(this.overlayRoot!, 'HomeAccessoryOverlayAction');
+        action.node.active = true;
+        this.placeSimpleLabel(action, size.width, size.height, { x: (size.width - actionWidth) / 2, y: size.height - (actionY + size.height / 2) - 46 * unit + 5 * unit, width: actionWidth, height: 36 * unit }, 15 * unit, 20 * unit, true, 1, COLORS.text);
+        action.string = actionLabel;
+    }
+
+    private drawHomeSunflowerAccessoryPreviewIcon(
+        graphics: Graphics,
+        item: HomeSunflowerAccessoryItemDefinition,
+        centerX: number,
+        centerY: number,
+        size: number,
+    ): void {
+        const color = item.rarity === 'featured' || item.rarity === 'rare' ? new Color(145, 91, 162, 255) : new Color(137, 94, 56, 255);
+        if (item.slotKey === 'hat') {
+            this.drawHomeSunflowerHatIcon(graphics, centerX, centerY, size, color, true);
+        } else if (item.slotKey === 'glasses') {
+            this.drawHomeSunflowerGlassesIcon(graphics, centerX, centerY, size * 0.84, color, true);
+        } else {
+            this.drawHomeSunflowerNecklaceIcon(graphics, centerX, centerY, size * 0.8, color, true);
+        }
     }
 
     private getCommercialOfferSnapshot(): CommercialOfferState | null {
@@ -13288,16 +13583,102 @@ export class HomeSceneRoot extends Component {
             this.showOverlay('status', `${entry.title}\n\u4e3b\u7ebf ${entry.unlockLevel} \u5173\u89e3\u9501`);
             return;
         }
+        this.openHomeSunflowerAccessoryPanel(key);
+    }
+
+    private openHomeSunflowerAccessoryPanel(key: HomeSunflowerAccessoryKey): void {
+        const items = this.getHomeSunflowerSlotItems(key);
+        const equippedId = this.runtime?.homeSunflowerAccessories.equippedItemIds?.[key] ?? HOME_SUNFLOWER_DEFAULT_ITEM_BY_SLOT[key];
+        const equippedIndex = Math.max(0, items.findIndex((item) => item.id === equippedId));
+        this.activeHomeAccessorySlot = key;
+        this.activeHomeAccessoryItemIndex = equippedIndex >= 0 ? equippedIndex : 0;
+        this.showOverlay('homeAccessory', '');
+    }
+
+    private getActiveHomeSunflowerAccessoryItem(): HomeSunflowerAccessoryItemDefinition | null {
+        if (!this.activeHomeAccessorySlot) {
+            return null;
+        }
+        const items = this.getHomeSunflowerSlotItems(this.activeHomeAccessorySlot);
+        if (items.length === 0) {
+            return null;
+        }
+        const index = Math.max(0, Math.min(items.length - 1, this.activeHomeAccessoryItemIndex));
+        return items[index] ?? null;
+    }
+
+    private cycleHomeSunflowerAccessoryPanel(delta: number): void {
+        if (!this.activeHomeAccessorySlot) {
+            return;
+        }
+        const items = this.getHomeSunflowerSlotItems(this.activeHomeAccessorySlot);
+        if (items.length <= 1) {
+            return;
+        }
+        this.activeHomeAccessoryItemIndex = (this.activeHomeAccessoryItemIndex + delta + items.length) % items.length;
+        this.renderDecorations();
+    }
+
+    private confirmHomeSunflowerAccessoryItem(): void {
+        const item = this.getActiveHomeSunflowerAccessoryItem();
+        if (!item || !this.activeHomeAccessorySlot) {
+            this.dismissOverlay();
+            return;
+        }
         const progress = normalizeProgressionState(getProgressionState());
-        const current = !!progress.homeSunflowerAccessories[key];
+        const progressLevel = this.getHomeSunflowerProgressLevel();
+        if (progressLevel < item.unlockLevel) {
+            this.showOverlay('status', `${item.title}\n主线 ${item.unlockLevel} 关解锁`);
+            return;
+        }
+        if (item.source === 'lottery') {
+            this.showOverlay('status', `${item.title}\n后续通过专属奖池获取`);
+            return;
+        }
+        const owned = item.source === 'slotUnlock' || !!progress.homeSunflowerAccessories.ownedItemIds?.[item.id];
+        if (!owned) {
+            if (progress.coins < item.priceCoins) {
+                this.showOverlay('status', `${item.title}\n金币不足，还差 ${item.priceCoins - progress.coins}`);
+                return;
+            }
+            setProgressionState({
+                ...progress,
+                currentPage: 'home',
+                coins: Math.max(0, progress.coins - item.priceCoins),
+                homeSunflowerAccessories: {
+                    ...progress.homeSunflowerAccessories,
+                    [item.slotKey]: true,
+                    ownedItemIds: {
+                        ...(progress.homeSunflowerAccessories.ownedItemIds ?? {}),
+                        [item.id]: true,
+                    },
+                    equippedItemIds: {
+                        ...(progress.homeSunflowerAccessories.equippedItemIds ?? {}),
+                        [item.slotKey]: item.id,
+                    },
+                },
+            });
+            this.refreshHome(true);
+            this.showOverlay('reward', `获得新饰品\n${item.title}\n已自动装备`);
+            return;
+        }
         setProgressionState({
             ...progress,
             currentPage: 'home',
             homeSunflowerAccessories: {
                 ...progress.homeSunflowerAccessories,
-                [key]: !current,
+                [item.slotKey]: true,
+                ownedItemIds: {
+                    ...(progress.homeSunflowerAccessories.ownedItemIds ?? {}),
+                    [item.id]: true,
+                },
+                equippedItemIds: {
+                    ...(progress.homeSunflowerAccessories.equippedItemIds ?? {}),
+                    [item.slotKey]: item.id,
+                },
             },
         });
+        this.dismissOverlay();
         this.refreshHome(true);
     }
 
@@ -13850,6 +14231,41 @@ export class HomeSceneRoot extends Component {
                 return;
             }
             if (this.isNodeRectHit(this.overlayRoot, event, layout.cardRect)) {
+                this.stopEventBubble(event);
+                return;
+            }
+        }
+        if (this.overlayKind === 'homeAccessory' && this.overlayRoot) {
+            const size = this.getNodeSize(this.overlayRoot);
+            const unit = Math.min(size.width / 360, size.height / 640);
+            const cardWidth = Math.min(size.width - 44 * unit, 326 * unit);
+            const cardHeight = 276 * unit;
+            const cardRect = {
+                x: (size.width - cardWidth) / 2,
+                y: size.height - 58 * unit - cardHeight,
+                width: cardWidth,
+                height: cardHeight,
+            };
+            const arrowY = cardRect.y + cardHeight * 0.47;
+            const leftRect = { x: cardRect.x + 28 * unit, y: arrowY, width: 42 * unit, height: 42 * unit };
+            const rightRect = { x: cardRect.x + cardWidth - 70 * unit, y: arrowY, width: 42 * unit, height: 42 * unit };
+            const actionRect = { x: cardRect.x + 28 * unit, y: cardRect.y + cardHeight - 68 * unit, width: cardWidth - 56 * unit, height: 46 * unit };
+            if (this.isNodeRectHit(this.overlayRoot, event, leftRect)) {
+                this.stopEventBubble(event);
+                this.cycleHomeSunflowerAccessoryPanel(-1);
+                return;
+            }
+            if (this.isNodeRectHit(this.overlayRoot, event, rightRect)) {
+                this.stopEventBubble(event);
+                this.cycleHomeSunflowerAccessoryPanel(1);
+                return;
+            }
+            if (this.isNodeRectHit(this.overlayRoot, event, actionRect)) {
+                this.stopEventBubble(event);
+                this.confirmHomeSunflowerAccessoryItem();
+                return;
+            }
+            if (this.isNodeRectHit(this.overlayRoot, event, cardRect)) {
                 this.stopEventBubble(event);
                 return;
             }
@@ -14774,6 +15190,10 @@ export class HomeSceneRoot extends Component {
         if (kind !== 'dailyTaskReward') {
             this.dailyTaskRewardOverlay = null;
         }
+        if (kind !== 'homeAccessory') {
+            this.activeHomeAccessorySlot = null;
+            this.activeHomeAccessoryItemIndex = 0;
+        }
         this.overlayKind = kind;
         this.overlayText = text;
         this.syncOverlay();
@@ -15214,6 +15634,12 @@ export class HomeSceneRoot extends Component {
             }
             return;
         }
+        if (this.overlayKind === 'homeAccessory') {
+            if (this.statusLabel) {
+                this.statusLabel.node.active = false;
+            }
+            return;
+        }
         if (this.statusLabel) {
             this.statusLabel.node.active = this.overlayKind !== 'none';
             this.statusLabel.string = this.overlayText;
@@ -15278,6 +15704,10 @@ export class HomeSceneRoot extends Component {
         }
         if (this.overlayKind === 'dailyTaskReward') {
             this.dailyTaskRewardOverlay = null;
+        }
+        if (this.overlayKind === 'homeAccessory') {
+            this.activeHomeAccessorySlot = null;
+            this.activeHomeAccessoryItemIndex = 0;
         }
         this.overlayKind = 'none';
         this.overlayText = '';
