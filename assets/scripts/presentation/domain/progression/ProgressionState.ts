@@ -141,6 +141,7 @@ export interface FlowerInventoryState {
 export interface HomeSunflowerAccessoriesState {
     glasses: boolean;
     hat: boolean;
+    necklace: boolean;
 }
 
 export interface ProgressionState {
@@ -250,6 +251,7 @@ export function createHomeSunflowerAccessoriesState(): HomeSunflowerAccessoriesS
     return {
         glasses: false,
         hat: false,
+        necklace: false,
     };
 }
 

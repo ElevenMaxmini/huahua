@@ -195,8 +195,9 @@ const FLOWERHOUSE_REWARD_BOOST_UTILITY_SUPPRESS_MS = 2 * 60 * 1000;
 const FLOWERHOUSE_REWARD_BOOST_MIN_STAMINA = 2;
 const FLOWERHOUSE_REWARD_BOOST_MIN_COINS = 10;
 const HOME_SUNFLOWER_ACCESSORIES = [
+    { key: 'hat', title: '帽子', unlockLevel: 15 },
     { key: 'glasses', title: '眼镜', unlockLevel: 30 },
-    { key: 'hat', title: '帽子', unlockLevel: 40 },
+    { key: 'necklace', title: '项链', unlockLevel: 50 },
 ] as const;
 
 type HomeSunflowerAccessoryKey = (typeof HOME_SUNFLOWER_ACCESSORIES)[number]['key'];
@@ -750,6 +751,7 @@ export class HomeSceneRoot extends Component {
             homeSunflowerAccessories: {
                 glasses: !!progress.homeSunflowerAccessories?.glasses,
                 hat: !!progress.homeSunflowerAccessories?.hat,
+                necklace: !!progress.homeSunflowerAccessories?.necklace,
             },
             leaderboard,
             titleText,
@@ -2621,24 +2623,27 @@ export class HomeSceneRoot extends Component {
         const flowerSize = Math.min(size.width * 0.58, size.height * 0.6);
         const chipWidth = 72 * unit;
         const chipHeight = 72 * unit;
-        const chipCenterY = flowerCenterY + 6 * unit;
-        const chipCenterXs = [-118 * unit, 118 * unit];
+        const chipCenters = [
+            { x: -116 * unit, y: flowerCenterY + 8 * unit },
+            { x: 116 * unit, y: flowerCenterY + 8 * unit },
+            { x: 0, y: flowerCenterY - 108 * unit },
+        ];
         const accessoryCards = HOME_SUNFLOWER_ACCESSORIES.map((entry, index) => ({
             key: entry.key,
             rect: {
-                x: chipCenterXs[index] - chipWidth / 2,
-                y: chipCenterY - chipHeight / 2,
+                x: chipCenters[index].x - chipWidth / 2,
+                y: chipCenters[index].y - chipHeight / 2,
                 width: chipWidth,
                 height: chipHeight,
             },
             labelRect: {
-                x: chipCenterXs[index] - chipWidth / 2 + size.width / 2 + chipWidth * 0.09,
-                y: size.height / 2 - (chipCenterY + chipHeight / 2) + chipHeight * 0.69,
+                x: chipCenters[index].x - chipWidth / 2 + size.width / 2 + chipWidth * 0.09,
+                y: size.height / 2 - (chipCenters[index].y + chipHeight / 2) + chipHeight * 0.69,
                 width: chipWidth * 0.82,
                 height: chipHeight * 0.23,
             },
-            iconCenterX: chipCenterXs[index],
-            iconCenterY: chipCenterY + chipHeight * 0.04,
+            iconCenterX: chipCenters[index].x,
+            iconCenterY: chipCenters[index].y + chipHeight * 0.04,
             iconSize: chipWidth * 0.58,
         }));
         return {
@@ -2740,6 +2745,16 @@ export class HomeSceneRoot extends Component {
         const faceCenterX = headAnchor.centerX;
         const faceCenterY = headAnchor.centerY;
         const faceRadius = headAnchor.radius;
+        if (equipped.necklace) {
+            this.drawHomeSunflowerNecklaceIcon(
+                graphics,
+                faceCenterX,
+                faceCenterY - faceRadius * 1.34,
+                layout.flowerSize * 0.35,
+                new Color(184, 126, 58, 255),
+                true,
+            );
+        }
         if (equipped.hat) {
             this.drawHomeSunflowerHatIcon(
                 graphics,
@@ -2792,6 +2807,8 @@ export class HomeSceneRoot extends Component {
         }
         if (entry.key === 'glasses') {
             this.drawHomeSunflowerGlassesIcon(graphics, iconCenterX, iconCenterY, iconSize, iconColor, entry.unlocked);
+        } else if (entry.key === 'necklace') {
+            this.drawHomeSunflowerNecklaceIcon(graphics, iconCenterX, iconCenterY, iconSize, iconColor, entry.unlocked);
         } else {
             this.drawHomeSunflowerHatIcon(graphics, iconCenterX, iconCenterY, iconSize, iconColor, entry.unlocked);
         }
@@ -2851,6 +2868,51 @@ export class HomeSceneRoot extends Component {
         graphics.moveTo(rightX + lensWidth, centerY + lensHeight * 0.02);
         graphics.lineTo(rightX + lensWidth + size * 0.13, centerY + lensHeight * 0.08);
         graphics.stroke();
+    }
+
+    private drawHomeSunflowerNecklaceIcon(
+        graphics: Graphics,
+        centerX: number,
+        centerY: number,
+        size: number,
+        color: Color,
+        unlocked: boolean,
+    ): void {
+        const chainColor = unlocked ? new Color(154, 104, 50, 255) : color;
+        const gemColor = unlocked ? new Color(255, 194, 96, 255) : new Color(224, 218, 208, 255);
+        const shadowColor = unlocked ? new Color(111, 77, 42, 148) : new Color(162, 153, 142, 120);
+        const chainWidth = Math.max(2, size * 0.06);
+        const arcWidth = size * 0.76;
+        const arcHeight = size * 0.42;
+        const topY = centerY + size * 0.05;
+
+        graphics.lineWidth = chainWidth;
+        graphics.strokeColor = shadowColor;
+        graphics.moveTo(centerX - arcWidth * 0.5, topY);
+        graphics.bezierCurveTo(centerX - arcWidth * 0.38, centerY - arcHeight * 0.42, centerX - arcWidth * 0.18, centerY - arcHeight * 0.58, centerX, centerY - arcHeight * 0.5);
+        graphics.bezierCurveTo(centerX + arcWidth * 0.18, centerY - arcHeight * 0.58, centerX + arcWidth * 0.38, centerY - arcHeight * 0.42, centerX + arcWidth * 0.5, topY);
+        graphics.stroke();
+
+        graphics.lineWidth = Math.max(1.5, chainWidth * 0.62);
+        graphics.strokeColor = chainColor;
+        graphics.moveTo(centerX - arcWidth * 0.5, topY + chainWidth * 0.3);
+        graphics.bezierCurveTo(centerX - arcWidth * 0.38, centerY - arcHeight * 0.34, centerX - arcWidth * 0.18, centerY - arcHeight * 0.48, centerX, centerY - arcHeight * 0.42);
+        graphics.bezierCurveTo(centerX + arcWidth * 0.18, centerY - arcHeight * 0.48, centerX + arcWidth * 0.38, centerY - arcHeight * 0.34, centerX + arcWidth * 0.5, topY + chainWidth * 0.3);
+        graphics.stroke();
+
+        const gemRadius = size * 0.13;
+        const gemY = centerY - arcHeight * 0.48;
+        graphics.fillColor = gemColor;
+        graphics.moveTo(centerX, gemY - gemRadius * 1.06);
+        graphics.lineTo(centerX + gemRadius * 0.86, gemY - gemRadius * 0.16);
+        graphics.lineTo(centerX + gemRadius * 0.48, gemY + gemRadius * 0.92);
+        graphics.lineTo(centerX - gemRadius * 0.48, gemY + gemRadius * 0.92);
+        graphics.lineTo(centerX - gemRadius * 0.86, gemY - gemRadius * 0.16);
+        graphics.close();
+        graphics.fill();
+        graphics.fillColor = new Color(255, 255, 255, unlocked ? 116 : 58);
+        graphics.circle(centerX - gemRadius * 0.2, gemY + gemRadius * 0.16, gemRadius * 0.22);
+        graphics.fill();
     }
 
     private drawHomeSunflowerHatIcon(
